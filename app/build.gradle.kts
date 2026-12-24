@@ -134,6 +134,8 @@ dependencies {
   // implementation(libs.moshi.kotlin)
   coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
   implementation(libs.newpipe.extractor)
+  implementation(libs.innertubex)
+  implementation(libs.ktor.client.okhttp)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)

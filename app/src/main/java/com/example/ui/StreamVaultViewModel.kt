@@ -18,12 +18,24 @@ import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import com.example.data.repository.HomeFeedData
+import com.example.data.repository.MusicLyricsData
 import com.example.data.repository.NewPipeRepository
 import com.example.data.repository.PagedFeedResult
+import com.example.data.repository.YtMusicRepository
+import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.engine.YouTubeCookieManager
 import com.example.player.ExoPlayerController
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
+import com.metrolist.innertubex.pages.AlbumPage
+import com.metrolist.innertubex.pages.ArtistPage
+import com.metrolist.innertubex.pages.BrowseLink
+import com.metrolist.innertubex.pages.PageContinuation
+import com.metrolist.innertubex.pages.PlaylistPage
+import com.metrolist.innertubex.pages.SearchFilter
+import com.metrolist.innertubex.pages.Section
+import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.YTItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,6 +60,7 @@ import kotlinx.coroutines.launch
 enum class AppDestination(val label: String) {
     HOME("Discover"),
     SHORTS("Shorts"),
+    MUSIC("Music"),
     DOWNLOADS("Downloads"),
     LIBRARY("Library"),
     SETTINGS("Settings")
@@ -72,6 +85,47 @@ data class ChannelOverlayState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val errorMessage: String? = null
+)
+
+data class MusicUiState(
+    val chips: List<BrowseLink> = emptyList(),
+    val selectedChipParams: String? = null,
+    val sections: List<Section> = emptyList(),
+    val isLoadingHome: Boolean = false,
+    val isLoadingMoreHome: Boolean = false,
+    val hasMoreHome: Boolean = false,
+    val homeError: String? = null,
+    val isSearchOpen: Boolean = false,
+    val searchQuery: String = "",
+    val activeSearchQuery: String = "",
+    val searchFilter: SearchFilter = SearchFilter.SONGS,
+    val searchResults: List<YTItem> = emptyList(),
+    val isSearching: Boolean = false,
+    val isLoadingMoreSearch: Boolean = false,
+    val hasMoreSearch: Boolean = false,
+    val searchError: String? = null,
+    val activeAlbumPage: AlbumPage? = null,
+    val isLoadingAlbum: Boolean = false,
+    val albumError: String? = null,
+    val activePlaylistPage: PlaylistPage? = null,
+    val activePlaylistItems: List<YTItem> = emptyList(),
+    val isLoadingPlaylist: Boolean = false,
+    val isLoadingMorePlaylist: Boolean = false,
+    val hasMorePlaylist: Boolean = false,
+    val playlistError: String? = null,
+    val activeArtistPage: ArtistPage? = null,
+    val isLoadingArtist: Boolean = false,
+    val artistError: String? = null,
+    val isLyricsQueueSheetOpen: Boolean = false,
+    val lyricsQueueInitialTab: Int = 0, // 0 = Lyrics, 1 = Radio
+    val radioQueue: List<StreamMetadata> = emptyList(),
+    val isLoadingRadio: Boolean = false,
+    val isLoadingMoreRadio: Boolean = false,
+    val hasMoreRadio: Boolean = false,
+    val radioError: String? = null,
+    val lyricsData: MusicLyricsData = MusicLyricsData(),
+    val isLoadingLyrics: Boolean = false,
+    val lyricsVideoId: String? = null
 )
 
 data class StreamVaultUiState(
@@ -121,13 +175,15 @@ data class StreamVaultUiState(
     val activeSearchQuery: String = "",
     val playbackQueue: List<StreamMetadata> = emptyList(),
     val currentQueueIndex: Int = -1,
-    val autoPlayNext: Boolean = true
+    val autoPlayNext: Boolean = true,
+    val musicState: MusicUiState = MusicUiState()
 )
 
 class StreamVaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as MyApp
     private val repository = app.mediaRepository
+    private val ytMusicRepository = app.ytMusicRepository
     val playerController = ExoPlayerController(application)
 
     private val _uiState = MutableStateFlow(StreamVaultUiState())
@@ -224,6 +280,17 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private var suggestionJob: Job? = null
     private var channelTabHandlers: Map<String, ListLinkHandler> = emptyMap()
     private var channelNextPage: Page? = null
+
+    // InnerTubeX YouTube Music pagination tokens
+    private var musicHomeContinuation: PageContinuation? = null
+    private var musicSearchContinuation: PageContinuation? = null
+    private var musicPlaylistContinuation: PageContinuation? = null
+    private var musicQueueContinuation: PageContinuation? = null
+    private var activeLyricsBrowseId: String? = null
+    private var lastLoadedRadioVideoId: String? = null
+    private var pendingAlbumBrowseId: String? = null
+    private var pendingPlaylistId: String? = null
+    private var pendingArtistChannelId: String? = null
 
     fun loadShorts(forceRefresh: Boolean = false) {
         val state = _uiState.value
@@ -422,6 +489,9 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         if (destination == AppDestination.SHORTS) {
             playerController.pause()
             loadShorts()
+        }
+        if (destination == AppDestination.MUSIC) {
+            loadMusicHome()
         }
         _uiState.update {
             it.copy(
@@ -1268,6 +1338,522 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 it.status == DownloadStatus.DOWNLOADING.name ||
                 it.status == DownloadStatus.PROCESSING.name
         }.map { it.processId }.toSet()
+    }
+
+    // ---- InnerTubeX YouTube Music Features ----
+
+    private inline fun updateMusic(crossinline transform: (MusicUiState) -> MusicUiState) {
+        _uiState.update { it.copy(musicState = transform(it.musicState)) }
+    }
+
+    fun loadMusicHome(params: String? = _uiState.value.musicState.selectedChipParams, forceRefresh: Boolean = false) {
+        val ms = _uiState.value.musicState
+        if (ms.isLoadingHome) return
+        if (!forceRefresh && ms.sections.isNotEmpty() && params == ms.selectedChipParams) return
+        musicHomeContinuation = null
+        viewModelScope.launch {
+            updateMusic {
+                it.copy(
+                    selectedChipParams = params,
+                    isLoadingHome = true,
+                    homeError = null,
+                    sections = if (forceRefresh || params != it.selectedChipParams) emptyList() else it.sections
+                )
+            }
+            val result = ytMusicRepository.getHome(params)
+            result.fold(
+                onSuccess = { page ->
+                    musicHomeContinuation = page.continuation
+                    updateMusic { current ->
+                        current.copy(
+                            chips = if (page.chips.isNotEmpty()) page.chips else current.chips,
+                            sections = page.sections.filter { s -> s.items.isNotEmpty() },
+                            isLoadingHome = false,
+                            hasMoreHome = page.continuation != null,
+                            homeError = if (page.sections.isEmpty()) "No YouTube Music shelves returned." else null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingHome = false,
+                            hasMoreHome = false,
+                            homeError = err.message ?: "Unable to load YouTube Music right now."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun selectMusicChip(params: String?) {
+        val current = _uiState.value.musicState.selectedChipParams
+        val next = if (current == params) null else params
+        loadMusicHome(params = next, forceRefresh = true)
+    }
+
+    fun loadMoreMusicHomeSections() {
+        val ms = _uiState.value.musicState
+        val cont = musicHomeContinuation ?: return
+        if (ms.isLoadingHome || ms.isLoadingMoreHome || !ms.hasMoreHome) return
+        viewModelScope.launch {
+            updateMusic { it.copy(isLoadingMoreHome = true) }
+            val result = ytMusicRepository.getMoreHomeSections(cont)
+            result.fold(
+                onSuccess = { page ->
+                    musicHomeContinuation = page.continuation
+                    updateMusic { current ->
+                        current.copy(
+                            sections = current.sections + page.sections.filter { s -> s.items.isNotEmpty() },
+                            isLoadingMoreHome = false,
+                            hasMoreHome = page.continuation != null
+                        )
+                    }
+                },
+                onFailure = {
+                    updateMusic { it.copy(isLoadingMoreHome = false, hasMoreHome = false) }
+                }
+            )
+        }
+    }
+
+    fun openMusicSearch() {
+        updateMusic { it.copy(isSearchOpen = true) }
+    }
+
+    fun closeMusicSearch() {
+        updateMusic { it.copy(isSearchOpen = false) }
+    }
+
+    fun updateMusicSearchQuery(query: String) {
+        updateMusic { it.copy(searchQuery = query, searchError = null) }
+    }
+
+    fun clearMusicSearch() {
+        musicSearchContinuation = null
+        updateMusic {
+            it.copy(
+                searchQuery = "",
+                activeSearchQuery = "",
+                searchResults = emptyList(),
+                hasMoreSearch = false,
+                isLoadingMoreSearch = false,
+                searchError = null
+            )
+        }
+    }
+
+    fun selectMusicSearchFilter(filter: SearchFilter) {
+        val q = _uiState.value.musicState.activeSearchQuery
+            .ifBlank { _uiState.value.musicState.searchQuery }
+            .trim()
+        updateMusic { it.copy(searchFilter = filter) }
+        if (q.isNotBlank()) {
+            submitMusicSearch(q, filter)
+        }
+    }
+
+    fun submitMusicSearch(
+        rawQuery: String = _uiState.value.musicState.searchQuery,
+        filter: SearchFilter = _uiState.value.musicState.searchFilter
+    ) {
+        val query = rawQuery.trim()
+        if (query.isBlank()) return
+        musicSearchContinuation = null
+        viewModelScope.launch {
+            updateMusic {
+                it.copy(
+                    searchQuery = query,
+                    activeSearchQuery = query,
+                    searchFilter = filter,
+                    isSearching = true,
+                    searchResults = emptyList(),
+                    hasMoreSearch = false,
+                    searchError = null
+                )
+            }
+            val result = ytMusicRepository.search(query, filter)
+            result.fold(
+                onSuccess = { page ->
+                    val items = if (page.items.isNotEmpty()) {
+                        page.items
+                    } else {
+                        page.sections.flatMap { it.items }
+                    }
+                    musicSearchContinuation = page.continuation
+                    updateMusic {
+                        it.copy(
+                            isSearching = false,
+                            searchResults = items,
+                            hasMoreSearch = page.continuation != null,
+                            searchError = if (items.isEmpty()) "No results found for \"$query\"." else null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateMusic {
+                        it.copy(
+                            isSearching = false,
+                            hasMoreSearch = false,
+                            searchError = err.message ?: "Music search failed. Please retry."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun loadMoreMusicSearch() {
+        val ms = _uiState.value.musicState
+        val cont = musicSearchContinuation ?: return
+        if (ms.isSearching || ms.isLoadingMoreSearch || !ms.hasMoreSearch) return
+        viewModelScope.launch {
+            updateMusic { it.copy(isLoadingMoreSearch = true) }
+            val result = ytMusicRepository.moreSearchResults(cont)
+            result.fold(
+                onSuccess = { page ->
+                    musicSearchContinuation = page.continuation
+                    updateMusic { current ->
+                        current.copy(
+                            isLoadingMoreSearch = false,
+                            searchResults = current.searchResults + page.items,
+                            hasMoreSearch = page.continuation != null
+                        )
+                    }
+                },
+                onFailure = {
+                    updateMusic { it.copy(isLoadingMoreSearch = false, hasMoreSearch = false) }
+                }
+            )
+        }
+    }
+
+    fun openAlbum(browseId: String) {
+        if (browseId.isBlank()) return
+        pendingAlbumBrowseId = browseId
+        viewModelScope.launch {
+            updateMusic {
+                it.copy(
+                    isLoadingAlbum = true,
+                    activeAlbumPage = null,
+                    albumError = null,
+                    activePlaylistPage = null,
+                    activeArtistPage = null
+                )
+            }
+            val result = ytMusicRepository.getAlbum(browseId)
+            if (pendingAlbumBrowseId != browseId) return@launch
+            result.fold(
+                onSuccess = { page ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingAlbum = false,
+                            activeAlbumPage = page,
+                            albumError = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingAlbum = false,
+                            albumError = err.message ?: "Could not load album."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun retryAlbum() {
+        pendingAlbumBrowseId?.let { openAlbum(it) }
+    }
+
+    fun closeAlbum() {
+        pendingAlbumBrowseId = null
+        updateMusic {
+            it.copy(activeAlbumPage = null, isLoadingAlbum = false, albumError = null)
+        }
+    }
+
+    fun openPlaylist(playlistId: String) {
+        if (playlistId.isBlank()) return
+        pendingPlaylistId = playlistId
+        musicPlaylistContinuation = null
+        viewModelScope.launch {
+            updateMusic {
+                it.copy(
+                    isLoadingPlaylist = true,
+                    activePlaylistPage = null,
+                    activePlaylistItems = emptyList(),
+                    hasMorePlaylist = false,
+                    playlistError = null,
+                    activeAlbumPage = null,
+                    activeArtistPage = null
+                )
+            }
+            val result = ytMusicRepository.getPlaylist(playlistId)
+            if (pendingPlaylistId != playlistId) return@launch
+            result.fold(
+                onSuccess = { page ->
+                    musicPlaylistContinuation = page.items.continuation
+                    updateMusic {
+                        it.copy(
+                            isLoadingPlaylist = false,
+                            activePlaylistPage = page,
+                            activePlaylistItems = page.items.items,
+                            hasMorePlaylist = page.items.continuation != null,
+                            playlistError = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingPlaylist = false,
+                            playlistError = err.message ?: "Could not load playlist."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun retryPlaylist() {
+        pendingPlaylistId?.let { openPlaylist(it) }
+    }
+
+    fun loadMorePlaylistItems() {
+        val ms = _uiState.value.musicState
+        val cont = musicPlaylistContinuation ?: return
+        if (ms.isLoadingPlaylist || ms.isLoadingMorePlaylist || !ms.hasMorePlaylist) return
+        viewModelScope.launch {
+            updateMusic { it.copy(isLoadingMorePlaylist = true) }
+            val result = ytMusicRepository.getMorePlaylistItems(cont)
+            result.fold(
+                onSuccess = { page ->
+                    musicPlaylistContinuation = page.continuation
+                    updateMusic { current ->
+                        current.copy(
+                            isLoadingMorePlaylist = false,
+                            activePlaylistItems = current.activePlaylistItems + page.items,
+                            hasMorePlaylist = page.continuation != null
+                        )
+                    }
+                },
+                onFailure = {
+                    updateMusic { it.copy(isLoadingMorePlaylist = false, hasMorePlaylist = false) }
+                }
+            )
+        }
+    }
+
+    fun closePlaylist() {
+        pendingPlaylistId = null
+        musicPlaylistContinuation = null
+        updateMusic {
+            it.copy(
+                activePlaylistPage = null,
+                activePlaylistItems = emptyList(),
+                isLoadingPlaylist = false,
+                isLoadingMorePlaylist = false,
+                hasMorePlaylist = false,
+                playlistError = null
+            )
+        }
+    }
+
+    fun openArtist(channelId: String) {
+        if (channelId.isBlank()) return
+        pendingArtistChannelId = channelId
+        viewModelScope.launch {
+            updateMusic {
+                it.copy(
+                    isLoadingArtist = true,
+                    activeArtistPage = null,
+                    artistError = null,
+                    activeAlbumPage = null,
+                    activePlaylistPage = null
+                )
+            }
+            val result = ytMusicRepository.getArtist(channelId)
+            if (pendingArtistChannelId != channelId) return@launch
+            result.fold(
+                onSuccess = { page ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingArtist = false,
+                            activeArtistPage = page,
+                            artistError = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    updateMusic {
+                        it.copy(
+                            isLoadingArtist = false,
+                            artistError = err.message ?: "Could not load artist page."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun retryArtist() {
+        pendingArtistChannelId?.let { openArtist(it) }
+    }
+
+    fun closeArtist() {
+        pendingArtistChannelId = null
+        updateMusic {
+            it.copy(activeArtistPage = null, isLoadingArtist = false, artistError = null)
+        }
+    }
+
+    fun playMusicSong(song: SongItem, queue: List<SongItem> = emptyList(), startRadioIfSingle: Boolean = false) {
+        val meta = song.toStreamMetadata()
+        val metaQueue = if (queue.size > 1) queue.map { it.toStreamMetadata() } else listOf(meta)
+        playMetadata(meta, startPositionMs = 0L, queue = metaQueue)
+        if (startRadioIfSingle || queue.size <= 1) {
+            loadRadioAndLyrics(videoId = song.id, replacePlaybackQueue = true)
+        } else {
+            loadRadioAndLyrics(videoId = song.id, replacePlaybackQueue = false)
+        }
+    }
+
+    fun startRadioFromSong(song: SongItem) {
+        val meta = song.toStreamMetadata()
+        playMetadata(meta, startPositionMs = 0L, queue = listOf(meta))
+        loadRadioAndLyrics(videoId = song.id, replacePlaybackQueue = true)
+    }
+
+    fun openLyricsQueueSheet(initialTab: Int = 0) {
+        val media = _uiState.value.activeMedia ?: return
+        val videoId = YtMusicRepository.extractVideoId(media.sourceUrl.ifBlank { media.id })
+        updateMusic {
+            it.copy(
+                isLyricsQueueSheetOpen = true,
+                lyricsQueueInitialTab = initialTab
+            )
+        }
+        if (videoId.isNotBlank()) {
+            loadRadioAndLyrics(videoId = videoId, replacePlaybackQueue = false)
+        }
+    }
+
+    fun openLyricsForSong(song: SongItem, initialTab: Int = 0) {
+        val meta = song.toStreamMetadata()
+        playMetadata(meta, startPositionMs = 0L, queue = listOf(meta))
+        updateMusic {
+            it.copy(
+                isLyricsQueueSheetOpen = true,
+                lyricsQueueInitialTab = initialTab
+            )
+        }
+        loadRadioAndLyrics(videoId = song.id, replacePlaybackQueue = initialTab == 1)
+    }
+
+    fun closeLyricsQueueSheet() {
+        updateMusic { it.copy(isLyricsQueueSheetOpen = false) }
+    }
+
+    private fun loadRadioAndLyrics(videoId: String, replacePlaybackQueue: Boolean) {
+        if (videoId.isBlank()) return
+        val ms = _uiState.value.musicState
+        val needRadio = lastLoadedRadioVideoId != videoId || ms.radioQueue.isEmpty() || replacePlaybackQueue
+        val needLyrics = ms.lyricsVideoId != videoId || !ms.lyricsData.hasAny
+
+        if (!needRadio && !needLyrics) return
+
+        viewModelScope.launch {
+            if (needRadio) {
+                musicQueueContinuation = null
+                activeLyricsBrowseId = null
+                updateMusic { it.copy(isLoadingRadio = true, radioError = null) }
+            }
+            if (needLyrics) {
+                updateMusic { it.copy(isLoadingLyrics = true, lyricsVideoId = videoId, lyricsData = MusicLyricsData()) }
+            }
+
+            var browseIdForLyrics = activeLyricsBrowseId
+            if (needRadio) {
+                val queueResult = ytMusicRepository.getWatchQueue(videoId)
+                queueResult.fold(
+                    onSuccess = { wq ->
+                        lastLoadedRadioVideoId = videoId
+                        musicQueueContinuation = wq.items.continuation
+                        browseIdForLyrics = wq.lyricsBrowseId
+                        activeLyricsBrowseId = wq.lyricsBrowseId
+                        val radioList = wq.items.items.map { it.toStreamMetadata() }.distinctBy { it.id }
+                        updateMusic {
+                            it.copy(
+                                radioQueue = radioList,
+                                isLoadingRadio = false,
+                                hasMoreRadio = wq.items.continuation != null,
+                                radioError = if (radioList.isEmpty()) "No related radio songs available." else null
+                            )
+                        }
+                        if (replacePlaybackQueue && radioList.isNotEmpty()) {
+                            _uiState.update { state ->
+                                val active = state.activeMedia ?: return@update state
+                                val activeId = YtMusicRepository.extractVideoId(active.sourceUrl.ifBlank { active.id })
+                                if (activeId != videoId) return@update state
+                                val mergedQueue = (listOf(active) + radioList.filterNot { it.id == active.id })
+                                state.copy(
+                                    playbackQueue = mergedQueue,
+                                    currentQueueIndex = 0
+                                )
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        updateMusic {
+                            it.copy(
+                                isLoadingRadio = false,
+                                hasMoreRadio = false,
+                                radioError = err.message ?: "Unable to load radio queue."
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (needLyrics) {
+                val lyrics = ytMusicRepository.getLyrics(videoId = videoId, lyricsBrowseId = browseIdForLyrics)
+                updateMusic { current ->
+                    if (current.lyricsVideoId != videoId) current
+                    else current.copy(lyricsData = lyrics, isLoadingLyrics = false)
+                }
+            }
+        }
+    }
+
+    fun loadMoreRadioQueue() {
+        val ms = _uiState.value.musicState
+        val cont = musicQueueContinuation ?: return
+        if (ms.isLoadingRadio || ms.isLoadingMoreRadio || !ms.hasMoreRadio) return
+        viewModelScope.launch {
+            updateMusic { it.copy(isLoadingMoreRadio = true) }
+            val result = ytMusicRepository.getMoreQueue(cont)
+            result.fold(
+                onSuccess = { page ->
+                    musicQueueContinuation = page.continuation
+                    val more = page.items.map { it.toStreamMetadata() }
+                    updateMusic { current ->
+                        current.copy(
+                            radioQueue = (current.radioQueue + more).distinctBy { it.id },
+                            isLoadingMoreRadio = false,
+                            hasMoreRadio = page.continuation != null
+                        )
+                    }
+                },
+                onFailure = {
+                    updateMusic { it.copy(isLoadingMoreRadio = false, hasMoreRadio = false) }
+                }
+            )
+        }
     }
 
     override fun onCleared() {

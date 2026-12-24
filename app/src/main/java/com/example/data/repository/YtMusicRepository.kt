@@ -1,0 +1,190 @@
+package com.example.data.repository
+
+import android.util.Log
+import com.example.data.model.StreamMetadata
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.pages.AlbumItem
+import com.metrolist.innertubex.pages.AlbumPage
+import com.metrolist.innertubex.pages.ArtistItem
+import com.metrolist.innertubex.pages.ArtistPage
+import com.metrolist.innertubex.pages.BrowseLink
+import com.metrolist.innertubex.pages.BrowsePage
+import com.metrolist.innertubex.pages.ItemsPage
+import com.metrolist.innertubex.pages.LyricLine
+import com.metrolist.innertubex.pages.PageContinuation
+import com.metrolist.innertubex.pages.PlaylistItem
+import com.metrolist.innertubex.pages.PlaylistPage
+import com.metrolist.innertubex.pages.SearchFilter
+import com.metrolist.innertubex.pages.Section
+import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.WatchQueue
+import com.metrolist.innertubex.pages.YTItem
+import com.metrolist.innertubex.pages.albumPage
+import com.metrolist.innertubex.pages.artistPage
+import com.metrolist.innertubex.pages.home
+import com.metrolist.innertubex.pages.lyrics
+import com.metrolist.innertubex.pages.lyricsForVideo
+import com.metrolist.innertubex.pages.moreItems
+import com.metrolist.innertubex.pages.moreQueue
+import com.metrolist.innertubex.pages.moreSearchResults
+import com.metrolist.innertubex.pages.moreSections
+import com.metrolist.innertubex.pages.playlistPage
+import com.metrolist.innertubex.pages.searchPage
+import com.metrolist.innertubex.pages.syncedLyricsForVideo
+import com.metrolist.innertubex.pages.watchQueue
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class MusicLyricsData(
+    val plainText: String? = null,
+    val syncedLines: List<LyricLine> = emptyList()
+) {
+    val hasSynced: Boolean get() = syncedLines.isNotEmpty()
+    val hasAny: Boolean get() = syncedLines.isNotEmpty() || !plainText.isNullOrBlank()
+}
+
+class YtMusicRepository {
+
+    private val httpClient = HttpClient(OkHttp) {
+        expectSuccess = false
+    }
+    private val ytMusic = InnerTube(httpClient = httpClient)
+
+    // 1. All YouTube Music Home Shelves (Quick Picks, Trending, Recommended Albums/Playlists)
+    suspend fun getHome(params: String? = null): Result<BrowsePage> = withContext(Dispatchers.IO) {
+        runCatching {
+            ytMusic.home(params)
+        }.onFailure { Log.w(TAG, "getHome failed", it) }
+    }
+
+    suspend fun getMoreHomeSections(continuation: PageContinuation): Result<BrowsePage> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.moreSections(continuation)
+            }.onFailure { Log.w(TAG, "getMoreHomeSections failed", it) }
+        }
+
+    // 2. Filtered Search (Songs, Videos, Albums, Artists, Playlists) + Pagination
+    suspend fun search(query: String, filter: SearchFilter): Result<com.metrolist.innertubex.pages.SearchPage> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.searchPage(query.trim(), filter)
+            }.onFailure { Log.w(TAG, "search failed for '$query' ($filter)", it) }
+        }
+
+    suspend fun moreSearchResults(continuation: PageContinuation): Result<ItemsPage<YTItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.moreSearchResults(continuation)
+            }.onFailure { Log.w(TAG, "moreSearchResults failed", it) }
+        }
+
+    // 3. Album Page (tracklist, cover, artist, year)
+    suspend fun getAlbum(browseId: String): Result<AlbumPage> = withContext(Dispatchers.IO) {
+        runCatching {
+            ytMusic.albumPage(browseId) ?: error("Album not found.")
+        }.onFailure { Log.w(TAG, "getAlbum failed for '$browseId'", it) }
+    }
+
+    // 4. Playlist Page (songs + pagination)
+    suspend fun getPlaylist(playlistId: String): Result<PlaylistPage> = withContext(Dispatchers.IO) {
+        runCatching {
+            ytMusic.playlistPage(playlistId) ?: error("Playlist not found.")
+        }.onFailure { Log.w(TAG, "getPlaylist failed for '$playlistId'", it) }
+    }
+
+    suspend fun getMorePlaylistItems(continuation: PageContinuation): Result<ItemsPage<YTItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.moreItems(continuation)
+            }.onFailure { Log.w(TAG, "getMorePlaylistItems failed", it) }
+        }
+
+    // Artist Page
+    suspend fun getArtist(channelId: String): Result<ArtistPage> = withContext(Dispatchers.IO) {
+        runCatching {
+            ytMusic.artistPage(channelId) ?: error("Artist not found.")
+        }.onFailure { Log.w(TAG, "getArtist failed for '$channelId'", it) }
+    }
+
+    // 5. Radio / Auto-Next Queue (related songs list)
+    suspend fun getWatchQueue(videoId: String): Result<WatchQueue> = withContext(Dispatchers.IO) {
+        runCatching {
+            ytMusic.watchQueue(videoId = videoId)
+        }.onFailure { Log.w(TAG, "getWatchQueue failed for '$videoId'", it) }
+    }
+
+    suspend fun getMoreQueue(continuation: PageContinuation): Result<ItemsPage<SongItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.moreQueue(continuation)
+            }.onFailure { Log.w(TAG, "getMoreQueue failed", it) }
+        }
+
+    // 6. Lyrics & Time-Synced Lyrics
+    suspend fun getLyrics(videoId: String, lyricsBrowseId: String? = null): MusicLyricsData =
+        withContext(Dispatchers.IO) {
+            val synced = runCatching {
+                ytMusic.syncedLyricsForVideo(videoId)?.lines.orEmpty()
+            }.getOrDefault(emptyList())
+
+            val plain = runCatching {
+                val viaBrowse = lyricsBrowseId?.takeIf { it.isNotBlank() }?.let { ytMusic.lyrics(it)?.text }
+                viaBrowse ?: ytMusic.lyricsForVideo(videoId)?.text
+            }.getOrNull()
+
+            MusicLyricsData(
+                plainText = plain,
+                syncedLines = synced
+            )
+        }
+
+    companion object {
+        private const val TAG = "YtMusicRepository"
+
+        fun extractVideoId(urlOrId: String): String {
+            return when {
+                urlOrId.contains("v=") -> urlOrId.substringAfter("v=").substringBefore("&")
+                urlOrId.contains("youtu.be/") -> urlOrId.substringAfter("youtu.be/").substringBefore("?")
+                urlOrId.contains("/shorts/") -> urlOrId.substringAfter("/shorts/").substringBefore("?")
+                else -> urlOrId
+            }
+        }
+
+        fun SongItem.toStreamMetadata(): StreamMetadata {
+            val artistNames = artists.mapNotNull { it.name.takeIf { n -> n.isNotBlank() } }
+                .joinToString(", ")
+                .ifBlank { "YouTube Music" }
+            val albumLabel = album?.name?.takeIf { it.isNotBlank() }
+            val meta = listOfNotNull(artistNames, albumLabel).joinToString(" • ")
+            return StreamMetadata(
+                id = id,
+                sourceUrl = "https://www.youtube.com/watch?v=$id",
+                title = title.ifBlank { "Untitled Song" },
+                uploader = artistNames,
+                thumbnailUrl = thumbnail?.takeIf { it.isNotBlank() },
+                durationSec = durationSeconds?.toLong()?.coerceAtLeast(0L) ?: 0L,
+                metaText = meta,
+                uploaderUrl = artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/channel/$it" }
+            )
+        }
+
+        fun AlbumItem.subtitleText(): String {
+            val artistText = artists.joinToString(", ") { it.name }
+            return listOfNotNull(artistText.takeIf { it.isNotBlank() }, year?.toString())
+                .joinToString(" • ")
+        }
+
+        fun PlaylistItem.subtitleText(): String {
+            return subtitle?.takeIf { it.isNotBlank() }
+                ?: author?.name?.takeIf { it.isNotBlank() }
+                ?: "Playlist"
+        }
+
+        fun ArtistItem.subtitleText(): String {
+            return subtitle?.takeIf { it.isNotBlank() } ?: "Artist"
+        }
+    }
+}

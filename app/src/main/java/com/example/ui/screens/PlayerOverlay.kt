@@ -44,9 +44,11 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
@@ -122,6 +124,8 @@ fun PlayerOverlay(
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
     onChannelClick: (() -> Unit)? = null,
+    onOpenLyrics: (() -> Unit)? = null,
+    onOpenRadio: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -614,6 +618,26 @@ fun PlayerOverlay(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (media.localFilePath.isNullOrBlank() && onOpenLyrics != null) {
+                            item {
+                                SlimActionPill(
+                                    icon = Icons.Rounded.Lyrics,
+                                    label = "Lyrics",
+                                    testTag = "player_lyrics_button",
+                                    onClick = onOpenLyrics
+                                )
+                            }
+                        }
+                        if (media.localFilePath.isNullOrBlank() && onOpenRadio != null) {
+                            item {
+                                SlimActionPill(
+                                    icon = Icons.Rounded.QueueMusic,
+                                    label = "Radio",
+                                    testTag = "player_radio_button",
+                                    onClick = onOpenRadio
+                                )
+                            }
+                        }
                         if (media.localFilePath.isNullOrBlank()) {
                             item {
                                 SlimActionPill(

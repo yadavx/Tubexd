@@ -6,6 +6,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.NewPipeRepository
+import com.example.data.repository.YtMusicRepository
 import com.example.engine.NewPipeDownloader
 import com.example.engine.YtDlpEngine
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,8 @@ class MyApp : Application() {
     lateinit var ytDlpEngine: YtDlpEngine
         private set
     lateinit var newPipeRepository: NewPipeRepository
+        private set
+    lateinit var ytMusicRepository: YtMusicRepository
         private set
     lateinit var database: AppDatabase
         private set
@@ -47,6 +50,7 @@ class MyApp : Application() {
 
         ytDlpEngine = YtDlpEngine(this)
         newPipeRepository = NewPipeRepository()
+        ytMusicRepository = YtMusicRepository()
         database = AppDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
         mediaRepository = MediaRepository(

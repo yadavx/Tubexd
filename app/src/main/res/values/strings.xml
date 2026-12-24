@@ -24,4 +24,11 @@
     <string name="cd_next_video">Next video in queue</string>
     <string name="cd_auto_next">Toggle auto-scroll to next short</string>
     <string name="cd_save_mp3">Save audio as MP3</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_lyrics">Open lyrics and radio queue</string>
+    <string name="cd_radio">Start song radio</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_album_art">Album cover artwork</string>
+    <string name="cd_artist_avatar">Artist avatar</string>
+    <string name="cd_refresh">Refresh</string>
 </resources>

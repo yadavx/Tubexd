@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Whatshot
@@ -60,6 +62,8 @@ import com.example.ui.screens.ChannelScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.MusicLyricsAndQueueSheet
+import com.example.ui.screens.MusicScreen
 import com.example.ui.screens.PlayerOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
@@ -95,10 +99,19 @@ fun StreamVaultApp(
         onFullscreenChanged(uiState.isFullscreen)
     }
 
+    val ms = uiState.musicState
+    val hasMusicSubOverlay = uiState.currentDestination == AppDestination.MUSIC && (
+        ms.isSearchOpen ||
+            ms.isLoadingAlbum || ms.activeAlbumPage != null || ms.albumError != null ||
+            ms.isLoadingPlaylist || ms.activePlaylistPage != null || ms.playlistError != null ||
+            ms.isLoadingArtist || ms.activeArtistPage != null || ms.artistError != null
+        )
+
     // Return to Discover on back press from secondary tabs
     BackHandler(
         enabled = !uiState.isPlayerExpanded &&
             !uiState.isSearchScreenOpen &&
+            !hasMusicSubOverlay &&
             uiState.channelOverlay == null &&
             uiState.currentDestination != AppDestination.HOME
     ) {
@@ -177,7 +190,8 @@ fun StreamVaultApp(
                             onLoadMorePodcasts = viewModel::loadMorePodcastsShelf,
                             onLoadMoreLive = viewModel::loadMoreLiveShelf,
                             onRetryEngine = viewModel::retryEngineInit,
-                            onToggleTheme = viewModel::cycleThemeQuick
+                            onToggleTheme = viewModel::cycleThemeQuick,
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
                         )
 
                         AppDestination.SHORTS -> ShortsFeedScreen(
@@ -193,6 +207,42 @@ fun StreamVaultApp(
                             onQuickAudioClick = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
                             onToggleBookmark = viewModel::toggleBookmark,
                             onChannelClick = viewModel::openChannel
+                        )
+
+                        AppDestination.MUSIC -> MusicScreen(
+                            musicState = uiState.musicState,
+                            bottomContentPadding = bottomPad,
+                            onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
+                            onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
+                            onSelectChip = viewModel::selectMusicChip,
+                            onOpenSearch = viewModel::openMusicSearch,
+                            onCloseSearch = viewModel::closeMusicSearch,
+                            onSearchQueryChange = viewModel::updateMusicSearchQuery,
+                            onClearSearch = viewModel::clearMusicSearch,
+                            onSelectSearchFilter = viewModel::selectMusicSearchFilter,
+                            onSubmitSearch = { viewModel.submitMusicSearch(it) },
+                            onLoadMoreSearch = viewModel::loadMoreMusicSearch,
+                            onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                            onStartRadio = viewModel::startRadioFromSong,
+                            onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 0) },
+                            onOpenAlbum = viewModel::openAlbum,
+                            onCloseAlbum = viewModel::closeAlbum,
+                            onRetryAlbum = viewModel::retryAlbum,
+                            onOpenPlaylist = viewModel::openPlaylist,
+                            onClosePlaylist = viewModel::closePlaylist,
+                            onRetryPlaylist = viewModel::retryPlaylist,
+                            onLoadMorePlaylist = viewModel::loadMorePlaylistItems,
+                            onOpenArtist = viewModel::openArtist,
+                            onCloseArtist = viewModel::closeArtist,
+                            onRetryArtist = viewModel::retryArtist,
+                            onDownloadMedia = { meta, format ->
+                                if (format == FormatType.AUDIO_MP3) {
+                                    viewModel.quickDownload(meta, FormatType.AUDIO_MP3)
+                                } else {
+                                    viewModel.openDownloadSheet(meta)
+                                }
+                            },
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
                         )
 
                         AppDestination.DOWNLOADS -> DownloadsScreen(
@@ -332,7 +382,9 @@ fun StreamVaultApp(
                     onPlayQueueIndex = viewModel::playQueueIndex,
                     onPlayNext = viewModel::playNextInQueue,
                     onPlayPrevious = viewModel::playPreviousInQueue,
-                    onChannelClick = { viewModel.openChannel(media) }
+                    onChannelClick = { viewModel.openChannel(media) },
+                    onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 0) },
+                    onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 1) }
                 )
             }
         }
@@ -398,6 +450,29 @@ fun StreamVaultApp(
                 }
             )
         }
+        // Time-Synced Lyrics & InnerTubeX Radio Queue Bottom Sheet
+        if (uiState.musicState.isLyricsQueueSheetOpen) {
+            val active = uiState.activeMedia
+            MusicLyricsAndQueueSheet(
+                activeTitle = active?.title ?: "Now Playing",
+                activeUploader = active?.uploader ?: "YouTube Music",
+                lyricsData = uiState.musicState.lyricsData,
+                isLoadingLyrics = uiState.musicState.isLoadingLyrics,
+                radioQueue = uiState.musicState.radioQueue,
+                isLoadingRadio = uiState.musicState.isLoadingRadio,
+                isLoadingMoreRadio = uiState.musicState.isLoadingMoreRadio,
+                hasMoreRadio = uiState.musicState.hasMoreRadio,
+                radioError = uiState.musicState.radioError,
+                currentPositionMs = playbackState.currentPositionMs,
+                initialTab = uiState.musicState.lyricsQueueInitialTab,
+                onSeekTo = viewModel.playerController::seekTo,
+                onPlayRadioItem = { item, queue ->
+                    viewModel.playMetadata(item, queue = queue)
+                },
+                onLoadMoreRadio = viewModel::loadMoreRadioQueue,
+                onDismiss = viewModel::closeLyricsQueueSheet
+            )
+        }
     }
 }
 
@@ -411,11 +486,19 @@ private fun AppBottomNavBar(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 4.dp
     ) {
-        AppDestination.entries.forEach { dest ->
+        val bottomDestinations = listOf(
+            AppDestination.HOME,
+            AppDestination.SHORTS,
+            AppDestination.MUSIC,
+            AppDestination.DOWNLOADS,
+            AppDestination.LIBRARY
+        )
+        bottomDestinations.forEach { dest ->
             val selected = current == dest
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
                 AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
+                AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
                 AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
@@ -466,6 +549,7 @@ private fun AppNavigationRail(
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
                 AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
+                AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
                 AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
