@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -77,11 +78,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -105,7 +108,10 @@ import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.ChannelAvatar
+import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.NowPlayingHeroMaskShape
+import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
 
 private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -282,11 +288,18 @@ private fun SpotifyNowPlayingScreen(
         label = "spotify_art_scale"
     )
 
-    val bgGradient = Brush.verticalGradient(
+    val hdArtworkUrl = media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+    val playCorner by animateDpAsState(
+        targetValue = if (playbackState.isPlaying) 24.dp else 38.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
+        label = "play_morph_corner"
+    )
+
+    val scrimGradient = Brush.verticalGradient(
         colorStops = arrayOf(
-            0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
-            0.38f to Color(0xFF171822),
-            1f to Color(0xFF0A0B0F)
+            0f to Color.Black.copy(alpha = 0.42f),
+            0.45f to Color.Black.copy(alpha = 0.56f),
+            1f to Color(0xFF0A0B0F).copy(alpha = 0.90f)
         )
     )
 
@@ -295,14 +308,42 @@ private fun SpotifyNowPlayingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgGradient)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(Color(0xFF0B0C12)),
         contentAlignment = Alignment.TopCenter
     ) {
+        // Full-bleed blurred HD artwork background
+        if (!hdArtworkUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = hdArtworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.18f)
+                    .blur(radius = 60.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(accent.copy(alpha = 0.38f), Color(0xFF0B0C12))
+                        )
+                    )
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimGradient)
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .widthIn(max = 600.dp)
         ) {
             AnimatedContent(
@@ -376,25 +417,27 @@ private fun SpotifyNowPlayingScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
+                        // Large expressive tall non-square artwork mask (HD)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp)
-                                .aspectRatio(1f)
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .aspectRatio(0.86f)
                                 .scale(artScale)
                                 .shadow(
                                     elevation = 28.dp,
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = NowPlayingHeroMaskShape,
                                     ambientColor = Color.Black,
-                                    spotColor = accent.copy(alpha = 0.35f)
+                                    spotColor = accent.copy(alpha = 0.38f)
                                 )
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF1F212C)),
+                                .clip(NowPlayingHeroMaskShape)
+                                .background(Color(0xFF1C1E28)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!media.thumbnailUrl.isNullOrBlank()) {
+                            if (!hdArtworkUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = media.thumbnailUrl,
+                                    model = hdArtworkUrl,
                                     contentDescription = stringResource(R.string.cd_audio_art),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -417,7 +460,7 @@ private fun SpotifyNowPlayingScreen(
                                     CircularProgressIndicator(
                                         color = Color.White,
                                         strokeWidth = 3.dp,
-                                        modifier = Modifier.size(42.dp)
+                                        modifier = Modifier.size(44.dp)
                                     )
                                 }
                             }
@@ -475,17 +518,12 @@ private fun SpotifyNowPlayingScreen(
                                 )
                             }
                             if (media.localFilePath.isNullOrBlank()) {
-                                IconButton(
-                                    onClick = onDownloadClick,
+                                DirectSongDownloadButton(
+                                    metadata = media.copy(isAudioOnly = true),
+                                    idleTint = Color.White.copy(alpha = 0.85f),
+                                    completedTint = accent,
                                     modifier = Modifier.testTag("player_audio_download_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = stringResource(R.string.cd_download_media),
-                                        tint = Color.White.copy(alpha = 0.82f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                )
                             }
                             IconButton(
                                 onClick = onToggleBookmark,
@@ -575,19 +613,19 @@ private fun SpotifyNowPlayingScreen(
                             }
                             Surface(
                                 modifier = Modifier
-                                    .size(70.dp)
-                                    .clip(CircleShape)
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(playCorner))
                                     .clickable(onClick = onTogglePlayPause)
                                     .testTag("player_play_pause_button"),
-                                shape = CircleShape,
-                                color = Color.White
+                                shape = RoundedCornerShape(playCorner),
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = stringResource(R.string.cd_play_pause),
-                                        tint = Color(0xFF0A0B0F),
-                                        modifier = Modifier.size(38.dp)
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(40.dp)
                                     )
                                 }
                             }
@@ -632,16 +670,23 @@ private fun SpotifyNowPlayingScreen(
 
                         Spacer(modifier = Modifier.height(20.dp))
 
+                        // Material 3 Expressive start-rounded / middle / end-rounded bottom bar (Up Next, Lyrics, Share)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SpotifyBottomPill(
                                 label = "UP NEXT",
                                 icon = Icons.Rounded.QueueMusic,
+                                shape = RoundedCornerShape(
+                                    topStart = 50.dp,
+                                    bottomStart = 50.dp,
+                                    topEnd = 10.dp,
+                                    bottomEnd = 10.dp
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("spotify_tab_up_next"),
@@ -653,6 +698,7 @@ private fun SpotifyNowPlayingScreen(
                             SpotifyBottomPill(
                                 label = "LYRICS",
                                 icon = Icons.Rounded.Lyrics,
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("spotify_tab_lyrics"),
@@ -662,33 +708,23 @@ private fun SpotifyNowPlayingScreen(
                                 }
                             )
                             SpotifyBottomPill(
-                                label = "RELATED",
-                                icon = Icons.Rounded.MusicNote,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("spotify_tab_related"),
-                                onClick = {
-                                    panelTab = 2
-                                    showPanel = true
-                                }
-                            )
-                            IconButton(
+                                label = "Share",
+                                icon = Icons.Rounded.Share,
+                                shape = RoundedCornerShape(
+                                    topStart = 10.dp,
+                                    bottomStart = 10.dp,
+                                    topEnd = 50.dp,
+                                    bottomEnd = 50.dp
+                                ),
+                                modifier = Modifier.testTag("player_share_button"),
                                 onClick = {
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, "${media.title}\n${media.sourceUrl}")
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Share song"))
-                                },
-                                modifier = Modifier.testTag("player_share_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Share song",
-                                    tint = Color.White.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 } else {
@@ -801,18 +837,19 @@ private fun SpotifyBottomPill(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
+    shape: Shape = CircleShape,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .height(48.dp)
-            .clip(CircleShape)
+            .height(50.dp)
+            .clip(shape)
             .clickable(onClick = onClick),
-        shape = CircleShape,
-        color = Color.White.copy(alpha = 0.11f)
+        shape = shape,
+        color = Color.White.copy(alpha = 0.14f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {

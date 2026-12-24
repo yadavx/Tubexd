@@ -34,7 +34,7 @@ class MyApp : Application() {
         // NewPipeExtractor init (fast stream extraction, related songs, and search)
         try {
             NewPipe.init(
-                NewPipeDownloader(),
+                NewPipeDownloader(this),
                 Localization("en", "IN"),
                 ContentCountry("IN")
             )
@@ -44,7 +44,7 @@ class MyApp : Application() {
 
         downloader = DirectMediaDownloader(this)
         newPipeRepository = NewPipeRepository()
-        ytMusicRepository = YtMusicRepository()
+        ytMusicRepository = YtMusicRepository(this)
         database = AppDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
         mediaRepository = MediaRepository(

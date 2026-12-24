@@ -1,6 +1,12 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -8,9 +14,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,12 +39,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
@@ -49,42 +51,45 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.content.Intent
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
+import com.example.data.local.DownloadEntity
+import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.ui.components.DownloadOptionsSheet
+import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.SongDownloadController
 import com.example.ui.screens.ChannelScreen
-import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MusicLyricsAndQueueSheet
@@ -93,6 +98,7 @@ import com.example.ui.screens.PlayerOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideoQuickActionsSheet
+import com.example.ui.screens.YouTubeLoginScreen
 
 @Composable
 fun StreamVaultApp(
@@ -109,17 +115,78 @@ fun StreamVaultApp(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var overlayActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
+    var showYouTubeLogin by remember { mutableStateOf(false) }
+    var authRevision by remember { mutableIntStateOf(0) }
+
+    // Request POST_NOTIFICATIONS on Android 13+ so background media controls appear
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            val isDownloadStart = message.startsWith("Started ")
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = if (isDownloadStart) "View" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && isDownloadStart) {
+                viewModel.openLibraryDownloads()
+            }
         }
     }
 
     LaunchedEffect(uiState.isFullscreen) {
         onFullscreenChanged(uiState.isFullscreen)
+    }
+
+    // Build live per-URL download map prioritizing active > completed > failed
+    val downloadsByUrl = remember(downloads) {
+        val priority = mapOf(
+            DownloadStatus.DOWNLOADING.name to 4,
+            DownloadStatus.PROCESSING.name to 4,
+            DownloadStatus.QUEUED.name to 3,
+            DownloadStatus.COMPLETED.name to 2,
+            DownloadStatus.FAILED.name to 1,
+            DownloadStatus.CANCELLED.name to 0
+        )
+        buildMap<String, DownloadEntity> {
+            for (entity in downloads) {
+                val existing = get(entity.videoUrl)
+                val newScore = priority[entity.status] ?: 0
+                val oldScore = existing?.let { priority[it.status] ?: 0 } ?: -1
+                if (newScore > oldScore || (newScore == oldScore && entity.createdAt > (existing?.createdAt ?: 0L))) {
+                    put(entity.videoUrl, entity)
+                }
+            }
+        }
+    }
+
+    val songDownloadController = remember(downloadsByUrl) {
+        SongDownloadController(
+            byUrl = downloadsByUrl,
+            onDownloadDirect = { metadata ->
+                viewModel.quickDownload(metadata.copy(isAudioOnly = true), FormatType.AUDIO_M4A)
+            },
+            onPlayOffline = viewModel::playOfflineDownload,
+            onRetry = viewModel::retryDownload,
+            onCancel = viewModel::cancelDownload
+        )
     }
 
     val ms = uiState.musicState
@@ -131,9 +198,9 @@ fun StreamVaultApp(
             ms.isLoadingArtist || ms.activeArtistPage != null || ms.artistError != null
         )
 
-    // Return to Discover on back press from secondary tabs
     BackHandler(
-        enabled = !uiState.isPlayerExpanded &&
+        enabled = !showYouTubeLogin &&
+            !uiState.isPlayerExpanded &&
             !uiState.isSearchScreenOpen &&
             !hasMusicSubOverlay &&
             uiState.channelOverlay == null &&
@@ -142,394 +209,417 @@ fun StreamVaultApp(
         viewModel.selectDestination(AppDestination.HOME)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 700.dp
-
-        val showFloatingBottomBar = !useRail && !uiState.isPlayerExpanded
-        val showMiniPlayer = showFloatingBottomBar && uiState.activeMedia != null
-        val floatingBarClearance = when {
-            showMiniPlayer -> 148.dp
-            showFloatingBottomBar -> 84.dp
-            else -> 0.dp
-        }
-
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = floatingBarClearance)
-                )
+    CompositionLocalProvider(LocalSongDownloadController provides songDownloadController) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 700.dp
+            val showBottomBar = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin
+            val showMiniPlayer = showBottomBar && uiState.activeMedia != null
+            val floatingBarClearance = when {
+                showMiniPlayer -> 152.dp
+                showBottomBar -> 88.dp
+                else -> 0.dp
             }
-        ) { innerPadding ->
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (useRail && !uiState.isPlayerExpanded) {
-                    AppNavigationRail(
+
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = floatingBarClearance)
+                    )
+                }
+            ) { innerPadding ->
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (useRail && !uiState.isPlayerExpanded) {
+                        AppNavigationRail(
+                            current = uiState.currentDestination,
+                            activeDownloadCount = activeDownloadCount,
+                            onSelect = viewModel::selectDestination,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                    ) {
+                        val bottomPad = PaddingValues(
+                            bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
+                        )
+                        when (uiState.currentDestination) {
+                            AppDestination.HOME -> HomeScreen(
+                                musicState = uiState.musicState,
+                                recentHistory = history,
+                                bottomContentPadding = bottomPad,
+                                onRefreshMusicHome = { viewModel.loadMusicHome(forceRefresh = true) },
+                                onLoadMoreMusicHome = viewModel::loadMoreMusicHomeSections,
+                                onSelectChip = viewModel::selectMusicChip,
+                                onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                                onStartRadio = viewModel::startRadioFromSong,
+                                onOpenLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
+                                onOpenAlbum = viewModel::openAlbumFromDiscover,
+                                onOpenPlaylist = viewModel::openPlaylistFromDiscover,
+                                onOpenArtist = viewModel::openArtistFromDiscover,
+                                onOpenBrowseLink = viewModel::openBrowseLinkFromDiscover,
+                                onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
+                                onDownloadAudio = { viewModel.quickDownload(it, FormatType.AUDIO_M4A) },
+                                onOpenDownloadSheet = viewModel::openDownloadSheet,
+                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                                onOpenSearch = viewModel::openSearchScreen
+                            )
+
+                            AppDestination.MUSIC -> MusicScreen(
+                                musicState = uiState.musicState,
+                                bottomContentPadding = bottomPad,
+                                onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
+                                onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
+                                onSelectChip = viewModel::selectMusicChip,
+                                onOpenSearch = viewModel::openMusicSearch,
+                                onCloseSearch = viewModel::closeMusicSearch,
+                                onSearchQueryChange = viewModel::updateMusicSearchQuery,
+                                onClearSearch = viewModel::clearMusicSearch,
+                                onSelectSearchFilter = viewModel::selectMusicSearchFilter,
+                                onSubmitSearch = { viewModel.submitMusicSearch(it) },
+                                onLoadMoreSearch = viewModel::loadMoreMusicSearch,
+                                onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                                onStartRadio = viewModel::startRadioFromSong,
+                                onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
+                                onOpenAlbum = viewModel::openAlbum,
+                                onCloseAlbum = viewModel::closeAlbum,
+                                onRetryAlbum = viewModel::retryAlbum,
+                                onOpenPlaylist = viewModel::openPlaylist,
+                                onClosePlaylist = viewModel::closePlaylist,
+                                onRetryPlaylist = viewModel::retryPlaylist,
+                                onLoadMorePlaylist = viewModel::loadMorePlaylistItems,
+                                onOpenArtist = viewModel::openArtist,
+                                onCloseArtist = viewModel::closeArtist,
+                                onRetryArtist = viewModel::retryArtist,
+                                onSelectSubTab = viewModel::selectMusicSubTab,
+                                onRefreshCharts = { viewModel.loadMusicCharts(forceRefresh = true) },
+                                onRefreshMoods = { viewModel.loadMusicMoods(forceRefresh = true) },
+                                onOpenBrowseLink = viewModel::openMusicBrowseLink,
+                                onCloseBrowsePage = viewModel::closeMusicBrowsePage,
+                                onRetryBrowsePage = viewModel::retryMusicBrowsePage,
+                                onShuffleSongs = viewModel::shuffleMusicSongs,
+                                onDownloadMedia = { meta, format ->
+                                    if (format.isAudio) {
+                                        viewModel.quickDownload(meta, format)
+                                    } else {
+                                        viewModel.openDownloadSheet(meta)
+                                    }
+                                },
+                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
+                            )
+
+                            AppDestination.LIBRARY -> LibraryScreen(
+                                selectedTab = uiState.librarySelectedTab,
+                                onSelectTab = viewModel::selectLibraryTab,
+                                downloads = downloads,
+                                diskFiles = uiState.diskFiles,
+                                isScanningDirectory = uiState.isScanningDirectory,
+                                downloadFilter = uiState.downloadFilter,
+                                activeDownloadCount = activeDownloadCount,
+                                displayDownloadPath = uiState.displayDownloadPath,
+                                bookmarks = bookmarks,
+                                history = history,
+                                bottomContentPadding = bottomPad,
+                                onSelectDownloadFilter = viewModel::setDownloadFilter,
+                                onRefreshDirectory = viewModel::refreshMyYtAppDirectory,
+                                onAddUrlDownload = viewModel::openDownloadSheetForUrl,
+                                onPlayOffline = viewModel::playOfflineDownload,
+                                onPlayLocalFile = viewModel::playLocalMediaFile,
+                                onCancelDownload = viewModel::cancelDownload,
+                                onRetryDownload = viewModel::retryDownload,
+                                onDeleteDownload = viewModel::deleteDownload,
+                                onDeleteLocalFile = viewModel::deleteLocalMediaFile,
+                                onPlayHistory = viewModel::playHistoryItem,
+                                onRemoveBookmark = viewModel::toggleBookmark,
+                                onRemoveHistory = viewModel::removeHistoryItem,
+                                onClearHistory = viewModel::clearHistory,
+                                onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) },
+                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
+                            )
+
+                            AppDestination.SETTINGS -> SettingsScreen(
+                                preferences = preferences,
+                                displayDownloadPath = uiState.displayDownloadPath,
+                                bottomContentPadding = bottomPad,
+                                onSelectTheme = viewModel::setThemeMode,
+                                onSelectVideoQuality = viewModel::setDefaultVideoQuality,
+                                onOpenYouTubeLogin = { showYouTubeLogin = true },
+                                onYouTubeSignOut = {
+                                    authRevision++
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Signed out of YouTube")
+                                    }
+                                },
+                                authRevision = authRevision,
+                                onBack = { viewModel.selectDestination(AppDestination.HOME) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Solid Material 3 Expressive full-rounded floating Mini Player + Switcher Navigation Pill
+            if (showBottomBar) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (showMiniPlayer) {
+                        uiState.activeMedia?.let { active ->
+                            MiniPlayerBar(
+                                media = active,
+                                playbackState = playbackState,
+                                onExpand = viewModel::expandPlayer,
+                                onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                onClose = viewModel::closePlayer
+                            )
+                        }
+                    }
+                    AppBottomNavBar(
                         current = uiState.currentDestination,
                         activeDownloadCount = activeDownloadCount,
-                        onSelect = viewModel::selectDestination,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                        onSelect = viewModel::selectDestination
                     )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
-                ) {
-                    val bottomPad = PaddingValues(
-                        bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
-                    )
-                    when (uiState.currentDestination) {
-                        AppDestination.HOME -> HomeScreen(
-                            musicState = uiState.musicState,
-                            recentHistory = history,
-                            bottomContentPadding = bottomPad,
-                            onRefreshMusicHome = { viewModel.loadMusicHome(forceRefresh = true) },
-                            onLoadMoreMusicHome = viewModel::loadMoreMusicHomeSections,
-                            onSelectChip = viewModel::selectMusicChip,
-                            onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
-                            onStartRadio = viewModel::startRadioFromSong,
-                            onOpenLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
-                            onOpenAlbum = viewModel::openAlbumFromDiscover,
-                            onOpenPlaylist = viewModel::openPlaylistFromDiscover,
-                            onOpenArtist = viewModel::openArtistFromDiscover,
-                            onOpenBrowseLink = viewModel::openBrowseLinkFromDiscover,
-                            onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
-                            onDownloadAudio = { viewModel.quickDownload(it, FormatType.AUDIO_M4A) },
-                            onOpenDownloadSheet = viewModel::openDownloadSheet,
-                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
-                        )
-
-                        AppDestination.MUSIC -> MusicScreen(
-                            musicState = uiState.musicState,
-                            bottomContentPadding = bottomPad,
-                            onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
-                            onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
-                            onSelectChip = viewModel::selectMusicChip,
-                            onOpenSearch = viewModel::openMusicSearch,
-                            onCloseSearch = viewModel::closeMusicSearch,
-                            onSearchQueryChange = viewModel::updateMusicSearchQuery,
-                            onClearSearch = viewModel::clearMusicSearch,
-                            onSelectSearchFilter = viewModel::selectMusicSearchFilter,
-                            onSubmitSearch = { viewModel.submitMusicSearch(it) },
-                            onLoadMoreSearch = viewModel::loadMoreMusicSearch,
-                            onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
-                            onStartRadio = viewModel::startRadioFromSong,
-                            onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
-                            onOpenAlbum = viewModel::openAlbum,
-                            onCloseAlbum = viewModel::closeAlbum,
-                            onRetryAlbum = viewModel::retryAlbum,
-                            onOpenPlaylist = viewModel::openPlaylist,
-                            onClosePlaylist = viewModel::closePlaylist,
-                            onRetryPlaylist = viewModel::retryPlaylist,
-                            onLoadMorePlaylist = viewModel::loadMorePlaylistItems,
-                            onOpenArtist = viewModel::openArtist,
-                            onCloseArtist = viewModel::closeArtist,
-                            onRetryArtist = viewModel::retryArtist,
-                            onSelectSubTab = viewModel::selectMusicSubTab,
-                            onRefreshCharts = { viewModel.loadMusicCharts(forceRefresh = true) },
-                            onRefreshMoods = { viewModel.loadMusicMoods(forceRefresh = true) },
-                            onOpenBrowseLink = viewModel::openMusicBrowseLink,
-                            onCloseBrowsePage = viewModel::closeMusicBrowsePage,
-                            onRetryBrowsePage = viewModel::retryMusicBrowsePage,
-                            onShuffleSongs = viewModel::shuffleMusicSongs,
-                            onDownloadMedia = { meta, format ->
-                                if (format.isAudio) {
-                                    viewModel.quickDownload(meta, format)
-                                } else {
-                                    viewModel.openDownloadSheet(meta)
-                                }
-                            },
-                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
-                        )
-
-                        AppDestination.DOWNLOADS -> DownloadsScreen(
-                            downloads = downloads,
-                            diskFiles = uiState.diskFiles,
-                            isScanningDirectory = uiState.isScanningDirectory,
-                            filter = uiState.downloadFilter,
-                            displayDownloadPath = uiState.displayDownloadPath,
-                            bottomContentPadding = bottomPad,
-                            onSelectFilter = viewModel::setDownloadFilter,
-                            onRefreshDirectory = viewModel::refreshMyYtAppDirectory,
-                            onAddUrlDownload = viewModel::openDownloadSheetForUrl,
-                            onPlayOffline = viewModel::playOfflineDownload,
-                            onPlayLocalFile = viewModel::playLocalMediaFile,
-                            onCancel = viewModel::cancelDownload,
-                            onRetry = viewModel::retryDownload,
-                            onDelete = viewModel::deleteDownload,
-                            onDeleteLocalFile = viewModel::deleteLocalMediaFile,
-                            onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) }
-                        )
-
-                        AppDestination.LIBRARY -> LibraryScreen(
-                            bookmarks = bookmarks,
-                            history = history,
-                            bottomContentPadding = bottomPad,
-                            onPlayHistory = viewModel::playHistoryItem,
-                            onDownload = viewModel::openDownloadSheet,
-                            onRemoveBookmark = viewModel::toggleBookmark,
-                            onRemoveHistory = viewModel::removeHistoryItem,
-                            onClearHistory = viewModel::clearHistory,
-                            onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) }
-                        )
-
-                        AppDestination.SETTINGS -> SettingsScreen(
-                            preferences = preferences,
-                            displayDownloadPath = uiState.displayDownloadPath,
-                            savedCookieCount = uiState.savedCookieCount,
-                            bottomContentPadding = bottomPad,
-                            onSelectTheme = viewModel::setThemeMode,
-                            onSelectVideoQuality = viewModel::setDefaultVideoQuality,
-                            onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
-                            onSaveCookies = viewModel::saveCookiesFromManager,
-                            onClearCookies = viewModel::clearYouTubeCookies,
-                            onBack = { viewModel.selectDestination(AppDestination.HOME) }
-                        )
-                    }
                 }
             }
-        }
 
-        // Floating Liquid Glass Pill Bottom Bar & Mini Player Overlay
-        if (showFloatingBottomBar) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            // Dedicated Full-Screen Search Screen
+            AnimatedVisibility(
+                visible = uiState.isSearchScreenOpen,
+                enter = slideInVertically(initialOffsetY = { it / 6 }),
+                exit = slideOutVertically(targetOffsetY = { it / 6 })
             ) {
-                if (showMiniPlayer) {
-                    uiState.activeMedia?.let { active ->
-                        MiniPlayerBar(
-                            media = active,
-                            playbackState = playbackState,
-                            onExpand = viewModel::expandPlayer,
-                            onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                            onClose = viewModel::closePlayer
+                SearchScreen(
+                    query = uiState.searchQuery,
+                    activeQuery = uiState.activeSearchQuery,
+                    suggestions = uiState.searchSuggestions,
+                    recentSearches = uiState.recentSearches,
+                    results = uiState.searchResults,
+                    isSearching = uiState.isSearching,
+                    isLoadingMore = uiState.isLoadingMoreSearch,
+                    searchError = uiState.searchError,
+                    onBack = viewModel::closeSearchScreen,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onSubmitQuery = viewModel::submitInput,
+                    onClearQuery = viewModel::clearSearch,
+                    onRemoveRecentSearch = viewModel::removeRecentSearch,
+                    onLoadMore = viewModel::loadMoreSearchResults,
+                    onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
+                    onMoreClick = { overlayActionItem = it },
+                    onChannelClick = viewModel::openChannel,
+                    onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl
+                )
+            }
+
+            // Dedicated Channel View Screen
+            AnimatedVisibility(
+                visible = uiState.channelOverlay != null,
+                enter = slideInVertically(initialOffsetY = { it / 5 }),
+                exit = slideOutVertically(targetOffsetY = { it / 5 })
+            ) {
+                uiState.channelOverlay?.let { ch ->
+                    ChannelScreen(
+                        channel = ch.details,
+                        previewName = ch.previewName,
+                        previewAvatarUrl = ch.previewAvatarUrl,
+                        activeTabId = ch.activeTabId,
+                        videos = ch.videos,
+                        isLoadingChannel = ch.isLoadingChannel,
+                        isLoadingTab = ch.isLoadingTab,
+                        isLoadingMore = ch.isLoadingMore,
+                        errorMessage = ch.errorMessage,
+                        onBack = viewModel::closeChannel,
+                        onRetry = viewModel::retryChannel,
+                        onSelectTab = viewModel::selectChannelTab,
+                        onLoadMore = viewModel::loadMoreChannelVideos,
+                        onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
+                        onMoreClick = { overlayActionItem = it }
+                    )
+                }
+            }
+
+            // Expanded Fullscreen / Material 3 Blurred Now Playing Overlay
+            AnimatedVisibility(
+                visible = uiState.isPlayerExpanded && uiState.activeMedia != null,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                uiState.activeMedia?.let { media ->
+                    PlayerOverlay(
+                        media = media,
+                        exoPlayer = viewModel.playerController.exoPlayer,
+                        playbackState = playbackState,
+                        isResolvingStream = uiState.isResolvingStream,
+                        isFullscreen = uiState.isFullscreen,
+                        isBookmarked = uiState.bookmarkedUrls.contains(media.sourceUrl),
+                        onMinimize = viewModel::minimizePlayer,
+                        onToggleFullscreen = viewModel::toggleFullscreen,
+                        onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                        onSeekTo = viewModel.playerController::seekTo,
+                        onSeekBy = viewModel.playerController::seekBy,
+                        onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
+                        onDownloadClick = { viewModel.openDownloadSheet(media) },
+                        onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_M4A) },
+                        onToggleBookmark = { viewModel.toggleBookmark(media) },
+                        queue = uiState.playbackQueue,
+                        currentQueueIndex = uiState.currentQueueIndex,
+                        autoPlayNext = uiState.autoPlayNext,
+                        isShuffleEnabled = uiState.isShuffleEnabled,
+                        repeatMode = uiState.repeatMode,
+                        queueSourceLabel = uiState.queueSourceLabel,
+                        lyricsData = uiState.musicState.lyricsData,
+                        isLoadingLyrics = uiState.musicState.isLoadingLyrics,
+                        relatedQueue = uiState.musicState.radioQueue,
+                        isLoadingRelated = uiState.musicState.isLoadingRadio,
+                        isLoadingMoreRelated = uiState.musicState.isLoadingMoreRadio,
+                        hasMoreRelated = uiState.musicState.hasMoreRadio,
+                        relatedError = uiState.musicState.radioError,
+                        onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeatMode = viewModel::cycleRepeatMode,
+                        onPlayQueueIndex = viewModel::playQueueIndex,
+                        onMoveQueueItem = viewModel::moveQueueItem,
+                        onRemoveQueueItem = viewModel::removeQueueItem,
+                        onPlayRelatedItem = viewModel::playRelatedWithRadio,
+                        onEnqueueNext = viewModel::enqueueNext,
+                        onLoadMoreRelated = viewModel::loadMoreRadioQueue,
+                        onPlayNext = viewModel::playNextInQueue,
+                        onPlayPrevious = viewModel::playPreviousInQueue,
+                        onChannelClick = { viewModel.openChannel(media) },
+                        onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 1) },
+                        onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 0) }
+                    )
+                }
+            }
+
+            // Shared Quick Actions Overflow Sheet for Search & Channel overlays
+            overlayActionItem?.let { item ->
+                VideoQuickActionsSheet(
+                    item = item,
+                    isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl),
+                    onDismiss = { overlayActionItem = null },
+                    onPlay = {
+                        overlayActionItem = null
+                        val queue = uiState.channelOverlay?.videos?.takeIf { it.isNotEmpty() }
+                            ?: uiState.searchResults.takeIf { it.isNotEmpty() }
+                            ?: listOf(item)
+                        viewModel.playMetadata(item, queue = queue)
+                    },
+                    onOpenChannel = if (!item.uploaderUrl.isNullOrBlank()) {
+                        {
+                            overlayActionItem = null
+                            viewModel.openChannel(item)
+                        }
+                    } else null,
+                    onDownloadVideo = {
+                        overlayActionItem = null
+                        viewModel.openDownloadSheet(item)
+                    },
+                    onDownloadAudio = {
+                        overlayActionItem = null
+                        viewModel.quickDownload(item, FormatType.AUDIO_M4A)
+                    },
+                    onToggleBookmark = {
+                        overlayActionItem = null
+                        viewModel.toggleBookmark(item)
+                    },
+                    onShare = {
+                        overlayActionItem = null
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share link"))
+                    }
+                )
+            }
+
+            // Download Options Sheet (for MP4 quality selection or URL downloads)
+            uiState.downloadSheetTarget?.let { target ->
+                DownloadOptionsSheet(
+                    target = target,
+                    isResolving = uiState.isResolvingDownloadTarget,
+                    preferences = preferences,
+                    displayDownloadPath = uiState.displayDownloadPath,
+                    onDismiss = viewModel::dismissDownloadSheet,
+                    onStartDownload = { format, videoQ ->
+                        viewModel.startDownload(
+                            metadata = target,
+                            formatType = format,
+                            videoQuality = videoQ
                         )
                     }
-                }
-                AppBottomNavBar(
-                    current = uiState.currentDestination,
-                    isDarkTheme = isDarkTheme,
-                    activeDownloadCount = activeDownloadCount,
-                    onSelect = viewModel::selectDestination
                 )
             }
-        }
 
-        // Dedicated Full-Screen YouTube-Style Search Screen (separate from Home!)
-        AnimatedVisibility(
-            visible = uiState.isSearchScreenOpen,
-            enter = slideInVertically(initialOffsetY = { it / 6 }),
-            exit = slideOutVertically(targetOffsetY = { it / 6 })
-        ) {
-            SearchScreen(
-                query = uiState.searchQuery,
-                activeQuery = uiState.activeSearchQuery,
-                suggestions = uiState.searchSuggestions,
-                recentSearches = uiState.recentSearches,
-                results = uiState.searchResults,
-                isSearching = uiState.isSearching,
-                isLoadingMore = uiState.isLoadingMoreSearch,
-                searchError = uiState.searchError,
-                onBack = viewModel::closeSearchScreen,
-                onQueryChange = viewModel::updateSearchQuery,
-                onSubmitQuery = viewModel::submitInput,
-                onClearQuery = viewModel::clearSearch,
-                onRemoveRecentSearch = viewModel::removeRecentSearch,
-                onLoadMore = viewModel::loadMoreSearchResults,
-                onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
-                onMoreClick = { overlayActionItem = it },
-                onChannelClick = viewModel::openChannel,
-                onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl
-            )
-        }
-
-        // Dedicated Real YouTube Channel View Screen
-        AnimatedVisibility(
-            visible = uiState.channelOverlay != null,
-            enter = slideInVertically(initialOffsetY = { it / 5 }),
-            exit = slideOutVertically(targetOffsetY = { it / 5 })
-        ) {
-            uiState.channelOverlay?.let { ch ->
-                ChannelScreen(
-                    channel = ch.details,
-                    previewName = ch.previewName,
-                    previewAvatarUrl = ch.previewAvatarUrl,
-                    activeTabId = ch.activeTabId,
-                    videos = ch.videos,
-                    isLoadingChannel = ch.isLoadingChannel,
-                    isLoadingTab = ch.isLoadingTab,
-                    isLoadingMore = ch.isLoadingMore,
-                    errorMessage = ch.errorMessage,
-                    onBack = viewModel::closeChannel,
-                    onRetry = viewModel::retryChannel,
-                    onSelectTab = viewModel::selectChannelTab,
-                    onLoadMore = viewModel::loadMoreChannelVideos,
-                    onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
-                    onMoreClick = { overlayActionItem = it }
-                )
-            }
-        }
-
-        // Expanded Fullscreen / Slim YouTube-style Now Playing Overlay
-        AnimatedVisibility(
-            visible = uiState.isPlayerExpanded && uiState.activeMedia != null,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it })
-        ) {
-            uiState.activeMedia?.let { media ->
-                PlayerOverlay(
-                    media = media,
-                    exoPlayer = viewModel.playerController.exoPlayer,
-                    playbackState = playbackState,
-                    isResolvingStream = uiState.isResolvingStream,
-                    isFullscreen = uiState.isFullscreen,
-                    isBookmarked = uiState.bookmarkedUrls.contains(media.sourceUrl),
-                    onMinimize = viewModel::minimizePlayer,
-                    onToggleFullscreen = viewModel::toggleFullscreen,
-                    onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                    onSeekTo = viewModel.playerController::seekTo,
-                    onSeekBy = viewModel.playerController::seekBy,
-                    onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
-                    onDownloadClick = { viewModel.openDownloadSheet(media) },
-                    onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_M4A) },
-                    onToggleBookmark = { viewModel.toggleBookmark(media) },
+            // UP NEXT (with merged Related) / LYRICS Bottom Sheet
+            if (uiState.musicState.isLyricsQueueSheetOpen) {
+                val active = uiState.activeMedia
+                MusicLyricsAndQueueSheet(
+                    activeTitle = active?.title ?: "Now Playing",
+                    activeUploader = active?.uploader ?: "YouTube Music",
                     queue = uiState.playbackQueue,
                     currentQueueIndex = uiState.currentQueueIndex,
                     autoPlayNext = uiState.autoPlayNext,
-                    isShuffleEnabled = uiState.isShuffleEnabled,
-                    repeatMode = uiState.repeatMode,
                     queueSourceLabel = uiState.queueSourceLabel,
                     lyricsData = uiState.musicState.lyricsData,
                     isLoadingLyrics = uiState.musicState.isLoadingLyrics,
-                    relatedQueue = uiState.musicState.radioQueue,
-                    isLoadingRelated = uiState.musicState.isLoadingRadio,
-                    isLoadingMoreRelated = uiState.musicState.isLoadingMoreRadio,
-                    hasMoreRelated = uiState.musicState.hasMoreRadio,
-                    relatedError = uiState.musicState.radioError,
-                    onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeatMode = viewModel::cycleRepeatMode,
+                    radioQueue = uiState.musicState.radioQueue,
+                    isLoadingRadio = uiState.musicState.isLoadingRadio,
+                    isLoadingMoreRadio = uiState.musicState.isLoadingMoreRadio,
+                    hasMoreRadio = uiState.musicState.hasMoreRadio,
+                    radioError = uiState.musicState.radioError,
+                    currentPositionMs = playbackState.currentPositionMs,
+                    initialTab = uiState.musicState.lyricsQueueInitialTab,
+                    onToggleAutoPlay = viewModel::toggleAutoPlayNext,
                     onPlayQueueIndex = viewModel::playQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
+                    onSeekTo = viewModel.playerController::seekTo,
                     onPlayRelatedItem = viewModel::playRelatedWithRadio,
                     onEnqueueNext = viewModel::enqueueNext,
-                    onLoadMoreRelated = viewModel::loadMoreRadioQueue,
-                    onPlayNext = viewModel::playNextInQueue,
-                    onPlayPrevious = viewModel::playPreviousInQueue,
-                    onChannelClick = { viewModel.openChannel(media) },
-                    onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 1) },
-                    onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 0) }
+                    onLoadMoreRadio = viewModel::loadMoreRadioQueue,
+                    onDismiss = viewModel::closeLyricsQueueSheet
                 )
             }
-        }
 
-        // Shared Quick Actions Overflow Sheet for Search & Channel overlays
-        overlayActionItem?.let { item ->
-            VideoQuickActionsSheet(
-                item = item,
-                isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl),
-                onDismiss = { overlayActionItem = null },
-                onPlay = {
-                    overlayActionItem = null
-                    val queue = uiState.channelOverlay?.videos?.takeIf { it.isNotEmpty() }
-                        ?: uiState.searchResults.takeIf { it.isNotEmpty() }
-                        ?: listOf(item)
-                    viewModel.playMetadata(item, queue = queue)
-                },
-                onOpenChannel = if (!item.uploaderUrl.isNullOrBlank()) {
-                    {
-                        overlayActionItem = null
-                        viewModel.openChannel(item)
+            // Full-screen YouTube Sign-In WebView
+            if (showYouTubeLogin) {
+                YouTubeLoginScreen(
+                    onLoginSuccess = {
+                        showYouTubeLogin = false
+                        authRevision++
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Signed in to YouTube")
+                        }
+                    },
+                    onBack = {
+                        showYouTubeLogin = false
                     }
-                } else null,
-                onDownloadVideo = {
-                    overlayActionItem = null
-                    viewModel.openDownloadSheet(item)
-                },
-                onDownloadAudio = {
-                    overlayActionItem = null
-                    viewModel.quickDownload(item, FormatType.AUDIO_M4A)
-                },
-                onToggleBookmark = {
-                    overlayActionItem = null
-                    viewModel.toggleBookmark(item)
-                },
-                onShare = {
-                    overlayActionItem = null
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share link"))
-                }
-            )
-        }
-
-        // Download Options Sheet
-        uiState.downloadSheetTarget?.let { target ->
-            DownloadOptionsSheet(
-                target = target,
-                isResolving = uiState.isResolvingDownloadTarget,
-                preferences = preferences,
-                displayDownloadPath = uiState.displayDownloadPath,
-                onDismiss = viewModel::dismissDownloadSheet,
-                onStartDownload = { format, videoQ ->
-                    viewModel.startDownload(
-                        metadata = target,
-                        formatType = format,
-                        videoQuality = videoQ
-                    )
-                }
-            )
-        }
-        // YT Music UP NEXT / LYRICS / RELATED Bottom Sheet
-        if (uiState.musicState.isLyricsQueueSheetOpen) {
-            val active = uiState.activeMedia
-            MusicLyricsAndQueueSheet(
-                activeTitle = active?.title ?: "Now Playing",
-                activeUploader = active?.uploader ?: "YouTube Music",
-                queue = uiState.playbackQueue,
-                currentQueueIndex = uiState.currentQueueIndex,
-                autoPlayNext = uiState.autoPlayNext,
-                queueSourceLabel = uiState.queueSourceLabel,
-                lyricsData = uiState.musicState.lyricsData,
-                isLoadingLyrics = uiState.musicState.isLoadingLyrics,
-                radioQueue = uiState.musicState.radioQueue,
-                isLoadingRadio = uiState.musicState.isLoadingRadio,
-                isLoadingMoreRadio = uiState.musicState.isLoadingMoreRadio,
-                hasMoreRadio = uiState.musicState.hasMoreRadio,
-                radioError = uiState.musicState.radioError,
-                currentPositionMs = playbackState.currentPositionMs,
-                initialTab = uiState.musicState.lyricsQueueInitialTab,
-                onToggleAutoPlay = viewModel::toggleAutoPlayNext,
-                onPlayQueueIndex = viewModel::playQueueIndex,
-                onMoveQueueItem = viewModel::moveQueueItem,
-                onRemoveQueueItem = viewModel::removeQueueItem,
-                onSeekTo = viewModel.playerController::seekTo,
-                onPlayRelatedItem = viewModel::playRelatedWithRadio,
-                onEnqueueNext = viewModel::enqueueNext,
-                onLoadMoreRadio = viewModel::loadMoreRadioQueue,
-                onDismiss = viewModel::closeLyricsQueueSheet
-            )
+                )
+            }
         }
     }
 }
 
+/**
+ * Pure solid Material 3 Expressive full-rounded pill NavigationBar with an animated
+ * sliding pill switcher indicator (NO liquid glass): Home | Music | Library.
+ */
 @Composable
 private fun AppBottomNavBar(
     current: AppDestination,
-    isDarkTheme: Boolean,
     activeDownloadCount: Int,
     onSelect: (AppDestination) -> Unit
 ) {
@@ -537,181 +627,126 @@ private fun AppBottomNavBar(
         listOf(
             AppDestination.HOME,
             AppDestination.MUSIC,
-            AppDestination.DOWNLOADS,
             AppDestination.LIBRARY
         )
     }
     val selectedIndex = bottomDestinations.indexOf(current).coerceAtLeast(0)
-    val isShowingBottomTab = current in bottomDestinations
+    val showIndicator = current in bottomDestinations
 
-    val glassBase = Brush.verticalGradient(
-        colors = if (isDarkTheme) {
-            listOf(
-                Color(0xFF232530).copy(alpha = 0.72f),
-                Color(0xFF101118).copy(alpha = 0.80f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.78f),
-                Color(0xFFECEFF6).copy(alpha = 0.68f)
-            )
-        }
-    )
-    val glassSheen = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.62f),
-            0.42f to Color.Transparent,
-            1f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.28f)
-        )
-    )
-    val glassRim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color.White.copy(alpha = if (isDarkTheme) 0.36f else 0.92f),
-            0.5f to Color.White.copy(alpha = if (isDarkTheme) 0.09f else 0.35f),
-            1f to Color.White.copy(alpha = if (isDarkTheme) 0.20f else 0.65f)
-        )
-    )
-    val activeLensFill = Brush.verticalGradient(
-        colors = if (isDarkTheme) {
-            listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                Color.White.copy(alpha = 0.10f)
-            )
-        } else {
-            listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.55f)
-            )
-        }
-    )
-    val activeLensRim = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = if (isDarkTheme) 0.35f else 0.90f),
-            MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.28f else 0.22f)
-        )
-    )
-
-    BoxWithConstraints(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 460.dp)
-            .height(64.dp)
-            .shadow(
-                elevation = 18.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = if (isDarkTheme) 0.45f else 0.18f),
-                spotColor = Color.Black.copy(alpha = if (isDarkTheme) 0.55f else 0.24f)
-            )
-            .clip(CircleShape)
-            .background(glassBase)
-            .background(glassSheen)
-            .border(BorderStroke(1.dp, glassRim), CircleShape)
-            .padding(5.dp)
+            .widthIn(max = 420.dp)
+            .height(64.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 4.dp,
+        shadowElevation = 4.dp
     ) {
-        val tabWidth = maxWidth / bottomDestinations.size
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedIndex,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "liquid_glass_indicator"
-        )
-
-        // Sliding liquid glass capsule indicator
-        if (isShowingBottomTab) {
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(tabWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(activeLensFill)
-                    .border(BorderStroke(0.8.dp, activeLensRim), CircleShape)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp)
         ) {
-            bottomDestinations.forEach { dest ->
-                val selected = current == dest
-                val icon = when (dest) {
-                    AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                    AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                    AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
-                    AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
-                    AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                }
-                val tint by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                    },
-                    label = "liquid_nav_tint"
-                )
-                val shortLabel = when (dest) {
-                    AppDestination.DOWNLOADS -> "Saves"
-                    else -> dest.label
-                }
+            val tabWidth = maxWidth / bottomDestinations.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "m3_nav_switcher_offset"
+            )
 
+            // Solid M3 Expressive sliding pill switcher
+            if (showIndicator) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelect(dest) }
-                        )
-                        .testTag("nav_tab_${dest.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                bottomDestinations.forEach { dest ->
+                    val selected = current == dest
+                    val icon = when (dest) {
+                        AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                        AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                        AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
+                        AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                    }
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        label = "m3_nav_tint"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(dest) }
+                            )
+                            .testTag("nav_tab_${dest.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                                        Text(
-                                            text = activeDownloadCount.toString(),
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            if (dest == AppDestination.LIBRARY && activeDownloadCount > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ) {
+                                            Text(
+                                                text = activeDownloadCount.toString(),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = dest.label,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(21.dp)
+                                    )
                                 }
-                            ) {
+                            } else {
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = dest.label,
-                                    tint = tint,
+                                    tint = contentColor,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
-                        } else {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = dest.label,
-                                tint = tint,
-                                modifier = Modifier.size(21.dp)
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = dest.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip
                             )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = shortLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = tint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
                     }
                 }
             }
@@ -735,7 +770,6 @@ private fun AppNavigationRail(
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                 AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
             }
@@ -743,11 +777,14 @@ private fun AppNavigationRail(
                 selected = selected,
                 onClick = { onSelect(dest) },
                 icon = {
-                    if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
+                    if (dest == AppDestination.LIBRARY && activeDownloadCount > 0) {
                         BadgedBox(
                             badge = {
-                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                                    Text(activeDownloadCount.toString(), color = Color.White)
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ) {
+                                    Text(activeDownloadCount.toString())
                                 }
                             }
                         ) {
@@ -759,9 +796,9 @@ private fun AppNavigationRail(
                 },
                 label = { Text(dest.label) },
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer
                 )
             )
         }

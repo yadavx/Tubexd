@@ -87,6 +87,13 @@ import com.example.R
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
+import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
+import androidx.compose.ui.graphics.Shape
+import com.example.ui.components.DirectSongDownloadButton
+import com.example.ui.theme.AlbumMaskShape
+import com.example.ui.theme.ArtistMaskShape
+import com.example.ui.theme.PlaylistMaskShape
+import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
@@ -101,19 +108,21 @@ fun MusicArtwork(
     url: String?,
     contentDescription: String,
     isCircular: Boolean = false,
+    maskShape: Shape? = null,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
     modifier: Modifier = Modifier
 ) {
-    val shape = if (isCircular) CircleShape else RoundedCornerShape(10.dp)
+    val shape = maskShape ?: if (isCircular) ArtistMaskShape else RoundedCornerShape(14.dp)
+    val hdUrl = url.toHdArtworkUrl(targetSize = 720)
     Box(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
-        if (!url.isNullOrBlank()) {
+        if (!hdUrl.isNullOrBlank()) {
             AsyncImage(
-                model = url,
+                model = hdUrl,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -197,6 +206,9 @@ fun MusicSongRow(
                 )
             }
         }
+        DirectSongDownloadButton(
+            metadata = song.toStreamMetadata().copy(isAudioOnly = true)
+        )
         IconButton(
             onClick = onMoreClick,
             modifier = Modifier.testTag("music_song_more_${song.id}")
@@ -275,6 +287,9 @@ fun MusicChartSongRow(
                 )
             }
         }
+        DirectSongDownloadButton(
+            metadata = song.toStreamMetadata().copy(isAudioOnly = true)
+        )
         IconButton(
             onClick = onMoreClick,
             modifier = Modifier.testTag("music_chart_more_${song.id}")
@@ -569,6 +584,12 @@ fun MusicShelfCard(
             url = item.thumbnail,
             contentDescription = item.title,
             isCircular = isArtist,
+            maskShape = when (item) {
+                is ArtistItem -> ArtistMaskShape
+                is PlaylistItem -> PlaylistMaskShape
+                is AlbumItem -> AlbumMaskShape
+                else -> RoundedCornerShape(18.dp)
+            },
             fallbackIcon = when (item) {
                 is AlbumItem -> Icons.Rounded.Album
                 is ArtistItem -> Icons.Rounded.Person
@@ -803,7 +824,7 @@ private fun SheetActionRow(
 }
 
 /**
- * Authentic YouTube Music 3-tab bottom panel: UP NEXT | LYRICS | RELATED
+ * Clean 2-tab panel with Related merged directly inside UP NEXT: UP NEXT | LYRICS
  */
 @Composable
 fun YtMusicBottomTabs(
@@ -830,8 +851,8 @@ fun YtMusicBottomTabs(
     onLoadMoreRelated: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tabs = remember { listOf("UP NEXT", "LYRICS", "RELATED") }
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    val tabs = remember { listOf("UP NEXT", "LYRICS") }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(if (initialTab == 1) 1 else 0) }
 
     Column(modifier = modifier.fillMaxSize()) {
         SecondaryTabRow(
@@ -866,29 +887,24 @@ fun YtMusicBottomTabs(
                 currentIndex = currentIndex,
                 autoPlay = autoPlay,
                 queueSourceLabel = queueSourceLabel,
+                relatedQueue = relatedQueue,
+                isLoadingRelated = isLoadingRelated,
                 isLoadingMore = isLoadingMoreRelated,
                 hasMore = hasMoreRelated,
+                relatedError = relatedError,
                 onToggleAutoPlay = onToggleAutoPlay,
                 onPlayIndex = onPlayQueueIndex,
                 onMoveItem = onMoveQueueItem,
                 onRemoveItem = onRemoveQueueItem,
+                onPlayRelatedItem = onPlayRelatedItem,
+                onEnqueueNext = onEnqueueNext,
                 onLoadMore = onLoadMoreRelated
             )
-            1 -> YtMusicLyricsTab(
+            else -> YtMusicLyricsTab(
                 lyricsData = lyricsData,
                 isLoadingLyrics = isLoadingLyrics,
                 currentPositionMs = currentPositionMs,
                 onSeekTo = onSeekTo
-            )
-            2 -> YtMusicRelatedTab(
-                relatedQueue = relatedQueue,
-                isLoading = isLoadingRelated,
-                isLoadingMore = isLoadingMoreRelated,
-                hasMore = hasMoreRelated,
-                errorMessage = relatedError,
-                onPlayItem = onPlayRelatedItem,
-                onEnqueueNext = onEnqueueNext,
-                onLoadMore = onLoadMoreRelated
             )
         }
     }
@@ -900,12 +916,17 @@ private fun YtMusicUpNextTab(
     currentIndex: Int,
     autoPlay: Boolean,
     queueSourceLabel: String,
+    relatedQueue: List<StreamMetadata>,
+    isLoadingRelated: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
+    relatedError: String?,
     onToggleAutoPlay: () -> Unit,
     onPlayIndex: (Int) -> Unit,
     onMoveItem: (Int, Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
+    onPlayRelatedItem: (StreamMetadata) -> Unit,
+    onEnqueueNext: (StreamMetadata) -> Unit,
     onLoadMore: () -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -1150,6 +1171,108 @@ private fun YtMusicUpNextTab(
                         }
                     }
                 }
+            }
+        }
+
+        // Related tracks merged seamlessly inside UP NEXT
+        val existingUrls = queue.map { it.sourceUrl }.toSet()
+        val extraRelated = relatedQueue.filter { it.sourceUrl !in existingUrls }
+
+        if (isLoadingRelated && extraRelated.isEmpty()) {
+            item(key = "up_next_related_loading") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Loading related songs...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (extraRelated.isNotEmpty()) {
+            item(key = "up_next_related_header") {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Related songs",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            itemsIndexed(
+                items = extraRelated,
+                key = { idx, item -> "upnext_rel_${idx}_${item.id}" }
+            ) { _, item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPlayRelatedItem(item) }
+                        .padding(start = 6.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MusicArtwork(
+                        url = item.thumbnailUrl,
+                        contentDescription = stringResource(R.string.cd_audio_art),
+                        maskShape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(46.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val dur = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
+                        val sub = listOfNotNull(item.uploader, dur.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    DirectSongDownloadButton(metadata = item.copy(isAudioOnly = true))
+                    IconButton(
+                        onClick = { onEnqueueNext(item) },
+                        modifier = Modifier.testTag("related_add_next_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Add to Up Next",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        } else if (!relatedError.isNullOrBlank()) {
+            item(key = "up_next_related_err") {
+                Text(
+                    text = relatedError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                )
             }
         }
 

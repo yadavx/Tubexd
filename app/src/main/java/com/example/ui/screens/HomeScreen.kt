@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,8 @@ import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.ui.MusicUiState
 import com.example.ui.theme.BrandFontFamily
+import com.example.ui.theme.PlaylistMaskShape
+import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
@@ -101,6 +104,7 @@ fun HomeScreen(
     onDownloadAudio: (StreamMetadata) -> Unit,
     onOpenDownloadSheet: (StreamMetadata) -> Unit,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val feedListState = rememberLazyListState()
@@ -197,6 +201,46 @@ fun HomeScreen(
             }
         }
 
+        // Single rounded Pixel Material 3 Search bar pill right below header
+        if (onOpenSearch != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .height(50.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenSearch)
+                    .testTag("home_search_bar_pill"),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search music",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "Search songs, albums, artists...",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
         // YT Music Mood / Genre Filter Chips
         LazyRow(
             modifier = Modifier
@@ -276,13 +320,14 @@ fun HomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(126.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(PlaylistMaskShape)
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (!hist.thumbnailUrl.isNullOrBlank()) {
+                                        val hdHistThumb = hist.thumbnailUrl.toHdArtworkUrl(targetSize = 544)
+                                        if (!hdHistThumb.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = hist.thumbnailUrl,
+                                                model = hdHistThumb,
                                                 contentDescription = hist.title,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()

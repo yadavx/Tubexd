@@ -1,7 +1,9 @@
 package com.example.data.repository
 
+import android.content.Context
 import android.util.Log
 import com.example.data.model.StreamMetadata
+import com.example.engine.YouTubeAuthStore
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.pages.AlbumItem
@@ -50,10 +52,30 @@ data class MusicLyricsData(
     val hasAny: Boolean get() = syncedLines.isNotEmpty() || !plainText.isNullOrBlank()
 }
 
-class YtMusicRepository : Closeable {
+class YtMusicRepository(
+    private val appContext: Context? = null
+) : Closeable {
 
     private val httpClient = HttpClient(OkHttp) {
         expectSuccess = false
+        engine {
+            addInterceptor { chain ->
+                val original = chain.request()
+                val savedCookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
+                val updated = if (
+                    !savedCookie.isNullOrBlank() &&
+                    original.header("Cookie").isNullOrBlank() &&
+                    YouTubeAuthStore.isYouTubeHttpsUrl(original.url.toString())
+                ) {
+                    original.newBuilder()
+                        .header("Cookie", savedCookie)
+                        .build()
+                } else {
+                    original
+                }
+                chain.proceed(updated)
+            }
+        }
     }
     private val ytMusic = InnerTube(httpClient = httpClient).apply {
         locale = YouTubeLocale(gl = INDIA_COUNTRY_CODE, hl = DEFAULT_LANGUAGE)

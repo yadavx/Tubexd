@@ -78,7 +78,11 @@ import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.ui.MusicUiState
+import com.example.ui.theme.AlbumMaskShape
+import com.example.ui.theme.ArtistMaskShape
 import com.example.ui.theme.BrandFontFamily
+import com.example.ui.theme.PlaylistMaskShape
+import com.example.ui.theme.toHdArtworkUrl
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.pages.BrowseLink
@@ -867,7 +871,8 @@ private fun MusicAlbumView(
                         MusicArtwork(
                             url = albumPage.album.thumbnail,
                             contentDescription = stringResource(R.string.cd_album_art),
-                            modifier = Modifier.size(196.dp)
+                            maskShape = AlbumMaskShape,
+                            modifier = Modifier.size(204.dp)
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
@@ -993,7 +998,8 @@ private fun MusicPlaylistView(
                         MusicArtwork(
                             url = page.playlist.thumbnail,
                             contentDescription = page.playlist.title,
-                            modifier = Modifier.size(188.dp)
+                            maskShape = PlaylistMaskShape,
+                            modifier = Modifier.size(196.dp)
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
@@ -1108,7 +1114,7 @@ private fun MusicArtistView(
                             // Full-bleed blurred hero artwork backdrop
                             if (!page.artist.thumbnail.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = page.artist.thumbnail,
+                                    model = page.artist.thumbnail.toHdArtworkUrl(720),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -1161,15 +1167,16 @@ private fun MusicArtistView(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = ArtistMaskShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.20f)),
-                                    modifier = Modifier.size(136.dp)
+                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)),
+                                    modifier = Modifier.size(144.dp)
                                 ) {
                                     MusicArtwork(
                                         url = page.artist.thumbnail,
                                         contentDescription = stringResource(R.string.cd_artist_avatar),
                                         isCircular = true,
+                                        maskShape = ArtistMaskShape,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }

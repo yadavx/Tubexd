@@ -24,6 +24,7 @@ import com.example.data.repository.YtMusicRepository
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.engine.YouTubeCookieManager
 import com.example.player.ExoPlayerController
+import com.example.player.MediaPlaybackBridge
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumPage
@@ -62,7 +63,6 @@ import kotlinx.coroutines.launch
 enum class AppDestination(val label: String) {
     HOME("Home"),
     MUSIC("Music"),
-    DOWNLOADS("Downloads"),
     LIBRARY("Library"),
     SETTINGS("Settings")
 }
@@ -159,6 +159,7 @@ data class StreamVaultUiState(
     val searchResults: List<StreamMetadata> = emptyList(),
     val searchError: String? = null,
     val downloadFilter: DownloadFilter = DownloadFilter.ALL,
+    val librarySelectedTab: Int = 0, // 0 = Downloads, 1 = Saved, 2 = History
     val activeMedia: StreamMetadata? = null,
     val isPlayerExpanded: Boolean = false,
     val isFullscreen: Boolean = false,
@@ -245,10 +246,40 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { it.copy(bookmarkedUrls = items.map { b -> b.videoUrl }.toSet()) }
             }
         }
+        // Wire background MediaStyle notification controls to live player & queue
+        MediaPlaybackBridge.onPlayPause = { playerController.togglePlayPause() }
+        MediaPlaybackBridge.onNext = { playNextInQueue() }
+        MediaPlaybackBridge.onPrevious = { playPreviousInQueue() }
+        MediaPlaybackBridge.onSeekTo = { pos -> playerController.seekTo(pos) }
+        MediaPlaybackBridge.onStop = { closePlayer() }
+
         viewModelScope.launch {
+            var lastSyncKey = ""
+            var lastSyncTimeMs = 0L
             while (true) {
-                if (_uiState.value.activeMedia != null) {
+                val media = _uiState.value.activeMedia
+                if (media != null) {
                     playerController.syncProgress()
+                    val pState = playerController.state.value
+                    val key = "${media.sourceUrl}|${pState.isPlaying}|${pState.isBuffering}|${_uiState.value.queueSourceLabel}"
+                    val now = System.currentTimeMillis()
+                    if (key != lastSyncKey || now - lastSyncTimeMs >= 3000L) {
+                        lastSyncKey = key
+                        lastSyncTimeMs = now
+                        MediaPlaybackBridge.syncAndShow(
+                            context = getApplication(),
+                            metadata = media,
+                            sourceLabel = _uiState.value.queueSourceLabel,
+                            isPlaying = pState.isPlaying,
+                            isBuffering = pState.isBuffering,
+                            positionMs = pState.currentPositionMs,
+                            durationMs = pState.durationMs,
+                            speed = pState.playbackSpeed
+                        )
+                    }
+                } else if (lastSyncKey.isNotEmpty()) {
+                    lastSyncKey = ""
+                    MediaPlaybackBridge.stop(getApplication())
                 }
                 delay(400L)
             }
@@ -594,9 +625,31 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 channelOverlay = null
             )
         }
-        if (destination == AppDestination.DOWNLOADS) {
+        if (destination == AppDestination.LIBRARY && _uiState.value.librarySelectedTab == 0) {
             refreshMyYtAppDirectory()
         }
+    }
+
+    fun selectLibraryTab(tab: Int) {
+        val clamped = tab.coerceIn(0, 2)
+        _uiState.update { it.copy(librarySelectedTab = clamped) }
+        if (clamped == 0) {
+            refreshMyYtAppDirectory()
+        }
+    }
+
+    fun openLibraryDownloads() {
+        _uiState.update {
+            it.copy(
+                currentDestination = AppDestination.LIBRARY,
+                librarySelectedTab = 0,
+                isPlayerExpanded = false,
+                isFullscreen = false,
+                isSearchScreenOpen = false,
+                channelOverlay = null
+            )
+        }
+        refreshMyYtAppDirectory()
     }
 
     // ---- Dedicated YouTube-Style Search Screen ----
@@ -1440,6 +1493,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     fun closePlayer() {
         persistCurrentPosition()
         playerController.stopAndClear()
+        MediaPlaybackBridge.stop(getApplication())
         _uiState.update {
             it.copy(
                 activeMedia = null,
@@ -2448,6 +2502,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        MediaPlaybackBridge.onPlayPause = null
+        MediaPlaybackBridge.onNext = null
+        MediaPlaybackBridge.onPrevious = null
+        MediaPlaybackBridge.onSeekTo = null
+        MediaPlaybackBridge.onStop = null
+        MediaPlaybackBridge.stop(getApplication())
         playerController.release()
     }
 }

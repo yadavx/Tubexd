@@ -1,5 +1,6 @@
 package com.example.engine
 
+import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -8,7 +9,9 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.util.concurrent.TimeUnit
 
-class NewPipeDownloader : Downloader() {
+class NewPipeDownloader(
+    private val appContext: Context? = null
+) : Downloader() {
 
     private val client = OkHttpClient.Builder()
         .readTimeout(30, TimeUnit.SECONDS)
@@ -33,6 +36,11 @@ class NewPipeDownloader : Downloader() {
             values.forEach { value ->
                 requestBuilder.addHeader(key, value)
             }
+        }
+
+        val savedCookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
+        if (!savedCookie.isNullOrBlank() && YouTubeAuthStore.isYouTubeHttpsUrl(url)) {
+            requestBuilder.header("Cookie", savedCookie)
         }
 
         client.newCall(requestBuilder.build()).execute().use { okResponse ->

@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,26 +23,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,159 +52,265 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
+import com.example.data.model.LocalMediaFile
 import com.example.data.model.StreamMetadata
+import com.example.ui.DownloadFilter
+import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.components.EmptyVaultCard
+import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
-
-private enum class LibraryTab { BOOKMARKS, HISTORY }
 
 @Composable
 fun LibraryScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    downloads: List<DownloadEntity>,
+    diskFiles: List<LocalMediaFile>,
+    isScanningDirectory: Boolean,
+    downloadFilter: DownloadFilter,
+    activeDownloadCount: Int,
+    displayDownloadPath: String,
     bookmarks: List<HistoryEntity>,
     history: List<HistoryEntity>,
     bottomContentPadding: PaddingValues,
+    onSelectDownloadFilter: (DownloadFilter) -> Unit,
+    onRefreshDirectory: () -> Unit,
+    onAddUrlDownload: (String) -> Unit,
+    onPlayOffline: (DownloadEntity) -> Unit,
+    onPlayLocalFile: (LocalMediaFile) -> Unit,
+    onCancelDownload: (String) -> Unit,
+    onRetryDownload: (DownloadEntity) -> Unit,
+    onDeleteDownload: (DownloadEntity) -> Unit,
+    onDeleteLocalFile: (LocalMediaFile) -> Unit,
     onPlayHistory: (HistoryEntity) -> Unit,
-    onDownload: (StreamMetadata) -> Unit,
     onRemoveBookmark: (StreamMetadata) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onGoDiscover: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableStateOf(LibraryTab.BOOKMARKS) }
-    val items = if (selectedTab == LibraryTab.BOOKMARKS) bookmarks else history
-
-    Box(
+    Column(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        LazyColumn(
+        // Pure Material 3 Expressive Header
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            Text(
+                text = "Library",
+                fontFamily = BrandFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.sp,
+                lineHeight = 36.sp,
+                letterSpacing = (-1.0).sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
+            )
+            if (selectedTab == 2 && history.isNotEmpty()) {
+                TextButton(
+                    onClick = onClearHistory,
+                    modifier = Modifier.testTag("clear_history_button")
                 ) {
-                    Text(
-                        text = "Library",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    if (selectedTab == LibraryTab.HISTORY && history.isNotEmpty()) {
-                        TextButton(
-                            onClick = onClearHistory,
-                            modifier = Modifier.testTag("clear_history_button")
-                        ) {
-                            Text("Clear history", color = MaterialTheme.colorScheme.primary)
-                        }
+                    Text("Clear", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (onOpenSettings != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("library_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
+        }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = selectedTab == LibraryTab.BOOKMARKS,
-                        onClick = { selectedTab = LibraryTab.BOOKMARKS },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Bookmark, null, modifier = Modifier.size(18.dp))
-                        },
-                        label = { Text("Saved (${bookmarks.size})") },
-                        shape = RoundedCornerShape(50),
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White
-                        ),
-                        modifier = Modifier.testTag("library_tab_bookmarks")
-                    )
-                    FilterChip(
-                        selected = selectedTab == LibraryTab.HISTORY,
-                        onClick = { selectedTab = LibraryTab.HISTORY },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.History, null, modifier = Modifier.size(18.dp))
-                        },
-                        label = { Text("History (${history.size})") },
-                        shape = RoundedCornerShape(50),
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White
-                        ),
-                        modifier = Modifier.testTag("library_tab_history")
-                    )
-                }
-            }
-
-            if (items.isEmpty()) {
-                item {
-                    EmptyVaultCard(
-                        title = if (selectedTab == LibraryTab.BOOKMARKS) "No saved videos yet" else "No watch history",
-                        subtitle = if (selectedTab == LibraryTab.BOOKMARKS) {
-                            "Bookmark videos from Discover or the player to keep them right here."
-                        } else {
-                            "Videos you stream or inspect appear here so you can resume anytime."
-                        },
-                        ctaLabel = "Discover Videos",
-                        onCtaClick = onGoDiscover
-                    )
-                }
-            } else {
-                items(items = items, key = { "${selectedTab.name}_${it.videoUrl}" }) { item ->
-                    LibraryItemRow(
-                        item = item,
-                        onPlay = { onPlayHistory(item) },
-                        onDownload = {
-                            onDownload(
-                                StreamMetadata(
-                                    id = item.videoId,
-                                    sourceUrl = item.videoUrl,
-                                    title = item.title,
-                                    uploader = item.uploader,
-                                    thumbnailUrl = item.thumbnailUrl,
-                                    durationSec = item.durationSec,
-                                    viewCount = item.viewCount,
-                                    description = item.description
-                                )
+        // Pixel Material 3 SingleChoiceSegmentedButtonRow
+        val tabs = listOf(
+            Triple(0, "Downloads", Icons.Rounded.DownloadDone),
+            Triple(1, "Saved", Icons.Rounded.Bookmark),
+            Triple(2, "History", Icons.Rounded.History)
+        )
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            tabs.forEachIndexed { index, (tabId, label, icon) ->
+                val isSelected = selectedTab == tabId
+                SegmentedButton(
+                    selected = isSelected,
+                    onClick = { onSelectTab(tabId) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    icon = {
+                        SegmentedButtonDefaults.Icon(active = isSelected) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
                             )
-                        },
-                        onRemove = {
-                            if (selectedTab == LibraryTab.BOOKMARKS) {
-                                onRemoveBookmark(
-                                    StreamMetadata(
-                                        id = item.videoId,
-                                        sourceUrl = item.videoUrl,
-                                        title = item.title,
-                                        uploader = item.uploader,
-                                        thumbnailUrl = item.thumbnailUrl,
-                                        durationSec = item.durationSec
+                        }
+                    },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (tabId == 0 && activeDownloadCount > 0) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ) {
+                                    Text(
+                                        text = activeDownloadCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall
                                     )
-                                )
-                            } else {
-                                onRemoveHistory(item.videoUrl)
+                                }
                             }
                         }
+                    },
+                    modifier = Modifier.testTag(
+                        when (tabId) {
+                            0 -> "library_tab_downloads"
+                            1 -> "library_tab_bookmarks"
+                            else -> "library_tab_history"
+                        }
                     )
+                )
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        )
+
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            label = "library_tab_content",
+            modifier = Modifier.weight(1f)
+        ) { tab ->
+            when (tab) {
+                0 -> DownloadsScreen(
+                    downloads = downloads,
+                    diskFiles = diskFiles,
+                    isScanningDirectory = isScanningDirectory,
+                    filter = downloadFilter,
+                    displayDownloadPath = displayDownloadPath,
+                    bottomContentPadding = bottomContentPadding,
+                    onSelectFilter = onSelectDownloadFilter,
+                    onRefreshDirectory = onRefreshDirectory,
+                    onAddUrlDownload = onAddUrlDownload,
+                    onPlayOffline = onPlayOffline,
+                    onPlayLocalFile = onPlayLocalFile,
+                    onCancel = onCancelDownload,
+                    onRetry = onRetryDownload,
+                    onDelete = onDeleteDownload,
+                    onDeleteLocalFile = onDeleteLocalFile,
+                    onGoDiscover = onGoDiscover,
+                    embedded = true
+                )
+
+                else -> {
+                    val isBookmarks = tab == 1
+                    val listItems = if (isBookmarks) bookmarks else history
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 12.dp,
+                                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (listItems.isEmpty()) {
+                                item {
+                                    EmptyVaultCard(
+                                        title = if (isBookmarks) "No saved songs yet" else "No listening history",
+                                        subtitle = if (isBookmarks) {
+                                            "Like or bookmark songs from Home, Music, or Now Playing to keep them right here."
+                                        } else {
+                                            "Songs you play appear here so you can jump back in anytime."
+                                        },
+                                        ctaLabel = "Explore Music",
+                                        onCtaClick = onGoDiscover
+                                    )
+                                }
+                            } else {
+                                items(
+                                    items = listItems,
+                                    key = { "${tab}_${it.videoUrl}" }
+                                ) { item ->
+                                    LibraryItemRow(
+                                        item = item,
+                                        onPlay = { onPlayHistory(item) },
+                                        onRemove = {
+                                            if (isBookmarks) {
+                                                onRemoveBookmark(
+                                                    StreamMetadata(
+                                                        id = item.videoId,
+                                                        sourceUrl = item.videoUrl,
+                                                        title = item.title,
+                                                        uploader = item.uploader,
+                                                        thumbnailUrl = item.thumbnailUrl,
+                                                        durationSec = item.durationSec,
+                                                        isAudioOnly = true
+                                                    )
+                                                )
+                                            } else {
+                                                onRemoveHistory(item.videoUrl)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -209,31 +321,42 @@ fun LibraryScreen(
 private fun LibraryItemRow(
     item: HistoryEntity,
     onPlay: () -> Unit,
-    onDownload: () -> Unit,
     onRemove: () -> Unit
 ) {
     val resumeFraction = if (item.durationSec > 0 && item.lastPositionMs > 0) {
         (item.lastPositionMs.toFloat() / (item.durationSec * 1000f)).coerceIn(0f, 1f)
     } else 0f
 
+    val metadata = StreamMetadata(
+        id = item.videoId,
+        sourceUrl = item.videoUrl,
+        title = item.title,
+        uploader = item.uploader,
+        thumbnailUrl = item.thumbnailUrl,
+        durationSec = item.durationSec,
+        viewCount = item.viewCount,
+        description = item.description,
+        isAudioOnly = true
+    )
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onPlay)
             .testTag("library_item_row"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(16.dp)
+        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(20.dp)
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(106.dp)
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 if (!item.thumbnailUrl.isNullOrBlank()) {
@@ -245,8 +368,8 @@ private fun LibraryItemRow(
                     )
                 } else {
                     Image(
-                        painter = painterResource(id = R.drawable.img_hero_banner),
-                        contentDescription = stringResource(R.string.cd_video_thumbnail),
+                        painter = painterResource(id = R.drawable.img_audio_disc),
+                        contentDescription = stringResource(R.string.cd_audio_art),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -259,7 +382,7 @@ private fun LibraryItemRow(
                             .height(3.dp)
                             .align(Alignment.BottomCenter),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = Color.Black.copy(alpha = 0.4f)
+                        trackColor = Color.Black.copy(alpha = 0.38f)
                     )
                 }
             }
@@ -268,11 +391,12 @@ private fun LibraryItemRow(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "${item.uploader} · ${FormatUtils.formatRelativeTime(item.watchedAt)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -281,13 +405,7 @@ private fun LibraryItemRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onDownload) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = stringResource(R.string.cd_download_media),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            DirectSongDownloadButton(metadata = metadata)
             IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,

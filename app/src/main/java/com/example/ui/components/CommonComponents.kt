@@ -65,6 +65,7 @@ import com.example.R
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
 import com.example.ui.theme.BrandFontFamily
+import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
 
 @Composable
@@ -456,134 +457,89 @@ fun MiniPlayerBar(
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    val glassBase = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color(0xFF262834).copy(alpha = 0.78f),
-                Color(0xFF14161E).copy(alpha = 0.86f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.84f),
-                Color(0xFFF0F2F8).copy(alpha = 0.76f)
-            )
-        }
-    )
-    val glassSheen = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.55f),
-            0.45f to Color.Transparent,
-            1f to Color.White.copy(alpha = if (isDark) 0.05f else 0.25f)
-        )
-    )
-    val glassRim = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.90f),
-            0.5f to Color.White.copy(alpha = if (isDark) 0.08f else 0.32f),
-            1f to Color.White.copy(alpha = if (isDark) 0.18f else 0.60f)
-        )
-    )
-
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 480.dp)
-            .shadow(
-                elevation = 14.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f)
-            )
+            .widthIn(max = 520.dp)
             .clip(CircleShape)
-            .background(glassBase)
-            .background(glassSheen)
-            .border(BorderStroke(1.dp, glassRim), CircleShape)
             .clickable(onClick = onExpand)
-            .testTag("mini_player_bar")
+            .testTag("mini_player_bar"),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 4.dp,
+        shadowElevation = 3.dp,
+        shape = CircleShape
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle bottom progress strip clipped cleanly inside the pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(Color.White.copy(alpha = if (isDark) 0.08f else 0.25f))
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.5.dp)
-                        .background(
-                            if (media.isAudioOnly) {
-                                MaterialTheme.colorScheme.tertiary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                        )
+                val hdThumb = media.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+                if (media.isAudioOnly && hdThumb.isNullOrBlank()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_audio_disc),
+                        contentDescription = stringResource(R.string.cd_audio_art),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!hdThumb.isNullOrBlank()) {
+                    AsyncImage(
+                        model = hdThumb,
+                        contentDescription = stringResource(R.string.cd_video_thumbnail),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_hero_banner),
+                        contentDescription = stringResource(R.string.cd_video_thumbnail),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = media.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (media.isAudioOnly) "Audio · ${media.uploader}" else media.uploader,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = if (isDark) 0.20f else 0.65f),
-                            shape = CircleShape
-                        )
-                ) {
-                    if (media.isAudioOnly && media.thumbnailUrl.isNullOrBlank()) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_audio_disc),
-                            contentDescription = stringResource(R.string.cd_audio_art),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (!media.thumbnailUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = media.thumbnailUrl,
-                            contentDescription = stringResource(R.string.cd_video_thumbnail),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_banner),
-                            contentDescription = stringResource(R.string.cd_video_thumbnail),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = media.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (media.isAudioOnly) "Audio · ${media.uploader}" else media.uploader,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            if (media.localFilePath.isNullOrBlank()) {
+                DirectSongDownloadButton(
+                    metadata = media.copy(isAudioOnly = true),
+                    idleTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    completedTint = MaterialTheme.colorScheme.primary
+                )
+            }
+            // Play/Pause button wrapped in circular playback progress ring
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.size(40.dp)
+                )
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier.testTag("mini_player_toggle")
@@ -598,20 +554,21 @@ fun MiniPlayerBar(
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.testTag("mini_player_close")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close_player),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("mini_player_close")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_close_player),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
