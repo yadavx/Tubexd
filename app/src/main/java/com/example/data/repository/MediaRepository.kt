@@ -152,11 +152,6 @@ class MediaRepository(
         fallbackVerified = fallbackVerified
     )
 
-    suspend fun getShorts(): List<StreamMetadata> = newPipeRepository.getShorts()
-
-    suspend fun getShortsPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
-        newPipeRepository.getShortsPaged(page)
-
     suspend fun searchVideosPaged(
         query: String,
         page: org.schabi.newpipe.extractor.Page? = null

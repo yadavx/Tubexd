@@ -70,6 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.FormatType
@@ -77,6 +78,7 @@ import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.ui.MusicUiState
+import com.example.ui.theme.BrandFontFamily
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.pages.BrowseLink
@@ -368,8 +370,10 @@ private fun MusicHomeView(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Music",
-                style = MaterialTheme.typography.titleLarge,
+                fontFamily = BrandFontFamily,
                 fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                letterSpacing = (-0.8).sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -433,22 +437,22 @@ private fun MusicHomeView(
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .clickable { onSelectSubTab(idx) }
                         .testTag("music_subtab_${label.lowercase()}"),
                     color = Color.Transparent
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Surface(
-                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(10.dp)
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = CircleShape
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                             )
                         }
                     }

@@ -234,20 +234,6 @@ class NewPipeRepository {
 
     suspend fun searchVideos(query: String): List<StreamMetadata> = searchVideosPaged(query, null).items
 
-    // Real YouTube Shorts Feed from official Trending/Shorts pool with pagination
-    suspend fun getShortsPaged(page: Page? = null): PagedFeedResult = withContext(Dispatchers.IO) {
-        val paged = searchVideosPaged(SHORTS_QUERY, page)
-        val shortOnly = paged.items.filter { it.durationSec in 1L..95L }
-        val chosen = if (shortOnly.size >= 4 || (page != null && shortOnly.isNotEmpty())) {
-            shortOnly
-        } else {
-            paged.items
-        }
-        paged.copy(items = chosen.distinctBy { it.id })
-    }
-
-    suspend fun getShorts(): List<StreamMetadata> = getShortsPaged(null).items
-
     // Real YouTube Channel View Extraction (Banner, Avatar, Subscribers, Tabs, Videos)
     suspend fun loadChannel(channelUrl: String): Result<ChannelLoadResult> = withContext(Dispatchers.IO) {
         runCatching {
@@ -280,7 +266,6 @@ class NewPipeRepository {
 
             val supportedFilters = setOf(
                 ChannelTabs.VIDEOS,
-                ChannelTabs.SHORTS,
                 ChannelTabs.LIVESTREAMS,
                 ChannelTabs.TRACKS,
                 ChannelTabs.PODCASTS
@@ -377,7 +362,6 @@ class NewPipeRepository {
 
     private fun formatTabLabel(filterId: String): String = when (filterId) {
         ChannelTabs.VIDEOS -> "Videos"
-        ChannelTabs.SHORTS -> "Shorts"
         ChannelTabs.LIVESTREAMS -> "Live"
         ChannelTabs.TRACKS -> "Music"
         ChannelTabs.PODCASTS -> "Podcasts"
@@ -460,6 +444,5 @@ class NewPipeRepository {
         const val KIOSK_MOVIES = "trending_movies_and_shows"
         const val KIOSK_PODCASTS = "trending_podcasts_episodes"
         const val KIOSK_LIVE = "live"
-        const val SHORTS_QUERY = "youtube shorts"
     }
 }

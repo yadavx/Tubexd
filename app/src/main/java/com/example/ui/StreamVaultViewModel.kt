@@ -61,8 +61,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AppDestination(val label: String) {
-    HOME("Discover"),
-    SHORTS("Shorts"),
+    HOME("Home"),
     MUSIC("Music"),
     DOWNLOADS("Downloads"),
     LIBRARY("Library"),
@@ -173,11 +172,6 @@ data class StreamVaultUiState(
     val bookmarkedUrls: Set<String> = emptySet(),
     val displayDownloadPath: String = "Downloads/MyYTApp",
     val savedCookieCount: Int = 0,
-    val shortsFeed: List<StreamMetadata> = emptyList(),
-    val isLoadingShorts: Boolean = false,
-    val isLoadingMoreShorts: Boolean = false,
-    val hasMoreShorts: Boolean = false,
-    val shortsError: String? = null,
     val isLoadingMoreHome: Boolean = false,
     val isLoadingMoreMusic: Boolean = false,
     val isLoadingMoreGaming: Boolean = false,
@@ -293,7 +287,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private var searchNextPage: Page? = null
-    private var shortsNextPage: Page? = null
     private var selectedKioskNextPage: Page? = null
     private var selectedKioskId: String? = null
     private var suggestionJob: Job? = null
@@ -311,43 +304,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private var pendingPlaylistId: String? = null
     private var pendingArtistChannelId: String? = null
     private var pendingBrowseLink: BrowseLink? = null
-
-    fun loadShorts(forceRefresh: Boolean = false) {
-        val state = _uiState.value
-        if (state.isLoadingShorts) return
-        if (!forceRefresh && state.shortsFeed.isNotEmpty()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingShorts = true, shortsError = null) }
-            val paged = repository.getShortsPaged(null)
-            shortsNextPage = paged.nextPage
-            _uiState.update {
-                it.copy(
-                    isLoadingShorts = false,
-                    shortsFeed = paged.items,
-                    hasMoreShorts = paged.hasNextPage,
-                    shortsError = if (paged.items.isEmpty()) "Could not load Shorts right now. Check your connection and retry." else null
-                )
-            }
-        }
-    }
-
-    fun loadMoreShorts() {
-        val state = _uiState.value
-        val next = shortsNextPage ?: return
-        if (state.isLoadingShorts || state.isLoadingMoreShorts || !state.hasMoreShorts) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMoreShorts = true) }
-            val paged = repository.getShortsPaged(next)
-            shortsNextPage = paged.nextPage
-            _uiState.update { current ->
-                current.copy(
-                    isLoadingMoreShorts = false,
-                    shortsFeed = (current.shortsFeed + paged.items).distinctBy { it.id },
-                    hasMoreShorts = paged.hasNextPage
-                )
-            }
-        }
-    }
 
     suspend fun resolveDirectStreamUrl(url: String): Result<String> =
         repository.resolveDirectStreamUrl(url)
@@ -579,10 +535,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectDestination(destination: AppDestination) {
-        if (destination == AppDestination.SHORTS) {
-            playerController.pause()
-            loadShorts()
-        }
         if (destination == AppDestination.MUSIC) {
             loadMusicHome()
         }

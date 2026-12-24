@@ -36,17 +36,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -94,7 +92,6 @@ import com.example.ui.screens.MusicScreen
 import com.example.ui.screens.PlayerOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.ShortsFeedScreen
 import com.example.ui.screens.VideoQuickActionsSheet
 
 @Composable
@@ -150,9 +147,7 @@ fun StreamVaultApp(
         val useRail = maxWidth >= 700.dp
 
         val showFloatingBottomBar = !useRail && !uiState.isPlayerExpanded
-        val showMiniPlayer = showFloatingBottomBar &&
-            uiState.activeMedia != null &&
-            uiState.currentDestination != AppDestination.SHORTS
+        val showMiniPlayer = showFloatingBottomBar && uiState.activeMedia != null
         val floatingBarClearance = when {
             showMiniPlayer -> 148.dp
             showFloatingBottomBar -> 84.dp
@@ -222,21 +217,6 @@ fun StreamVaultApp(
                             onOpenExplorePlaylist = viewModel::openPlaylistFromDiscover,
                             onOpenExploreArtist = viewModel::openArtistFromDiscover,
                             onOpenExploreBrowseLink = viewModel::openBrowseLinkFromDiscover
-                        )
-
-                        AppDestination.SHORTS -> ShortsFeedScreen(
-                            shorts = uiState.shortsFeed,
-                            isLoading = uiState.isLoadingShorts,
-                            errorMessage = uiState.shortsError,
-                            bookmarkedUrls = uiState.bookmarkedUrls,
-                            bottomContentPadding = bottomPad,
-                            resolveStreamUrl = viewModel::resolveDirectStreamUrl,
-                            onRefresh = { viewModel.loadShorts(forceRefresh = true) },
-                            onLoadMore = viewModel::loadMoreShorts,
-                            onDownloadClick = viewModel::openDownloadSheet,
-                            onQuickAudioClick = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
-                            onToggleBookmark = viewModel::toggleBookmark,
-                            onChannelClick = viewModel::openChannel
                         )
 
                         AppDestination.MUSIC -> MusicScreen(
@@ -577,7 +557,6 @@ private fun AppBottomNavBar(
     val bottomDestinations = remember {
         listOf(
             AppDestination.HOME,
-            AppDestination.SHORTS,
             AppDestination.MUSIC,
             AppDestination.DOWNLOADS,
             AppDestination.LIBRARY
@@ -680,8 +659,7 @@ private fun AppBottomNavBar(
             bottomDestinations.forEach { dest ->
                 val selected = current == dest
                 val icon = when (dest) {
-                    AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
-                    AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
+                    AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                     AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
                     AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                     AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
@@ -776,8 +754,7 @@ private fun AppNavigationRail(
         AppDestination.entries.forEach { dest ->
             val selected = current == dest
             val icon = when (dest) {
-                AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
-                AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
+                AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                 AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
                 AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary

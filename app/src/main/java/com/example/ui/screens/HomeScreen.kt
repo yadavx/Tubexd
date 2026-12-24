@@ -88,6 +88,7 @@ import com.example.ui.components.ChannelAvatar
 import com.example.ui.components.CompactEngineDot
 import com.example.ui.components.VideoResultCard
 import com.example.ui.components.VideoSkeletonCard
+import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
@@ -185,21 +186,21 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Minimal Header: Only Tubexd name and Settings icon
+        // Material 3 Expressive Header: Large Google Font Tubexd + tonal circular Settings button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
-                .height(60.dp)
-                .padding(start = 18.dp, end = 6.dp),
+                .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp
-                ),
+                fontFamily = BrandFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 34.sp,
+                lineHeight = 38.sp,
+                letterSpacing = (-1.1).sp,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -208,36 +209,41 @@ fun HomeScreen(
                     .testTag("header_app_name")
             )
             if (onOpenSettings != null) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("header_settings_button")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = stringResource(R.string.cd_settings),
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("header_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
 
-        // Official YouTube Kiosk Category Chips Strip
+        // Expressive Pill Category Chips Strip
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(OriginalYouTubeCategories) { category ->
                 val isSelected = uiState.selectedCategory == category
                 val bg = if (isSelected) {
-                    MaterialTheme.colorScheme.onBackground
+                    MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainer
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 }
                 val fg = if (isSelected) {
-                    MaterialTheme.colorScheme.background
+                    MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
@@ -245,7 +251,7 @@ fun HomeScreen(
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .clickable { onSelectCategory(category) }
                         .testTag("category_chip_${category.lowercase()}"),
                     color = Color.Transparent
@@ -253,14 +259,14 @@ fun HomeScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Surface(
                             color = bg,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = CircleShape
                         ) {
                             Text(
                                 text = category,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = fg,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                             )
                         }
                     }

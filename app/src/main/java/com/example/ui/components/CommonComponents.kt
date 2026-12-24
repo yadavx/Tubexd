@@ -59,12 +59,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.model.EngineStatus
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
+import com.example.ui.theme.BrandFontFamily
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusReadyGreen
 import com.example.ui.theme.StatusWarningAmber
@@ -74,8 +76,11 @@ import com.example.util.FormatUtils
 fun BrandWordmark(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(R.string.app_name),
-        style = MaterialTheme.typography.headlineSmall,
+        fontFamily = BrandFontFamily,
         fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-1.0).sp,
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
         modifier = modifier
@@ -163,14 +168,18 @@ fun VideoResultCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onPlay)
             .testTag("video_result_card")
     ) {
-        // Clean full-width 16:9 YouTube thumbnail
+        // Material 3 Expressive rounded 16:9 media thumbnail
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
             if (!item.thumbnailUrl.isNullOrBlank()) {
@@ -189,31 +198,31 @@ fun VideoResultCard(
                 )
             }
 
-            // Duration / LIVE badge (bottom-right, classic YouTube style)
+            // Expressive pill Duration / LIVE badge
             val durationText = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
             if (durationText.isNotBlank()) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     color = if (item.isLive) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        Color.Black.copy(alpha = 0.80f)
+                        Color.Black.copy(alpha = 0.78f)
                     },
-                    shape = RoundedCornerShape(6.dp)
+                    shape = CircleShape
                 ) {
                     Text(
                         text = durationText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
             }
 
-            // Subtle red YouTube-style resume bar when continuing watched video
+            // Subtle primary resume bar when continuing watched video
             if (resumeFraction > 0.02f) {
                 Box(
                     modifier = Modifier
@@ -232,11 +241,11 @@ fun VideoResultCard(
             }
         }
 
-        // Clean compact metadata row: Avatar | Title + Channel/Views | Overflow menu
+        // Clean expressive metadata row: Avatar | Title + Channel/Views | Overflow menu
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 14.dp),
+                .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Top
         ) {
             val avatarClickModifier = if (onChannelClick != null && !item.uploaderUrl.isNullOrBlank()) {
@@ -401,11 +410,18 @@ fun VideoSkeletonCard(modifier: Modifier = Modifier) {
     )
     val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = shimmerAlpha)
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(22.dp))
                 .background(placeholderColor)
         )
         Row(
