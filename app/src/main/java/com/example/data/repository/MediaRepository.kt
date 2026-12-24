@@ -1,0 +1,269 @@
+package com.example.data.repository
+
+import com.example.data.local.AppDatabase
+import com.example.data.local.DownloadEntity
+import com.example.data.local.HistoryEntity
+import com.example.data.local.PreferencesRepository
+import com.example.data.model.AppPreferences
+import com.example.data.model.AudioQualityPreset
+import com.example.data.model.DownloadRequestConfig
+import com.example.data.model.DownloadStatus
+import com.example.data.model.EngineStatus
+import com.example.data.model.FormatType
+import com.example.data.model.LocalMediaFile
+import com.example.data.model.StreamMetadata
+import com.example.data.model.ThemeMode
+import com.example.data.model.VideoQualityPreset
+import com.example.engine.YtDlpEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+class MediaRepository(
+    private val database: AppDatabase,
+    private val engine: YtDlpEngine,
+    private val preferencesRepository: PreferencesRepository
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+
+    private val downloadDao = database.downloadDao()
+    private val historyDao = database.historyDao()
+
+    val engineStatus: StateFlow<EngineStatus> = engine.status
+    val preferencesFlow: Flow<AppPreferences> = preferencesRepository.preferencesFlow
+    val allDownloads: Flow<List<DownloadEntity>> = downloadDao.observeAll()
+    val activeDownloads: Flow<List<DownloadEntity>> = downloadDao.observeActive()
+    val completedDownloads: Flow<List<DownloadEntity>> = downloadDao.observeCompleted()
+    val historyFlow: Flow<List<HistoryEntity>> = historyDao.observeHistory()
+    val bookmarksFlow: Flow<List<HistoryEntity>> = historyDao.observeBookmarks()
+
+    fun getDisplayDownloadPath(): String = engine.getDisplayDownloadPath()
+
+    suspend fun scanMyYtAppDirectory(): List<LocalMediaFile> = engine.scanMediaDirectory()
+
+    suspend fun deleteLocalFileByPath(absolutePath: String): Boolean {
+        return runCatching {
+            val file = File(absolutePath)
+            !file.exists() || file.delete()
+        }.getOrDefault(false)
+    }
+
+    suspend fun initEngine() {
+        engine.initialize()
+    }
+
+    suspend fun updateEngine(): Result<String> = engine.updateEngine()
+
+    suspend fun setThemeMode(mode: ThemeMode) = preferencesRepository.setThemeMode(mode)
+
+    suspend fun setDefaultVideoQuality(preset: VideoQualityPreset) =
+        preferencesRepository.setVideoQuality(preset)
+
+    suspend fun setDefaultAudioQuality(preset: AudioQualityPreset) =
+        preferencesRepository.setAudioQuality(preset)
+
+    suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
+
+    suspend fun resolveStream(url: String): Result<StreamMetadata> {
+        val result = engine.fetchStreamInfo(url)
+        result.getOrNull()?.let { recordWatchHistory(it) }
+        return result
+    }
+
+    suspend fun searchVideos(query: String): Result<List<StreamMetadata>> =
+        engine.searchVideos(query)
+
+    suspend fun recordWatchHistory(metadata: StreamMetadata) {
+        val existing = historyDao.getByUrl(metadata.sourceUrl)
+        historyDao.upsert(
+            HistoryEntity(
+                videoUrl = metadata.sourceUrl,
+                videoId = metadata.id,
+                title = metadata.title,
+                uploader = metadata.uploader,
+                thumbnailUrl = metadata.thumbnailUrl ?: existing?.thumbnailUrl,
+                durationSec = if (metadata.durationSec > 0) metadata.durationSec else existing?.durationSec ?: 0L,
+                viewCount = if (metadata.viewCount > 0) metadata.viewCount else existing?.viewCount ?: 0L,
+                description = metadata.description.ifBlank { existing?.description.orEmpty() },
+                lastPositionMs = existing?.lastPositionMs ?: 0L,
+                isBookmarked = existing?.isBookmarked ?: false,
+                watchedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun toggleBookmark(metadata: StreamMetadata): Boolean {
+        val existing = historyDao.getByUrl(metadata.sourceUrl)
+        val next = !(existing?.isBookmarked ?: false)
+        if (existing == null) {
+            historyDao.upsert(
+                HistoryEntity(
+                    videoUrl = metadata.sourceUrl,
+                    videoId = metadata.id,
+                    title = metadata.title,
+                    uploader = metadata.uploader,
+                    thumbnailUrl = metadata.thumbnailUrl,
+                    durationSec = metadata.durationSec,
+                    viewCount = metadata.viewCount,
+                    description = metadata.description,
+                    isBookmarked = true,
+                    watchedAt = System.currentTimeMillis()
+                )
+            )
+        } else {
+            historyDao.setBookmarked(metadata.sourceUrl, next)
+        }
+        return next
+    }
+
+    suspend fun updateWatchPosition(videoUrl: String, positionMs: Long) {
+        if (videoUrl.isNotBlank() && positionMs >= 0L) {
+            historyDao.updatePosition(videoUrl, positionMs)
+        }
+    }
+
+    suspend fun removeHistoryItem(videoUrl: String) = historyDao.deleteByUrl(videoUrl)
+
+    suspend fun clearHistory() = historyDao.clearUnbookmarkedHistory()
+
+    fun enqueueDownload(config: DownloadRequestConfig): String {
+        val prefix = if (config.formatType == FormatType.AUDIO_MP3) "audio" else "download"
+        val processId = "${prefix}_${UUID.randomUUID().toString().take(8)}"
+        val qualityLabel = when (config.formatType) {
+            FormatType.VIDEO_MP4 -> config.videoQuality.badge
+            FormatType.AUDIO_MP3 -> "MP3 ${config.audioQuality.bitrateBadge}"
+        }
+
+        val job = scope.launch {
+            downloadDao.upsert(
+                DownloadEntity(
+                    processId = processId,
+                    videoUrl = config.metadata.sourceUrl,
+                    title = config.metadata.title,
+                    uploader = config.metadata.uploader,
+                    thumbnailUrl = config.metadata.thumbnailUrl,
+                    filePath = null,
+                    formatType = config.formatType.name,
+                    qualityLabel = qualityLabel,
+                    durationSec = config.metadata.durationSec,
+                    progressPercent = 0f,
+                    etaSeconds = -1L,
+                    statusLine = if (config.formatType == FormatType.AUDIO_MP3) {
+                        "Preparing MP3 extraction..."
+                    } else {
+                        "Starting MP4 download..."
+                    },
+                    status = DownloadStatus.DOWNLOADING.name
+                )
+            )
+
+            val lastEmit = AtomicLong(0L)
+            val onProgress: (com.example.data.model.ProgressSnapshot) -> Unit = { snap ->
+                val now = System.currentTimeMillis()
+                val prev = lastEmit.get()
+                if (snap.progressPercent >= 99.5f || now - prev >= 250L) {
+                    lastEmit.set(now)
+                    val derivedStatus = if (snap.progressPercent >= 99.5f) {
+                        DownloadStatus.PROCESSING.name
+                    } else {
+                        DownloadStatus.DOWNLOADING.name
+                    }
+                    scope.launch {
+                        downloadDao.updateProgress(
+                            processId = processId,
+                            progress = snap.progressPercent,
+                            eta = snap.etaSeconds,
+                            speedLabel = snap.speedLabel,
+                            totalSizeLabel = snap.totalSizeLabel,
+                            line = snap.statusLine.take(120),
+                            status = derivedStatus
+                        )
+                    }
+                }
+            }
+
+            try {
+                val result = when (config.formatType) {
+                    FormatType.VIDEO_MP4 -> engine.downloadVideo(
+                        videoUrl = config.metadata.sourceUrl,
+                        processId = processId,
+                        qualityPreset = config.videoQuality,
+                        onProgress = onProgress
+                    )
+
+                    FormatType.AUDIO_MP3 -> engine.downloadAudioMp3(
+                        videoUrl = config.metadata.sourceUrl,
+                        processId = processId,
+                        qualityPreset = config.audioQuality,
+                        embedThumbnail = config.embedThumbnail,
+                        onProgress = onProgress
+                    )
+                }
+
+                result.fold(
+                    onSuccess = { file ->
+                        downloadDao.markCompleted(
+                            processId = processId,
+                            filePath = file.absolutePath,
+                            fileSizeBytes = file.length()
+                        )
+                    },
+                    onFailure = { error ->
+                        val existing = downloadDao.getById(processId)
+                        if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
+                        downloadDao.markEnded(
+                            processId = processId,
+                            status = DownloadStatus.FAILED.name,
+                            errorMessage = error.message ?: "Download failed",
+                            statusLine = "Failed"
+                        )
+                    }
+                )
+            } catch (_: CancellationException) {
+                downloadDao.markEnded(
+                    processId = processId,
+                    status = DownloadStatus.CANCELLED.name,
+                    errorMessage = null,
+                    statusLine = "Cancelled"
+                )
+            } finally {
+                activeJobs.remove(processId)
+            }
+        }
+        activeJobs[processId] = job
+        return processId
+    }
+
+    fun cancelDownload(processId: String) {
+        scope.launch {
+            downloadDao.markEnded(
+                processId = processId,
+                status = DownloadStatus.CANCELLED.name,
+                errorMessage = null,
+                statusLine = "Cancelled"
+            )
+            engine.cancelDownload(processId)
+            activeJobs.remove(processId)?.cancel()
+        }
+    }
+
+    suspend fun deleteDownload(entity: DownloadEntity, deleteLocalFile: Boolean = true) {
+        if (deleteLocalFile && !entity.filePath.isNullOrBlank()) {
+            runCatching {
+                val file = File(entity.filePath)
+                if (file.exists()) file.delete()
+            }
+        }
+        downloadDao.deleteById(entity.processId)
+    }
+}

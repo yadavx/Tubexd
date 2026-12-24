@@ -1,0 +1,109 @@
+package com.example.data.model
+
+enum class FormatType {
+    VIDEO_MP4,
+    AUDIO_MP3
+}
+
+enum class DownloadStatus {
+    QUEUED,
+    DOWNLOADING,
+    PROCESSING,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
+enum class ThemeMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System")
+}
+
+enum class VideoQualityPreset(val label: String, val badge: String, val formatSelector: String) {
+    BEST(
+        label = "Best Available",
+        badge = "MAX",
+        formatSelector = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+    ),
+    FHD_1080(
+        label = "Full HD 1080p",
+        badge = "1080p",
+        formatSelector = "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
+    ),
+    HD_720(
+        label = "HD 720p",
+        badge = "720p",
+        formatSelector = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
+    ),
+    SD_480(
+        label = "Standard 480p",
+        badge = "480p",
+        formatSelector = "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
+    ),
+    LOW_360(
+        label = "Data Saver 360p",
+        badge = "360p",
+        formatSelector = "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/best[height<=360][ext=mp4]/best"
+    )
+}
+
+enum class AudioQualityPreset(val label: String, val bitrateBadge: String, val ytDlpValue: String) {
+    BEST(label = "Studio Best", bitrateBadge = "~320 kbps", ytDlpValue = "0"),
+    HIGH(label = "High Quality", bitrateBadge = "~192 kbps", ytDlpValue = "2"),
+    STANDARD(label = "Compact", bitrateBadge = "~128 kbps", ytDlpValue = "5")
+}
+
+sealed interface EngineStatus {
+    data object Initializing : EngineStatus
+    data class Ready(val ytDlpVersion: String, val ffmpegReady: Boolean) : EngineStatus
+    data class Error(val message: String) : EngineStatus
+}
+
+data class StreamMetadata(
+    val id: String,
+    val sourceUrl: String,
+    val directPlayUrl: String? = null,
+    val localFilePath: String? = null,
+    val title: String,
+    val uploader: String = "Creator",
+    val thumbnailUrl: String? = null,
+    val durationSec: Long = 0L,
+    val viewCount: Long = 0L,
+    val description: String = "",
+    val isAudioOnly: Boolean = false,
+    val fileSizeLabel: String? = null,
+    val extractor: String? = null
+)
+
+data class AppPreferences(
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
+    val defaultAudioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
+    val embedThumbnail: Boolean = true
+)
+
+data class DownloadRequestConfig(
+    val metadata: StreamMetadata,
+    val formatType: FormatType,
+    val videoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
+    val audioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
+    val embedThumbnail: Boolean = true
+)
+
+data class ProgressSnapshot(
+    val progressPercent: Float,
+    val etaSeconds: Long,
+    val statusLine: String,
+    val speedLabel: String = "",
+    val totalSizeLabel: String = ""
+)
+
+data class LocalMediaFile(
+    val absolutePath: String,
+    val displayName: String,
+    val extension: String,
+    val sizeBytes: Long,
+    val lastModifiedMs: Long,
+    val isAudio: Boolean
+)

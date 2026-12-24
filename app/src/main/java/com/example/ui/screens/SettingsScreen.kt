@@ -1,0 +1,307 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.data.model.AppPreferences
+import com.example.data.model.AudioQualityPreset
+import com.example.data.model.EngineStatus
+import com.example.data.model.ThemeMode
+import com.example.data.model.VideoQualityPreset
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusReadyGreen
+import com.example.ui.theme.StatusWarningAmber
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    preferences: AppPreferences,
+    engineStatus: EngineStatus,
+    isUpdatingEngine: Boolean,
+    displayDownloadPath: String,
+    bottomContentPadding: PaddingValues,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onSelectVideoQuality: (VideoQualityPreset) -> Unit,
+    onSelectAudioQuality: (AudioQualityPreset) -> Unit,
+    onToggleEmbedThumbnail: (Boolean) -> Unit,
+    onUpdateEngine: () -> Unit,
+    onRetryInit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            // Engine Status & Updater card
+            item {
+                SettingsSectionCard(
+                    title = "Media Engine",
+                    icon = Icons.Rounded.Bolt,
+                    accentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    val (statusText, statusColor) = when (engineStatus) {
+                        is EngineStatus.Initializing -> "Initializing yt-dlp & FFmpeg..." to StatusWarningAmber
+                        is EngineStatus.Ready -> "yt-dlp ${engineStatus.ytDlpVersion} · FFmpeg ${if (engineStatus.ffmpegReady) "Ready" else "Unavailable"}" to StatusReadyGreen
+                        is EngineStatus.Error -> engineStatus.message to StatusErrorRed
+                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = statusColor
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (engineStatus is EngineStatus.Error) onRetryInit() else onUpdateEngine()
+                        },
+                        enabled = !isUpdatingEngine && engineStatus !is EngineStatus.Initializing,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("update_engine_button")
+                    ) {
+                        if (isUpdatingEngine) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Updating yt-dlp...")
+                        } else {
+                            Icon(Icons.Rounded.SystemUpdateAlt, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (engineStatus is EngineStatus.Error) "Retry Engine Init" else "Update yt-dlp Engine"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Appearance
+            item {
+                SettingsSectionCard(
+                    title = "Appearance",
+                    icon = Icons.Rounded.Palette,
+                    accentColor = MaterialTheme.colorScheme.secondary
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = preferences.themeMode == mode,
+                                onClick = { onSelectTheme(mode) },
+                                label = { Text(mode.label) },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Default Video Quality
+            item {
+                SettingsSectionCard(
+                    title = "Default Video Quality (MP4)",
+                    icon = Icons.Rounded.Videocam,
+                    accentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VideoQualityPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = preferences.defaultVideoQuality == preset,
+                                onClick = { onSelectVideoQuality(preset) },
+                                label = { Text(preset.badge) },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Default Audio Quality & Cover Art
+            item {
+                SettingsSectionCard(
+                    title = "Audio Extraction (MP3)",
+                    icon = Icons.Rounded.MusicNote,
+                    accentColor = MaterialTheme.colorScheme.tertiary
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AudioQualityPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = preferences.defaultAudioQuality == preset,
+                                onClick = { onSelectAudioQuality(preset) },
+                                label = { Text("${preset.label} · ${preset.bitrateBadge}") },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                )
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Embed Thumbnail Cover Art",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Passes --embed-thumbnail to yt-dlp",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.embedThumbnail,
+                            onCheckedChange = onToggleEmbedThumbnail,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = MaterialTheme.colorScheme.tertiary
+                            ),
+                            modifier = Modifier.testTag("embed_thumbnail_switch")
+                        )
+                    }
+                }
+            }
+
+            // Storage Path info
+            item {
+                SettingsSectionCard(
+                    title = "Storage Location",
+                    icon = Icons.Rounded.Folder,
+                    accentColor = MaterialTheme.colorScheme.secondary
+                ) {
+                    Text(
+                        text = displayDownloadPath,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Finished MP4 videos and MP3 tracks are indexed automatically so they appear in your Files & Media apps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    icon: ImageVector,
+    accentColor: Color,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
+    }
+}

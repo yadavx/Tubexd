@@ -1,0 +1,348 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.FormatType
+import com.example.ui.components.DownloadOptionsSheet
+import com.example.ui.components.MiniPlayerBar
+import com.example.ui.screens.DownloadsScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.PlayerOverlay
+import com.example.ui.screens.SettingsScreen
+
+@Composable
+fun StreamVaultApp(
+    viewModel: StreamVaultViewModel,
+    isDarkTheme: Boolean,
+    onFullscreenChanged: (Boolean) -> Unit
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val engineStatus by viewModel.engineStatus.collectAsStateWithLifecycle()
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val downloads by viewModel.allDownloads.collectAsStateWithLifecycle()
+    val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(uiState.isFullscreen) {
+        onFullscreenChanged(uiState.isFullscreen)
+    }
+
+    // Return to Discover on back press from secondary tabs
+    BackHandler(enabled = !uiState.isPlayerExpanded && uiState.currentDestination != AppDestination.HOME) {
+        viewModel.selectDestination(AppDestination.HOME)
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 700.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (!useRail && !uiState.isPlayerExpanded) {
+                    Column {
+                        uiState.activeMedia?.let { active ->
+                            MiniPlayerBar(
+                                media = active,
+                                playbackState = playbackState,
+                                onExpand = viewModel::expandPlayer,
+                                onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                onClose = viewModel::closePlayer
+                            )
+                        }
+                        AppBottomNavBar(
+                            current = uiState.currentDestination,
+                            activeDownloadCount = activeDownloadCount,
+                            onSelect = viewModel::selectDestination
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useRail && !uiState.isPlayerExpanded) {
+                    AppNavigationRail(
+                        current = uiState.currentDestination,
+                        activeDownloadCount = activeDownloadCount,
+                        onSelect = viewModel::selectDestination,
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                ) {
+                    val bottomPad = PaddingValues(bottom = innerPadding.calculateBottomPadding())
+                    when (uiState.currentDestination) {
+                        AppDestination.HOME -> HomeScreen(
+                            uiState = uiState,
+                            engineStatus = engineStatus,
+                            recentHistory = history,
+                            isDarkTheme = isDarkTheme,
+                            bottomContentPadding = bottomPad,
+                            onQueryChange = viewModel::updateSearchQuery,
+                            onClearQuery = viewModel::clearSearch,
+                            onSubmitQuery = viewModel::submitInput,
+                            onSelectCategory = viewModel::selectCategory,
+                            onPlayVideo = { viewModel.playMetadata(it) },
+                            onOpenDownloadSheet = viewModel::openDownloadSheet,
+                            onQuickAudioDownload = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl,
+                            onPlayHistory = viewModel::playHistoryItem,
+                            onRetryEngine = viewModel::retryEngineInit,
+                            onToggleTheme = viewModel::cycleThemeQuick
+                        )
+
+                        AppDestination.DOWNLOADS -> DownloadsScreen(
+                            downloads = downloads,
+                            diskFiles = uiState.diskFiles,
+                            isScanningDirectory = uiState.isScanningDirectory,
+                            filter = uiState.downloadFilter,
+                            displayDownloadPath = uiState.displayDownloadPath,
+                            bottomContentPadding = bottomPad,
+                            onSelectFilter = viewModel::setDownloadFilter,
+                            onRefreshDirectory = viewModel::refreshMyYtAppDirectory,
+                            onAddUrlDownload = viewModel::openDownloadSheetForUrl,
+                            onPlayOffline = viewModel::playOfflineDownload,
+                            onPlayLocalFile = viewModel::playLocalMediaFile,
+                            onCancel = viewModel::cancelDownload,
+                            onRetry = viewModel::retryDownload,
+                            onDelete = viewModel::deleteDownload,
+                            onDeleteLocalFile = viewModel::deleteLocalMediaFile,
+                            onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) }
+                        )
+
+                        AppDestination.LIBRARY -> LibraryScreen(
+                            bookmarks = bookmarks,
+                            history = history,
+                            bottomContentPadding = bottomPad,
+                            onPlayHistory = viewModel::playHistoryItem,
+                            onDownload = viewModel::openDownloadSheet,
+                            onRemoveBookmark = viewModel::toggleBookmark,
+                            onRemoveHistory = viewModel::removeHistoryItem,
+                            onClearHistory = viewModel::clearHistory,
+                            onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) }
+                        )
+
+                        AppDestination.SETTINGS -> SettingsScreen(
+                            preferences = preferences,
+                            engineStatus = engineStatus,
+                            isUpdatingEngine = uiState.isUpdatingEngine,
+                            displayDownloadPath = uiState.displayDownloadPath,
+                            bottomContentPadding = bottomPad,
+                            onSelectTheme = viewModel::setThemeMode,
+                            onSelectVideoQuality = viewModel::setDefaultVideoQuality,
+                            onSelectAudioQuality = viewModel::setDefaultAudioQuality,
+                            onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
+                            onUpdateEngine = viewModel::updateYtDlpEngine,
+                            onRetryInit = viewModel::retryEngineInit
+                        )
+                    }
+                }
+            }
+        }
+
+        // Expanded Fullscreen / Now Playing Overlay
+        AnimatedVisibility(
+            visible = uiState.isPlayerExpanded && uiState.activeMedia != null,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            uiState.activeMedia?.let { media ->
+                PlayerOverlay(
+                    media = media,
+                    exoPlayer = viewModel.playerController.exoPlayer,
+                    playbackState = playbackState,
+                    isResolvingStream = uiState.isResolvingStream,
+                    isFullscreen = uiState.isFullscreen,
+                    isBookmarked = uiState.bookmarkedUrls.contains(media.sourceUrl),
+                    onMinimize = viewModel::minimizePlayer,
+                    onToggleFullscreen = viewModel::toggleFullscreen,
+                    onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                    onSeekTo = viewModel.playerController::seekTo,
+                    onSeekBy = viewModel.playerController::seekBy,
+                    onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
+                    onDownloadClick = { viewModel.openDownloadSheet(media) },
+                    onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_MP3) },
+                    onToggleBookmark = { viewModel.toggleBookmark(media) }
+                )
+            }
+        }
+
+        // Download Options Sheet
+        uiState.downloadSheetTarget?.let { target ->
+            DownloadOptionsSheet(
+                target = target,
+                isResolving = uiState.isResolvingDownloadTarget,
+                preferences = preferences,
+                displayDownloadPath = uiState.displayDownloadPath,
+                onDismiss = viewModel::dismissDownloadSheet,
+                onStartDownload = { format, videoQ, audioQ, embedThumb ->
+                    viewModel.startDownload(
+                        metadata = target,
+                        formatType = format,
+                        videoQuality = videoQ,
+                        audioQuality = audioQ,
+                        embedThumbnail = embedThumb
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppBottomNavBar(
+    current: AppDestination,
+    activeDownloadCount: Int,
+    onSelect: (AppDestination) -> Unit
+) {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 4.dp
+    ) {
+        AppDestination.entries.forEach { dest ->
+            val selected = current == dest
+            val icon = when (dest) {
+                AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
+                AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
+                AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
+                AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+            }
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onSelect(dest) },
+                icon = {
+                    if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                    Text(activeDownloadCount.toString(), color = Color.White)
+                                }
+                            }
+                        ) {
+                            Icon(imageVector = icon, contentDescription = dest.label)
+                        }
+                    } else {
+                        Icon(imageVector = icon, contentDescription = dest.label)
+                    }
+                },
+                label = { Text(dest.label, style = MaterialTheme.typography.labelMedium) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier.testTag("nav_tab_${dest.name.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppNavigationRail(
+    current: AppDestination,
+    activeDownloadCount: Int,
+    onSelect: (AppDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    NavigationRail(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        AppDestination.entries.forEach { dest ->
+            val selected = current == dest
+            val icon = when (dest) {
+                AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
+                AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
+                AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
+                AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+            }
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onSelect(dest) },
+                icon = {
+                    if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                    Text(activeDownloadCount.toString(), color = Color.White)
+                                }
+                            }
+                        ) {
+                            Icon(imageVector = icon, contentDescription = dest.label)
+                        }
+                    } else {
+                        Icon(imageVector = icon, contentDescription = dest.label)
+                    }
+                },
+                label = { Text(dest.label) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            )
+        }
+    }
+}

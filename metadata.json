@@ -1,0 +1,6 @@
+{
+  "name": "StreamVault",
+  "description": "Modern Material 3 video streaming and offline MP4/MP3 media downloader powered by yt-dlp, FFmpeg, and Media3 ExoPlayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

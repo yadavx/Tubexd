@@ -1,0 +1,151 @@
+package com.example.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+
+data class PlayerPlaybackState(
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val errorMessage: String? = null
+)
+
+class ExoPlayerController(context: Context) {
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .build()
+
+    private val _state = MutableStateFlow(PlayerPlaybackState())
+    val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _state.value = _state.value.copy(isPlaying = isPlaying)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _state.value = _state.value.copy(
+                isBuffering = playbackState == Player.STATE_BUFFERING,
+                durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            )
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = error.localizedMessage ?: "Playback failed for this stream"
+            )
+        }
+    }
+
+    init {
+        exoPlayer.addListener(listener)
+    }
+
+    fun playRemoteUrl(url: String, startPositionMs: Long = 0L) {
+        _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
+        val item = MediaItem.fromUri(Uri.parse(url))
+        exoPlayer.setMediaItem(item)
+        if (startPositionMs > 0L) {
+            exoPlayer.seekTo(startPositionMs)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
+    fun playLocalFile(filePath: String, startPositionMs: Long = 0L): Boolean {
+        val file = File(filePath)
+        if (!file.exists()) {
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = "File not found on device storage"
+            )
+            return false
+        }
+        _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
+        val item = MediaItem.fromUri(Uri.fromFile(file))
+        exoPlayer.setMediaItem(item)
+        if (startPositionMs > 0L) {
+            exoPlayer.seekTo(startPositionMs)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+        return true
+    }
+
+    fun togglePlayPause() {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+        } else {
+            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                exoPlayer.seekTo(0L)
+            }
+            exoPlayer.play()
+        }
+    }
+
+    fun pause() {
+        exoPlayer.pause()
+    }
+
+    fun stopAndClear() {
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        _state.value = PlayerPlaybackState()
+    }
+
+    fun seekTo(positionMs: Long) {
+        val target = positionMs.coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
+        exoPlayer.seekTo(target)
+        _state.value = _state.value.copy(currentPositionMs = target)
+    }
+
+    fun seekBy(deltaMs: Long) {
+        seekTo(exoPlayer.currentPosition + deltaMs)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        exoPlayer.setPlaybackSpeed(speed)
+        _state.value = _state.value.copy(playbackSpeed = speed)
+    }
+
+    fun syncProgress() {
+        val duration = exoPlayer.duration.coerceAtLeast(0L)
+        val position = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val buffered = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+        _state.value = _state.value.copy(
+            currentPositionMs = position,
+            durationMs = duration,
+            bufferedPositionMs = buffered,
+            isPlaying = exoPlayer.isPlaying
+        )
+    }
+
+    fun release() {
+        exoPlayer.removeListener(listener)
+        exoPlayer.release()
+    }
+}

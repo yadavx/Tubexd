@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StreamVault</string>
+    <string name="cd_app_logo">StreamVault logo</string>
+    <string name="cd_search">Search or paste link</string>
+    <string name="cd_paste_link">Paste URL from clipboard</string>
+    <string name="cd_clear_input">Clear input</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_close_player">Close player</string>
+    <string name="cd_fullscreen">Toggle fullscreen</string>
+    <string name="cd_rewind_10">Rewind 10 seconds</string>
+    <string name="cd_forward_10">Forward 10 seconds</string>
+    <string name="cd_bookmark">Toggle bookmark</string>
+    <string name="cd_download_media">Download media</string>
+    <string name="cd_share">Share</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_cancel_download">Cancel download</string>
+    <string name="cd_theme_toggle">Switch theme</string>
+    <string name="cd_video_thumbnail">Video thumbnail</string>
+    <string name="cd_audio_art">Audio cover artwork</string>
+    <string name="cd_empty_illustration">Empty media vault illustration</string>
+    <string name="cd_hero_banner">StreamVault studio backdrop</string>
+</resources>
