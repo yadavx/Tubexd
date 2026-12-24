@@ -23,11 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -173,220 +170,253 @@ private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, v
 @Composable
 fun VideoResultCard(
     item: StreamMetadata,
-    isBookmarked: Boolean,
     onPlay: () -> Unit,
-    onDownloadClick: () -> Unit,
-    onQuickAudioClick: () -> Unit,
-    onToggleBookmark: () -> Unit,
+    onMoreClick: () -> Unit,
+    resumeFraction: Float = 0f,
+    subtitleOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onPlay)
-            .testTag("video_result_card"),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        tonalElevation = 1.dp
+            .testTag("video_result_card")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            ) {
-                if (!item.thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.thumbnailUrl,
-                        contentDescription = stringResource(R.string.cd_video_thumbnail),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_hero_banner),
-                        contentDescription = stringResource(R.string.cd_video_thumbnail),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+        // Clean full-width 16:9 YouTube thumbnail
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            if (!item.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.thumbnailUrl,
+                    contentDescription = stringResource(R.string.cd_video_thumbnail),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.img_hero_banner),
+                    contentDescription = stringResource(R.string.cd_video_thumbnail),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Duration badge (bottom-right, classic YouTube style)
+            val durationLabel = FormatUtils.formatDuration(item.durationSec)
+            if (durationLabel.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    color = Color.Black.copy(alpha = 0.80f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = durationLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
+            }
 
+            // Subtle red YouTube-style resume bar when continuing watched video
+            if (resumeFraction > 0.02f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp)
+                        .height(3.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
-                            )
-                        )
+                        .background(Color.White.copy(alpha = 0.30f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(resumeFraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+        }
+
+        // Clean compact metadata row: Avatar | Title + Channel/Views | Overflow menu
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            CreatorInitialAvatar(
+                name = item.uploader,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-
-                // Duration badge
-                val durationLabel = FormatUtils.formatDuration(item.durationSec)
-                if (durationLabel.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp),
-                        color = Color.Black.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = durationLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                Spacer(modifier = Modifier.height(3.dp))
+                val meta = subtitleOverride ?: buildString {
+                    append(item.uploader)
+                    val views = FormatUtils.formatViewCount(item.viewCount)
+                    if (views.isNotBlank()) {
+                        append(" · ")
+                        append(views)
                     }
                 }
-
-                // Subtle Play icon pill on center-left for instant affordance
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(10.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-                    shape = CircleShape
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Play",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White
-                        )
-                    }
-                }
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.testTag("video_more_button")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val meta = buildString {
-                            append(item.uploader)
-                            val views = FormatUtils.formatViewCount(item.viewCount)
-                            if (views.isNotBlank()) {
-                                append(" · ")
-                                append(views)
-                            }
-                        }
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleBookmark,
-                        modifier = Modifier.testTag("bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = stringResource(R.string.cd_bookmark),
-                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onDownloadClick)
-                            .testTag("card_download_mp4"),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Download",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onQuickAudioClick)
-                            .testTag("card_download_mp3"),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Save MP3",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+        }
+    }
+}
+
+@Composable
+fun CreatorInitialAvatar(
+    name: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = listOf(
+        Color(0xFFFF3B5C),
+        Color(0xFF3B82F6),
+        Color(0xFF10B981),
+        Color(0xFFF59E0B),
+        Color(0xFF8B5CF6),
+        Color(0xFF06B6D4),
+        Color(0xFFEC4899)
+    )
+    val index = (name.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }) % palette.size
+    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S"
+
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(palette[index].copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initial,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = palette[index]
+        )
+    }
+}
+
+@Composable
+fun VideoSkeletonCard(modifier: Modifier = Modifier) {
+    val shimmerAlpha by rememberInfiniteTransition(label = "skeleton").animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "skeletonAlpha"
+    )
+    val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = shimmerAlpha)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(placeholderColor)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(placeholderColor)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(placeholderColor)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(placeholderColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactEngineDot(
+    status: EngineStatus,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pulse by rememberInfiniteTransition(label = "dotPulse").animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "dotPulseAlpha"
+    )
+    when (status) {
+        is EngineStatus.Initializing -> CircularProgressIndicator(
+            modifier = modifier.size(10.dp),
+            strokeWidth = 1.6.dp,
+            color = StatusWarningAmber
+        )
+        is EngineStatus.Ready -> Box(
+            modifier = modifier
+                .size(8.dp)
+                .alpha(pulse)
+                .clip(CircleShape)
+                .background(StatusReadyGreen)
+        )
+        is EngineStatus.Error -> IconButton(
+            onClick = onRetry,
+            modifier = modifier
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Retry engine",
+                tint = StatusErrorRed,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

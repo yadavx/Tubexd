@@ -1,18 +1,27 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,59 +31,74 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.HistoryEntity
 import com.example.data.model.EngineStatus
-import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.ui.StreamVaultUiState
 import com.example.ui.components.BrandWordmark
-import com.example.ui.components.EmptyVaultCard
-import com.example.ui.components.EngineStatusPill
+import com.example.ui.components.CompactEngineDot
 import com.example.ui.components.VideoResultCard
+import com.example.ui.components.VideoSkeletonCard
 import com.example.util.FormatUtils
 
-private val DiscoverCategories = listOf("Trending", "Music", "Tech", "Podcasts", "Gaming", "Cinema")
+private val DiscoverCategories = listOf("All", "Trending", "Music", "Tech", "Gaming", "Podcasts", "Cinema")
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     uiState: StreamVaultUiState,
@@ -96,250 +120,317 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+
+    var isSearchMode by remember { mutableStateOf(false) }
+    var activeActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
+
     val isUrlInput = FormatUtils.looksLikeUrl(uiState.searchQuery)
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Top bar
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BrandWordmark(modifier = Modifier.weight(1f))
-                    EngineStatusPill(status = engineStatus, onRetry = onRetryEngine)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(
-                        onClick = onToggleTheme,
-                        modifier = Modifier.testTag("theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = stringResource(R.string.cd_theme_toggle),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
+    BackHandler(enabled = isSearchMode) {
+        isSearchMode = false
+        keyboardController?.hide()
+    }
 
-            // Expressive Search / URL bar
-            item {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("url_search_input"),
-                    placeholder = {
-                        Text(
-                            text = "Search videos or paste YouTube URL...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isUrlInput) Icons.Rounded.Link else Icons.Rounded.Search,
-                            contentDescription = stringResource(R.string.cd_search),
-                            tint = if (isUrlInput) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (uiState.searchQuery.isNotBlank()) {
-                                IconButton(
-                                    onClick = onClearQuery,
-                                    modifier = Modifier.testTag("clear_search_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_clear_input)
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        val pasted = clipboard.getText()?.text.orEmpty()
-                                        if (pasted.isNotBlank()) {
-                                            onQueryChange(pasted)
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("paste_url_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentPaste,
-                                        contentDescription = stringResource(R.string.cd_paste_link),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+    LaunchedEffect(isSearchMode) {
+        if (isSearchMode) {
+            searchFocusRequester.requestFocus()
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Clean YouTube-style Top App Bar (switches cleanly into Search Mode!)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = isSearchMode,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "topBarMode"
+            ) { searching ->
+                if (searching) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                isSearchMode = false
+                                keyboardController?.hide()
+                            },
+                            modifier = Modifier.testTag("search_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (uiState.searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search YouTube or paste URL...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            if (uiState.searchQuery.isNotBlank()) {
-                                IconButton(
-                                    onClick = {
+                            BasicTextField(
+                                value = uiState.searchQuery,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onBackground
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
                                         keyboardController?.hide()
                                         onSubmitQuery(uiState.searchQuery)
-                                    },
-                                    modifier = Modifier.testTag("submit_search_button")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowForward,
-                                            contentDescription = stringResource(R.string.cd_search),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
                                     }
-                                }
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Transparent
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            keyboardController?.hide()
-                            onSubmitQuery(uiState.searchQuery)
-                        }
-                    )
-                )
-            }
-
-            // Instant URL action bar when user pastes a link
-            item {
-                AnimatedVisibility(visible = isUrlInput) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                keyboardController?.hide()
-                                onSubmitQuery(uiState.searchQuery)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("direct_stream_button"),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                                    .testTag("url_search_input")
                             )
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stream Now", style = MaterialTheme.typography.labelLarge)
                         }
-                        Button(
-                            onClick = {
-                                keyboardController?.hide()
-                                onPasteAndDownloadUrl(uiState.searchQuery)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("direct_download_button"),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary
-                            )
-                        ) {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save MP4 / MP3", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-
-            // Category chips
-            item {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(DiscoverCategories) { category ->
-                        val selected = uiState.selectedCategory == category && uiState.searchResults.isNotEmpty()
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectCategory(category) },
-                            label = {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.labelLarge
+                        if (uiState.searchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = onClearQuery,
+                                modifier = Modifier.testTag("clear_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_clear_input),
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { pasted ->
+                                        onQueryChange(pasted)
+                                    }
+                                },
+                                modifier = Modifier.testTag("paste_url_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = stringResource(R.string.cd_paste_link),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BrandWordmark()
+                        Spacer(modifier = Modifier.width(8.dp))
+                        CompactEngineDot(status = engineStatus, onRetry = onRetryEngine)
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                val pasted = clipboard.getText()?.text.orEmpty()
+                                val url = FormatUtils.extractFirstUrl(pasted)
+                                if (url != null) {
+                                    onQueryChange(url)
+                                    onPasteAndDownloadUrl(url)
+                                } else {
+                                    isSearchMode = true
+                                }
                             },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.White
-                            ),
-                            border = null,
-                            modifier = Modifier.testTag("category_chip_${category.lowercase()}")
-                        )
+                            modifier = Modifier.testTag("header_paste_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = stringResource(R.string.cd_paste_link),
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(
+                            onClick = { isSearchMode = true },
+                            modifier = Modifier.testTag("header_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_search),
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleTheme,
+                            modifier = Modifier.testTag("theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = stringResource(R.string.cd_theme_toggle),
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     }
                 }
             }
+        }
 
-            // Hero Studio Banner (shown when idle before searching)
-            if (uiState.searchResults.isEmpty() && !uiState.isSearching) {
-                item {
-                    HeroStudioBanner(
-                        displayDownloadPath = uiState.displayDownloadPath,
-                        onExploreClick = { onSelectCategory("Trending") },
-                        onPasteClick = {
-                            val pasted = clipboard.getText()?.text.orEmpty()
-                            val url = FormatUtils.extractFirstUrl(pasted)
-                            if (url != null) {
-                                onQueryChange(url)
-                                onPasteAndDownloadUrl(url)
-                            } else {
-                                onSelectCategory("Music")
-                            }
-                        }
+        // Smart URL Action Bar (slides in cleanly when input is a link!)
+        AnimatedVisibility(visible = isUrlInput) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        keyboardController?.hide()
+                        isSearchMode = false
+                        onSubmitQuery(uiState.searchQuery)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("direct_stream_button"),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Stream Now", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = {
+                        keyboardController?.hide()
+                        isSearchMode = false
+                        onPasteAndDownloadUrl(uiState.searchQuery)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("direct_download_button"),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     )
+                ) {
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save MP4 / MP3", style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
 
-            // Error state
+        // YouTube-style Category Chips Strip
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(DiscoverCategories) { category ->
+                val isSelected = when {
+                    category == "All" && uiState.searchResults.isEmpty() && !uiState.isSearching -> true
+                    uiState.selectedCategory == category && uiState.searchResults.isNotEmpty() -> true
+                    else -> false
+                }
+                val bg = if (isSelected) {
+                    MaterialTheme.colorScheme.onBackground
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                }
+                val fg = if (isSelected) {
+                    MaterialTheme.colorScheme.background
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            if (category == "All") {
+                                onClearQuery()
+                            } else {
+                                onSelectCategory(category)
+                            }
+                        }
+                        .testTag("category_chip_${category.lowercase()}"),
+                    color = Color.Transparent
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Surface(
+                            color = bg,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = category,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        )
+
+        // Edge-to-Edge Smart Video Feed
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(
+                bottom = bottomContentPadding.calculateBottomPadding() + 18.dp
+            )
+        ) {
+            // Error banner
             if (!uiState.searchError.isNullOrBlank()) {
                 item {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = uiState.searchError,
@@ -351,88 +442,33 @@ fun HomeScreen(
                 }
             }
 
-            // Loading state
+            // Shimmering YouTube-style loading skeletons
             if (uiState.isSearching) {
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                strokeWidth = 2.8.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    text = "Fetching live results...",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Powered by yt-dlp engine",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                items(3) {
+                    VideoSkeletonCard()
                 }
-            }
-
-            // Live search results
-            if (uiState.searchResults.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Results (${uiState.searchResults.size})",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Clear",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onClearQuery)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
+            } else if (uiState.searchResults.isNotEmpty()) {
+                // Live Search Results Feed
                 items(items = uiState.searchResults, key = { it.id }) { item ->
                     VideoResultCard(
                         item = item,
-                        isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl),
                         onPlay = { onPlayVideo(item) },
-                        onDownloadClick = { onOpenDownloadSheet(item) },
-                        onQuickAudioClick = { onQuickAudioDownload(item) },
-                        onToggleBookmark = { onToggleBookmark(item) }
+                        onMoreClick = { activeActionItem = item }
                     )
                 }
-            } else if (!uiState.isSearching && recentHistory.isNotEmpty()) {
-                // Recent watches when idle
+            } else if (recentHistory.isNotEmpty()) {
+                // Clean Resume Feed (YouTube Home vibe)
                 item {
                     Text(
-                        text = "Continue Watching",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground
+                        text = "Continue watching",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                     )
                 }
-                items(items = recentHistory.take(5), key = { it.videoUrl }) { hist ->
-                    val asMeta = StreamMetadata(
+                items(items = recentHistory, key = { it.videoUrl }) { hist ->
+                    val meta = StreamMetadata(
                         id = hist.videoId,
                         sourceUrl = hist.videoUrl,
                         title = hist.title,
@@ -442,129 +478,286 @@ fun HomeScreen(
                         viewCount = hist.viewCount,
                         description = hist.description
                     )
+                    val resumeFraction = if (hist.durationSec > 0L && hist.lastPositionMs > 0L) {
+                        (hist.lastPositionMs.toFloat() / (hist.durationSec * 1000f)).coerceIn(0f, 1f)
+                    } else 0f
                     VideoResultCard(
-                        item = asMeta,
-                        isBookmarked = hist.isBookmarked,
+                        item = meta,
+                        resumeFraction = resumeFraction,
+                        subtitleOverride = "${hist.uploader} · ${FormatUtils.formatRelativeTime(hist.watchedAt)}",
                         onPlay = { onPlayHistory(hist) },
-                        onDownloadClick = { onOpenDownloadSheet(asMeta) },
-                        onQuickAudioClick = { onQuickAudioDownload(asMeta) },
-                        onToggleBookmark = { onToggleBookmark(asMeta) }
+                        onMoreClick = { activeActionItem = meta }
                     )
                 }
-            } else if (!uiState.isSearching) {
+            } else {
+                // Ultra-clean Smart First-Launch State
                 item {
-                    EmptyVaultCard(
-                        title = "Stream & save in one tap",
-                        subtitle = "Search YouTube or paste any supported video link above to stream in Media3 ExoPlayer, download MP4, or extract studio-grade MP3 audio.",
-                        ctaLabel = "Browse Trending",
-                        onCtaClick = { onSelectCategory("Trending") }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_empty_vault),
+                            contentDescription = stringResource(R.string.cd_empty_illustration),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .height(168.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Text(
+                            text = "Start watching or saving",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Search videos, paste any YouTube link, or pick a topic to load your feed.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        // Smart quick-paste bar
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    val pasted = clipboard.getText()?.text.orEmpty()
+                                    val url = FormatUtils.extractFirstUrl(pasted)
+                                    if (url != null) {
+                                        onQueryChange(url)
+                                        onPasteAndDownloadUrl(url)
+                                    } else {
+                                        isSearchMode = true
+                                    }
+                                }
+                                .testTag("quick_paste_pill"),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Search or paste link...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Trending", "Music", "Tech", "Podcasts").forEach { topic ->
+                                Button(
+                                    onClick = { onSelectCategory(topic) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(topic, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // YouTube-style Overflow Action Sheet (⋮)
+    activeActionItem?.let { item ->
+        val isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl)
+        VideoQuickActionsSheet(
+            item = item,
+            isBookmarked = isBookmarked,
+            onDismiss = { activeActionItem = null },
+            onPlay = {
+                activeActionItem = null
+                onPlayVideo(item)
+            },
+            onDownloadVideo = {
+                activeActionItem = null
+                onOpenDownloadSheet(item)
+            },
+            onDownloadAudio = {
+                activeActionItem = null
+                onQuickAudioDownload(item)
+            },
+            onToggleBookmark = {
+                activeActionItem = null
+                onToggleBookmark(item)
+            },
+            onShare = {
+                activeActionItem = null
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
+                }
+                context.startActivity(Intent.createChooser(intent, "Share link"))
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoQuickActionsSheet(
+    item: StreamMetadata,
+    isBookmarked: Boolean,
+    onDismiss: () -> Unit,
+    onPlay: () -> Unit,
+    onDownloadVideo: () -> Unit,
+    onDownloadAudio: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onShare: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    if (!item.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = item.thumbnailUrl,
+                            contentDescription = stringResource(R.string.cd_video_thumbnail),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_hero_banner),
+                            contentDescription = stringResource(R.string.cd_video_thumbnail),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = item.uploader,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 6.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            QuickActionRow(icon = Icons.Rounded.PlayArrow, label = "Play stream", onClick = onPlay)
+            QuickActionRow(
+                icon = Icons.Rounded.Download,
+                label = "Download video (MP4)",
+                iconTint = MaterialTheme.colorScheme.primary,
+                onClick = onDownloadVideo
+            )
+            QuickActionRow(
+                icon = Icons.Rounded.MusicNote,
+                label = "Extract audio (MP3)",
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                onClick = onDownloadAudio
+            )
+            QuickActionRow(
+                icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                label = if (isBookmarked) "Remove from Library" else "Save to Library",
+                onClick = onToggleBookmark
+            )
+            QuickActionRow(icon = Icons.Rounded.Share, label = "Share link", onClick = onShare)
         }
     }
 }
 
 @Composable
-private fun HeroStudioBanner(
-    displayDownloadPath: String,
-    onExploreClick: () -> Unit,
-    onPasteClick: () -> Unit
+private fun QuickActionRow(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
-            .clip(RoundedCornerShape(26.dp))
+            .height(52.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_hero_banner),
-            contentDescription = stringResource(R.string.cd_hero_banner),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp)
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0xFF0A0A0E).copy(alpha = 0.90f),
-                            Color(0xFF0A0A0E).copy(alpha = 0.55f),
-                            Color.Transparent
-                        )
-                    )
-                )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
         )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Surface(
-                color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(50)
-            ) {
-                Text(
-                    text = "yt-dlp · FFmpeg · Media3",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-            Column {
-                Text(
-                    text = "Watch. Extract.\nKeep Offline.",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Saved straight to $displayDownloadPath",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onExploreClick)
-                        .testTag("hero_explore_button"),
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(50)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Explore", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    }
-                }
-                Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onPasteClick)
-                        .testTag("hero_music_button"),
-                    color = Color.White.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(50)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("MP3 Studio", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    }
-                }
-            }
-        }
     }
 }
