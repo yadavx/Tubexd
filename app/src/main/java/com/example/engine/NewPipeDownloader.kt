@@ -41,6 +41,14 @@ class NewPipeDownloader(
         val savedCookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
         if (!savedCookie.isNullOrBlank() && YouTubeAuthStore.isYouTubeHttpsUrl(url)) {
             requestBuilder.header("Cookie", savedCookie)
+            if (url.startsWith("https://music.youtube.com", ignoreCase = true)) {
+                val origin = InnerTubeAuth.YT_MUSIC_ORIGIN
+                InnerTubeAuth.buildSapisidHash(savedCookie, origin)?.let { authHeader ->
+                    requestBuilder.header("Authorization", authHeader)
+                }
+                requestBuilder.header("Origin", origin)
+                requestBuilder.header("X-Origin", origin)
+            }
         }
 
         client.newCall(requestBuilder.build()).execute().use { okResponse ->

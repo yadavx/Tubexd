@@ -479,7 +479,7 @@ fun MiniPlayerBar(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 val hdThumb = media.thumbnailUrl.toHdArtworkUrl(targetSize = 256)

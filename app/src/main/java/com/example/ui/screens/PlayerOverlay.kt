@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,6 +72,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +87,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -280,7 +291,7 @@ private fun SpotifyNowPlayingScreen(
 
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
     val artScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0.90f,
+        targetValue = if (playbackState.isPlaying) 1f else 0.96f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
@@ -289,6 +300,33 @@ private fun SpotifyNowPlayingScreen(
     )
 
     val hdArtworkUrl = media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+    val defaultAccent = MaterialTheme.colorScheme.primary
+    var extractedAccent by remember { mutableStateOf<Color?>(null) }
+    var extractedBase by remember { mutableStateOf<Color?>(null) }
+
+    LaunchedEffect(hdArtworkUrl) {
+        if (hdArtworkUrl.isNullOrBlank()) {
+            extractedAccent = null
+            extractedBase = null
+            return@LaunchedEffect
+        }
+        val (accentColor, baseColor) = extractDynamicSongColors(context, hdArtworkUrl)
+        extractedAccent = accentColor
+        extractedBase = baseColor
+    }
+
+    val accent by animateColorAsState(
+        targetValue = extractedAccent ?: defaultAccent,
+        animationSpec = tween(durationMillis = 550),
+        label = "dynamic_song_accent"
+    )
+    val dynamicBase by animateColorAsState(
+        targetValue = extractedBase ?: Color(0xFF0E1018),
+        animationSpec = tween(durationMillis = 550),
+        label = "dynamic_song_base"
+    )
+    val onAccent = if (accent.luminance() > 0.52f) Color(0xFF101218) else Color.White
+
     val playCorner by animateDpAsState(
         targetValue = if (playbackState.isPlaying) 24.dp else 38.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
@@ -297,21 +335,19 @@ private fun SpotifyNowPlayingScreen(
 
     val scrimGradient = Brush.verticalGradient(
         colorStops = arrayOf(
-            0f to Color.Black.copy(alpha = 0.42f),
-            0.45f to Color.Black.copy(alpha = 0.56f),
-            1f to Color(0xFF0A0B0F).copy(alpha = 0.90f)
+            0f to dynamicBase.copy(alpha = 0.45f),
+            0.48f to dynamicBase.copy(alpha = 0.68f),
+            1f to Color(0xFF090A0E).copy(alpha = 0.94f)
         )
     )
-
-    val accent = MaterialTheme.colorScheme.primary
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0C12)),
+            .background(dynamicBase),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Full-bleed blurred HD artwork background
+        // Full-bleed blurred HD artwork background tinted by dynamic song color
         if (!hdArtworkUrl.isNullOrBlank()) {
             AsyncImage(
                 model = hdArtworkUrl,
@@ -320,7 +356,7 @@ private fun SpotifyNowPlayingScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .scale(1.18f)
-                    .blur(radius = 60.dp)
+                    .blur(radius = 64.dp)
             )
         } else {
             Box(
@@ -328,7 +364,7 @@ private fun SpotifyNowPlayingScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(accent.copy(alpha = 0.38f), Color(0xFF0B0C12))
+                            colors = listOf(accent.copy(alpha = 0.42f), Color(0xFF0B0C12))
                         )
                     )
             )
@@ -356,7 +392,7 @@ private fun SpotifyNowPlayingScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 24.dp),
+                            .padding(horizontal = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
@@ -415,24 +451,23 @@ private fun SpotifyNowPlayingScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        // Large expressive tall non-square artwork mask (HD)
+                        // Full large YouTube Music-style square cover artwork
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                                .aspectRatio(0.86f)
+                                .aspectRatio(1f)
                                 .scale(artScale)
                                 .shadow(
-                                    elevation = 28.dp,
-                                    shape = NowPlayingHeroMaskShape,
+                                    elevation = 24.dp,
+                                    shape = RoundedCornerShape(10.dp),
                                     ambientColor = Color.Black,
-                                    spotColor = accent.copy(alpha = 0.38f)
+                                    spotColor = accent.copy(alpha = 0.42f)
                                 )
-                                .clip(NowPlayingHeroMaskShape)
-                                .background(Color(0xFF1C1E28)),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(dynamicBase),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!hdArtworkUrl.isNullOrBlank()) {
@@ -545,8 +580,8 @@ private fun SpotifyNowPlayingScreen(
                             onValueChange = { onSeekTo(it.toLong()) },
                             valueRange = 0f..durationMs.toFloat(),
                             colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
+                                thumbColor = accent,
+                                activeTrackColor = accent,
                                 inactiveTrackColor = Color.White.copy(alpha = 0.24f)
                             ),
                             modifier = Modifier
@@ -618,13 +653,13 @@ private fun SpotifyNowPlayingScreen(
                                     .clickable(onClick = onTogglePlayPause)
                                     .testTag("player_play_pause_button"),
                                 shape = RoundedCornerShape(playCorner),
-                                color = MaterialTheme.colorScheme.primaryContainer
+                                color = accent
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         contentDescription = stringResource(R.string.cd_play_pause),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        tint = onAccent,
                                         modifier = Modifier.size(40.dp)
                                     )
                                 }
@@ -797,7 +832,7 @@ private fun SpotifyNowPlayingScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
+                            color = dynamicBase.copy(alpha = 0.90f),
                             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                         ) {
                             YtMusicBottomTabs(
@@ -814,6 +849,7 @@ private fun SpotifyNowPlayingScreen(
                                 relatedError = relatedError,
                                 currentPositionMs = playbackState.currentPositionMs,
                                 initialTab = panelTab,
+                                accentColor = accent,
                                 onToggleAutoPlay = onToggleAutoPlayNext,
                                 onPlayQueueIndex = onPlayQueueIndex,
                                 onMoveQueueItem = onMoveQueueItem,
@@ -830,6 +866,78 @@ private fun SpotifyNowPlayingScreen(
             }
         }
     }
+}
+
+private suspend fun extractDynamicSongColors(
+    context: android.content.Context,
+    imageUrl: String
+): Pair<Color?, Color?> = withContext(Dispatchers.IO) {
+    runCatching {
+        val loader = ImageLoader(context)
+        val request = ImageRequest.Builder(context)
+            .data(imageUrl)
+            .allowHardware(false)
+            .size(64, 64)
+            .build()
+        val result = loader.execute(request) as? SuccessResult ?: return@runCatching null to null
+        val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null to null
+
+        var bestScore = -1f
+        var bestColor: Int? = null
+        var sumR = 0L
+        var sumG = 0L
+        var sumB = 0L
+        var count = 0
+        val hsv = FloatArray(3)
+
+        val step = 2
+        for (y in 0 until bitmap.height step step) {
+            for (x in 0 until bitmap.width step step) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                sumR += r
+                sumG += g
+                sumB += b
+                count++
+
+                android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                val sat = hsv[1]
+                val v = hsv[2]
+                // Prefer rich, vibrant colors that aren't too dark or washed out
+                if (v in 0.22f..0.96f && sat > 0.16f) {
+                    val vScore = 1f - kotlin.math.abs(v - 0.65f)
+                    val score = sat * 1.6f + vScore
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestColor = pixel
+                    }
+                }
+            }
+        }
+
+        if (count == 0) return@runCatching null to null
+        val avgColorInt = android.graphics.Color.rgb(
+            (sumR / count).toInt(),
+            (sumG / count).toInt(),
+            (sumB / count).toInt()
+        )
+        val rawAccent = bestColor ?: avgColorInt
+        val accentHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(rawAccent, accentHsv)
+        accentHsv[1] = accentHsv[1].coerceIn(0.32f, 0.85f)
+        accentHsv[2] = accentHsv[2].coerceIn(0.68f, 0.96f)
+        val finalAccent = Color(android.graphics.Color.HSVToColor(accentHsv))
+
+        val baseHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(rawAccent, baseHsv)
+        baseHsv[1] = baseHsv[1].coerceIn(0.22f, 0.65f)
+        baseHsv[2] = 0.22f
+        val finalBase = Color(android.graphics.Color.HSVToColor(baseHsv))
+
+        finalAccent to finalBase
+    }.getOrElse { null to null }
 }
 
 @Composable

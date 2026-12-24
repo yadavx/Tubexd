@@ -44,7 +44,7 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Badge
@@ -190,7 +190,7 @@ fun StreamVaultApp(
     }
 
     val ms = uiState.musicState
-    val hasMusicSubOverlay = uiState.currentDestination == AppDestination.MUSIC && (
+    val hasMusicSubOverlay = uiState.currentDestination == AppDestination.HOME && (
         ms.isSearchOpen ||
             ms.isLoadingBrowse || ms.activeBrowsePage != null || ms.browseError != null ||
             ms.isLoadingAlbum || ms.activeAlbumPage != null || ms.albumError != null ||
@@ -236,6 +236,7 @@ fun StreamVaultApp(
                             current = uiState.currentDestination,
                             activeDownloadCount = activeDownloadCount,
                             onSelect = viewModel::selectDestination,
+                            onOpenSearch = viewModel::openSearchScreen,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                         )
                     }
@@ -250,34 +251,14 @@ fun StreamVaultApp(
                             bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
                         )
                         when (uiState.currentDestination) {
-                            AppDestination.HOME -> HomeScreen(
+                            AppDestination.HOME -> MusicScreen(
                                 musicState = uiState.musicState,
                                 recentHistory = history,
-                                bottomContentPadding = bottomPad,
-                                onRefreshMusicHome = { viewModel.loadMusicHome(forceRefresh = true) },
-                                onLoadMoreMusicHome = viewModel::loadMoreMusicHomeSections,
-                                onSelectChip = viewModel::selectMusicChip,
-                                onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
-                                onStartRadio = viewModel::startRadioFromSong,
-                                onOpenLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
-                                onOpenAlbum = viewModel::openAlbumFromDiscover,
-                                onOpenPlaylist = viewModel::openPlaylistFromDiscover,
-                                onOpenArtist = viewModel::openArtistFromDiscover,
-                                onOpenBrowseLink = viewModel::openBrowseLinkFromDiscover,
-                                onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
-                                onDownloadAudio = { viewModel.quickDownload(it, FormatType.AUDIO_M4A) },
-                                onOpenDownloadSheet = viewModel::openDownloadSheet,
-                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
-                                onOpenSearch = viewModel::openSearchScreen
-                            )
-
-                            AppDestination.MUSIC -> MusicScreen(
-                                musicState = uiState.musicState,
                                 bottomContentPadding = bottomPad,
                                 onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
                                 onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
                                 onSelectChip = viewModel::selectMusicChip,
-                                onOpenSearch = viewModel::openMusicSearch,
+                                onOpenSearch = viewModel::openSearchScreen,
                                 onCloseSearch = viewModel::closeMusicSearch,
                                 onSearchQueryChange = viewModel::updateMusicSearchQuery,
                                 onClearSearch = viewModel::clearMusicSearch,
@@ -310,6 +291,24 @@ fun StreamVaultApp(
                                     } else {
                                         viewModel.openDownloadSheet(meta)
                                     }
+                                },
+                                onPlayHistory = { hist, queue ->
+                                    viewModel.playHistoryItem(
+                                        item = hist,
+                                        queue = queue.map { h ->
+                                            StreamMetadata(
+                                                id = h.videoId,
+                                                sourceUrl = h.videoUrl,
+                                                title = h.title,
+                                                uploader = h.uploader,
+                                                thumbnailUrl = h.thumbnailUrl,
+                                                durationSec = h.durationSec,
+                                                viewCount = h.viewCount,
+                                                description = h.description,
+                                                isAudioOnly = true
+                                            )
+                                        }
+                                    )
                                 },
                                 onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
                             )
@@ -389,38 +388,13 @@ fun StreamVaultApp(
                     AppBottomNavBar(
                         current = uiState.currentDestination,
                         activeDownloadCount = activeDownloadCount,
-                        onSelect = viewModel::selectDestination
+                        onSelect = viewModel::selectDestination,
+                        onOpenSearch = viewModel::openSearchScreen
                     )
                 }
             }
 
-            // Dedicated Full-Screen Search Screen
-            AnimatedVisibility(
-                visible = uiState.isSearchScreenOpen,
-                enter = slideInVertically(initialOffsetY = { it / 6 }),
-                exit = slideOutVertically(targetOffsetY = { it / 6 })
-            ) {
-                SearchScreen(
-                    query = uiState.searchQuery,
-                    activeQuery = uiState.activeSearchQuery,
-                    suggestions = uiState.searchSuggestions,
-                    recentSearches = uiState.recentSearches,
-                    results = uiState.searchResults,
-                    isSearching = uiState.isSearching,
-                    isLoadingMore = uiState.isLoadingMoreSearch,
-                    searchError = uiState.searchError,
-                    onBack = viewModel::closeSearchScreen,
-                    onQueryChange = viewModel::updateSearchQuery,
-                    onSubmitQuery = viewModel::submitInput,
-                    onClearQuery = viewModel::clearSearch,
-                    onRemoveRecentSearch = viewModel::removeRecentSearch,
-                    onLoadMore = viewModel::loadMoreSearchResults,
-                    onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
-                    onMoreClick = { overlayActionItem = it },
-                    onChannelClick = viewModel::openChannel,
-                    onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl
-                )
-            }
+            // Legacy YouTube SearchScreen removed — all search goes directly to YouTube Music search in MusicScreen.
 
             // Dedicated Channel View Screen
             AnimatedVisibility(
@@ -615,113 +589,126 @@ fun StreamVaultApp(
 
 /**
  * Pure solid Material 3 Expressive full-rounded pill NavigationBar with an animated
- * sliding pill switcher indicator (NO liquid glass): Home | Music | Library.
+ * sliding pill switcher indicator (Home | Library) + standalone rounded Search icon button.
  */
 @Composable
 private fun AppBottomNavBar(
     current: AppDestination,
     activeDownloadCount: Int,
-    onSelect: (AppDestination) -> Unit
+    onSelect: (AppDestination) -> Unit,
+    onOpenSearch: () -> Unit
 ) {
     val bottomDestinations = remember {
         listOf(
             AppDestination.HOME,
-            AppDestination.MUSIC,
             AppDestination.LIBRARY
         )
     }
     val selectedIndex = bottomDestinations.indexOf(current).coerceAtLeast(0)
     val showIndicator = current in bottomDestinations
 
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 420.dp)
-            .height(64.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp
+            .widthIn(max = 420.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        BoxWithConstraints(
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(5.dp)
+                .weight(1f)
+                .height(64.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp
         ) {
-            val tabWidth = maxWidth / bottomDestinations.size
-            val indicatorOffset by animateDpAsState(
-                targetValue = tabWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "m3_nav_switcher_offset"
-            )
-
-            // Solid M3 Expressive sliding pill switcher
-            if (showIndicator) {
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(tabWidth)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
             ) {
-                bottomDestinations.forEach { dest ->
-                    val selected = current == dest
-                    val icon = when (dest) {
-                        AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                        AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                        AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
-                        AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                    }
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = "m3_nav_tint"
-                    )
+                val tabWidth = maxWidth / bottomDestinations.size
+                val indicatorOffset by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "m3_nav_switcher_offset"
+                )
 
+                // Solid M3 Expressive sliding pill switcher
+                if (showIndicator) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelect(dest) }
-                            )
-                            .testTag("nav_tab_${dest.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bottomDestinations.forEach { dest ->
+                        val selected = current == dest
+                        val icon = when (dest) {
+                            AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                            AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
+                            AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                        }
+                        val contentColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            label = "m3_nav_tint"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { onSelect(dest) }
+                                )
+                                .testTag("nav_tab_${dest.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            if (dest == AppDestination.LIBRARY && activeDownloadCount > 0) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ) {
-                                            Text(
-                                                text = activeDownloadCount.toString(),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                if (dest == AppDestination.LIBRARY && activeDownloadCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ) {
+                                                Text(
+                                                    text = activeDownloadCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
                                         }
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = dest.label,
+                                            tint = contentColor,
+                                            modifier = Modifier.size(21.dp)
+                                        )
                                     }
-                                ) {
+                                } else {
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = dest.label,
@@ -729,26 +716,41 @@ private fun AppBottomNavBar(
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }
-                            } else {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = dest.label,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(21.dp)
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = dest.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip
                                 )
                             }
-                            Spacer(modifier = Modifier.height(1.dp))
-                            Text(
-                                text = dest.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip
-                            )
                         }
                     }
                 }
+            }
+        }
+
+        // Single rounded floating Search icon button
+        Surface(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenSearch)
+                .testTag("nav_search_button"),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp)
+                )
             }
         }
     }
@@ -759,17 +761,24 @@ private fun AppNavigationRail(
     current: AppDestination,
     activeDownloadCount: Int,
     onSelect: (AppDestination) -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     NavigationRail(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        NavigationRailItem(
+            selected = false,
+            onClick = onOpenSearch,
+            icon = { Icon(imageVector = Icons.Rounded.Search, contentDescription = "Search") },
+            label = { Text("Search") },
+            modifier = Modifier.testTag("rail_search_button")
+        )
         AppDestination.entries.forEach { dest ->
             val selected = current == dest
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
             }

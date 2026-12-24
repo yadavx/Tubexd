@@ -27,9 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Badge
 import androidx.compose.material3.HorizontalDivider
@@ -150,7 +150,7 @@ fun LibraryScreen(
         // Pixel Material 3 SingleChoiceSegmentedButtonRow
         val tabs = listOf(
             Triple(0, "Downloads", Icons.Rounded.DownloadDone),
-            Triple(1, "Saved", Icons.Rounded.Bookmark),
+            Triple(1, "Liked", Icons.Rounded.Favorite),
             Triple(2, "History", Icons.Rounded.History)
         )
         SingleChoiceSegmentedButtonRow(
@@ -271,9 +271,9 @@ fun LibraryScreen(
                             if (listItems.isEmpty()) {
                                 item {
                                     EmptyVaultCard(
-                                        title = if (isBookmarks) "No saved songs yet" else "No listening history",
+                                        title = if (isBookmarks) "No liked songs yet" else "No listening history",
                                         subtitle = if (isBookmarks) {
-                                            "Like or bookmark songs from Home, Music, or Now Playing to keep them right here."
+                                            "Like songs from Home or Now Playing to keep them right here."
                                         } else {
                                             "Songs you play appear here so you can jump back in anytime."
                                         },
@@ -342,21 +342,20 @@ private fun LibraryItemRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onPlay)
             .testTag("library_item_row"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 if (!item.thumbnailUrl.isNullOrBlank()) {

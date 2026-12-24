@@ -62,7 +62,6 @@ import kotlinx.coroutines.launch
 
 enum class AppDestination(val label: String) {
     HOME("Home"),
-    MUSIC("Music"),
     LIBRARY("Library"),
     SETTINGS("Settings")
 }
@@ -613,7 +612,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectDestination(destination: AppDestination) {
-        if (destination == AppDestination.MUSIC) {
+        if (destination == AppDestination.HOME) {
             loadMusicHome()
         }
         _uiState.update {
@@ -655,12 +654,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     // ---- Dedicated YouTube-Style Search Screen ----
 
     fun openSearchScreen() {
-        _uiState.update {
-            it.copy(
-                isSearchScreenOpen = true,
-                channelOverlay = null
-            )
-        }
+        openMusicSearch()
     }
 
     fun closeSearchScreen() {
@@ -1783,7 +1777,25 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openMusicSearch() {
-        updateMusic { it.copy(isSearchOpen = true) }
+        _uiState.update {
+            it.copy(
+                currentDestination = AppDestination.HOME,
+                isSearchScreenOpen = false,
+                isPlayerExpanded = false,
+                channelOverlay = null,
+                musicState = it.musicState.copy(
+                    isSearchOpen = true,
+                    activeAlbumPage = null,
+                    albumError = null,
+                    activePlaylistPage = null,
+                    playlistError = null,
+                    activeArtistPage = null,
+                    artistError = null,
+                    activeBrowsePage = null,
+                    browseError = null
+                )
+            )
+        }
     }
 
     fun closeMusicSearch() {
@@ -2232,25 +2244,25 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openAlbumFromDiscover(browseId: String) {
-        _uiState.update { it.copy(currentDestination = AppDestination.MUSIC, isSearchScreenOpen = false, channelOverlay = null) }
+        _uiState.update { it.copy(currentDestination = AppDestination.HOME, isSearchScreenOpen = false, channelOverlay = null) }
         loadMusicHome()
         openAlbum(browseId)
     }
 
     fun openPlaylistFromDiscover(playlistId: String) {
-        _uiState.update { it.copy(currentDestination = AppDestination.MUSIC, isSearchScreenOpen = false, channelOverlay = null) }
+        _uiState.update { it.copy(currentDestination = AppDestination.HOME, isSearchScreenOpen = false, channelOverlay = null) }
         loadMusicHome()
         openPlaylist(playlistId)
     }
 
     fun openArtistFromDiscover(channelId: String) {
-        _uiState.update { it.copy(currentDestination = AppDestination.MUSIC, isSearchScreenOpen = false, channelOverlay = null) }
+        _uiState.update { it.copy(currentDestination = AppDestination.HOME, isSearchScreenOpen = false, channelOverlay = null) }
         loadMusicHome()
         openArtist(channelId)
     }
 
     fun openBrowseLinkFromDiscover(link: BrowseLink) {
-        _uiState.update { it.copy(currentDestination = AppDestination.MUSIC, isSearchScreenOpen = false, channelOverlay = null) }
+        _uiState.update { it.copy(currentDestination = AppDestination.HOME, isSearchScreenOpen = false, channelOverlay = null) }
         loadMusicHome()
         openMusicBrowseLink(link)
     }
@@ -2261,7 +2273,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val shouldFillRadio = _uiState.value.autoPlayNext && (startRadioIfSingle || queue.size <= 1)
         _uiState.update {
             it.copy(
-                queueSourceLabel = if (shouldFillRadio) "Playing from Radio" else "Playing from Queue"
+                queueSourceLabel = if (shouldFillRadio) "Playing from Radio" else "Playing from Queue",
+                isPlayerExpanded = true
             )
         }
         playMetadata(meta, startPositionMs = 0L, queue = metaQueue, preferAudio = true)

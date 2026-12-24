@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.data.model.StreamMetadata
+import com.example.engine.InnerTubeAuth
 import com.example.engine.YouTubeAuthStore
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
@@ -61,15 +62,31 @@ class YtMusicRepository(
         engine {
             addInterceptor { chain ->
                 val original = chain.request()
+                val urlString = original.url.toString()
                 val savedCookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
                 val updated = if (
                     !savedCookie.isNullOrBlank() &&
-                    original.header("Cookie").isNullOrBlank() &&
-                    YouTubeAuthStore.isYouTubeHttpsUrl(original.url.toString())
+                    YouTubeAuthStore.isYouTubeHttpsUrl(urlString)
                 ) {
-                    original.newBuilder()
-                        .header("Cookie", savedCookie)
-                        .build()
+                    val builder = original.newBuilder()
+                    if (original.header("Cookie").isNullOrBlank()) {
+                        builder.header("Cookie", savedCookie)
+                    }
+                    val host = original.url.host.lowercase()
+                    if (host == "music.youtube.com") {
+                        val origin = InnerTubeAuth.YT_MUSIC_ORIGIN
+                        val authHeader = InnerTubeAuth.buildSapisidHash(savedCookie, origin)
+                        if (authHeader != null && original.header("Authorization").isNullOrBlank()) {
+                            builder.header("Authorization", authHeader)
+                        }
+                        if (original.header("Origin").isNullOrBlank()) {
+                            builder.header("Origin", origin)
+                        }
+                        if (original.header("X-Origin").isNullOrBlank()) {
+                            builder.header("X-Origin", origin)
+                        }
+                    }
+                    builder.build()
                 } else {
                     original
                 }

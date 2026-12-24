@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.HistoryEntity
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
@@ -93,9 +94,8 @@ import com.metrolist.innertubex.pages.YTItem
 
 private val MusicSearchFilterTabs = listOf(
     SearchFilter.SONGS to "Songs",
-    SearchFilter.VIDEOS to "Videos",
-    SearchFilter.ALBUMS to "Albums",
     SearchFilter.ARTISTS to "Artists",
+    SearchFilter.ALBUMS to "Albums",
     SearchFilter.COMMUNITY_PLAYLISTS to "Playlists"
 )
 
@@ -134,6 +134,8 @@ fun MusicScreen(
     onRetryBrowsePage: () -> Unit = {},
     onShuffleSongs: (List<SongItem>) -> Unit = {},
     onDownloadMedia: (StreamMetadata, FormatType) -> Unit,
+    recentHistory: List<HistoryEntity> = emptyList(),
+    onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -235,6 +237,7 @@ fun MusicScreen(
 
             else -> MusicHomeView(
                 state = musicState,
+                recentHistory = recentHistory,
                 bottomContentPadding = bottomContentPadding,
                 onRefresh = {
                     when (musicState.musicSubTab) {
@@ -246,9 +249,9 @@ fun MusicScreen(
                 onLoadMore = onLoadMoreHome,
                 onSelectSubTab = onSelectSubTab,
                 onSelectChip = onSelectChip,
-                onOpenSearch = onOpenSearch,
                 onOpenSettings = onOpenSettings,
                 onOpenBrowseLink = onOpenBrowseLink,
+                onPlayHistory = onPlayHistory,
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
                 },
@@ -303,14 +306,15 @@ fun MusicScreen(
 @Composable
 private fun MusicHomeView(
     state: MusicUiState,
+    recentHistory: List<HistoryEntity>,
     bottomContentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSelectSubTab: (Int) -> Unit,
     onSelectChip: (String?) -> Unit,
-    onOpenSearch: () -> Unit,
     onOpenSettings: (() -> Unit)?,
     onOpenBrowseLink: (BrowseLink) -> Unit,
+    onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
@@ -334,16 +338,15 @@ private fun MusicHomeView(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Authentic YouTube Music Top Bar
+        // Clean Music-only header (no Tubexd text, no inline search bar)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
-                .height(56.dp)
-                .padding(start = 14.dp, end = 4.dp),
+                .height(60.dp)
+                .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // YT Music circular red badge + white inner ring
             Box(
                 modifier = Modifier
                     .size(30.dp)
@@ -367,59 +370,31 @@ private fun MusicHomeView(
                     }
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "Music",
                 fontFamily = BrandFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 28.sp,
+                fontSize = 30.sp,
                 letterSpacing = (-0.8).sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = "IN",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                )
-            }
             Spacer(modifier = Modifier.weight(1f))
-            IconButton(
-                onClick = onRefresh,
-                modifier = Modifier.testTag("music_refresh_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.cd_refresh),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            IconButton(
-                onClick = onOpenSearch,
-                modifier = Modifier.testTag("music_search_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
             if (onOpenSettings != null) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("music_settings_button")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = stringResource(R.string.cd_settings),
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("music_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -571,6 +546,63 @@ private fun MusicHomeView(
                             .widthIn(max = 760.dp),
                         contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
                     ) {
+                        if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
+                            item(key = "home_listen_again") {
+                                val topRecent = remember(recentHistory) { recentHistory.take(12) }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp, bottom = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Listen again",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(
+                                            items = topRecent,
+                                            key = { "listen_again_${it.videoUrl}" }
+                                        ) { hist ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(124.dp)
+                                                    .clickable { onPlayHistory(hist, topRecent) }
+                                                    .testTag("listen_again_${hist.videoId}")
+                                            ) {
+                                                MusicArtwork(
+                                                    url = hist.thumbnailUrl,
+                                                    contentDescription = hist.title,
+                                                    maskShape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier.size(124.dp)
+                                                )
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Text(
+                                                    text = hist.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = hist.uploader,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         itemsIndexed(
                             items = state.sections,
                             key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
@@ -669,7 +701,7 @@ private fun MusicSearchView(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (state.searchQuery.isEmpty()) {
                             Text(
-                                text = "Search songs, albums, artists...",
+                                text = "Search songs, artists, albums, playlists...",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
