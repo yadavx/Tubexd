@@ -21,7 +21,10 @@ import com.example.engine.YouTubeCookieManager
 import com.example.player.ExoPlayerController
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Page
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,12 +33,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AppDestination(val label: String) {
     HOME("Discover"),
+    SHORTS("Shorts"),
     DOWNLOADS("Downloads"),
     LIBRARY("Library"),
     SETTINGS("Settings")
@@ -69,7 +76,20 @@ data class StreamVaultUiState(
     val diskFiles: List<LocalMediaFile> = emptyList(),
     val bookmarkedUrls: Set<String> = emptySet(),
     val displayDownloadPath: String = "Downloads/MyYTApp",
-    val savedCookieCount: Int = 0
+    val savedCookieCount: Int = 0,
+    val shortsFeed: List<StreamMetadata> = emptyList(),
+    val isLoadingShorts: Boolean = false,
+    val isLoadingMoreShorts: Boolean = false,
+    val hasMoreShorts: Boolean = false,
+    val shortsError: String? = null,
+    val isLoadingMoreHome: Boolean = false,
+    val isLoadingMoreMusic: Boolean = false,
+    val isLoadingMoreSearch: Boolean = false,
+    val hasMoreSearch: Boolean = false,
+    val activeSearchQuery: String = "",
+    val playbackQueue: List<StreamMetadata> = emptyList(),
+    val currentQueueIndex: Int = -1,
+    val autoPlayNext: Boolean = true
 )
 
 class StreamVaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,12 +98,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private val repository = app.mediaRepository
     val playerController = ExoPlayerController(application)
 
-    private val _uiState = MutableStateFlow(
-        StreamVaultUiState(
-            displayDownloadPath = repository.getDisplayDownloadPath(),
-            savedCookieCount = YouTubeCookieManager.getCookieCount(application)
-        )
-    )
+    private val _uiState = MutableStateFlow(StreamVaultUiState())
     val uiState: StateFlow<StreamVaultUiState> = _uiState.asStateFlow()
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -144,8 +159,75 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 refreshMyYtAppDirectory()
             }
         }
+        viewModelScope.launch {
+            val (path, cookieCount) = withContext(Dispatchers.IO) {
+                repository.getDisplayDownloadPath() to YouTubeCookieManager.getCookieCount(getApplication())
+            }
+            _uiState.update {
+                it.copy(
+                    displayDownloadPath = path,
+                    savedCookieCount = cookieCount
+                )
+            }
+        }
+        viewModelScope.launch {
+            playerController.state
+                .map { it.endedSequence }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    val state = _uiState.value
+                    if (state.autoPlayNext && state.currentQueueIndex in 0 until state.playbackQueue.lastIndex) {
+                        playQueueIndex(state.currentQueueIndex + 1)
+                    }
+                }
+        }
         loadHomeFeed()
     }
+
+    private var searchNextPage: Page? = null
+    private var shortsNextPage: Page? = null
+    private var activeSearchIsTrending: Boolean = false
+
+    fun loadShorts(forceRefresh: Boolean = false) {
+        val state = _uiState.value
+        if (state.isLoadingShorts) return
+        if (!forceRefresh && state.shortsFeed.isNotEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingShorts = true, shortsError = null) }
+            val paged = repository.getShortsPaged(null)
+            shortsNextPage = paged.nextPage
+            _uiState.update {
+                it.copy(
+                    isLoadingShorts = false,
+                    shortsFeed = paged.items,
+                    hasMoreShorts = paged.hasNextPage,
+                    shortsError = if (paged.items.isEmpty()) "Could not load Shorts right now. Check your connection and retry." else null
+                )
+            }
+        }
+    }
+
+    fun loadMoreShorts() {
+        val state = _uiState.value
+        val next = shortsNextPage ?: return
+        if (state.isLoadingShorts || state.isLoadingMoreShorts || !state.hasMoreShorts) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreShorts = true) }
+            val paged = repository.getShortsPaged(next)
+            shortsNextPage = paged.nextPage
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreShorts = false,
+                    shortsFeed = (current.shortsFeed + paged.items).distinctBy { it.id },
+                    hasMoreShorts = paged.hasNextPage
+                )
+            }
+        }
+    }
+
+    suspend fun resolveDirectStreamUrl(url: String): Result<String> =
+        repository.resolveDirectStreamUrl(url)
 
     fun loadHomeFeed(forceRefresh: Boolean = false) {
         if (!forceRefresh && !_uiState.value.homeFeed.isEmpty) return
@@ -161,21 +243,70 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun loadMoreHomeFeed() {
+        val state = _uiState.value
+        val next = state.homeFeed.homeNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMoreHome || !state.homeFeed.hasMoreHome) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreHome = true) }
+            val paged = repository.getTrendingPaged(next)
+            _uiState.update { current ->
+                val updatedMore = (current.homeFeed.moreVideos + paged.items)
+                    .distinctBy { it.id }
+                    .filterNot { item -> current.homeFeed.topVideos.any { it.id == item.id } }
+                current.copy(
+                    isLoadingMoreHome = false,
+                    homeFeed = current.homeFeed.copy(
+                        moreVideos = updatedMore,
+                        homeNextPage = paged.nextPage,
+                        hasMoreHome = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadMoreMusicShelf() {
+        val state = _uiState.value
+        val next = state.homeFeed.musicNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMoreMusic || !state.homeFeed.hasMoreMusic) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreMusic = true) }
+            val paged = repository.getMusicShelfPaged(next)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreMusic = false,
+                    homeFeed = current.homeFeed.copy(
+                        musicShelf = (current.homeFeed.musicShelf + paged.items).distinctBy { it.id },
+                        musicNextPage = paged.nextPage,
+                        hasMoreMusic = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
     fun refreshMyYtAppDirectory() {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanningDirectory = true) }
-            val files = repository.scanMyYtAppDirectory()
+            val (files, displayPath) = withContext(Dispatchers.IO) {
+                repository.scanMyYtAppDirectory() to repository.getDisplayDownloadPath()
+            }
             _uiState.update {
                 it.copy(
                     diskFiles = files,
                     isScanningDirectory = false,
-                    displayDownloadPath = repository.getDisplayDownloadPath()
+                    displayDownloadPath = displayPath
                 )
             }
         }
     }
 
     fun selectDestination(destination: AppDestination) {
+        if (destination == AppDestination.SHORTS) {
+            playerController.pause()
+            loadShorts()
+        }
         _uiState.update {
             it.copy(
                 currentDestination = destination,
@@ -193,20 +324,44 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun clearSearch() {
+        searchNextPage = null
+        activeSearchIsTrending = false
         _uiState.update {
-            it.copy(searchQuery = "", searchResults = emptyList(), searchError = null)
+            it.copy(
+                searchQuery = "",
+                searchResults = emptyList(),
+                searchError = null,
+                hasMoreSearch = false,
+                activeSearchQuery = "",
+                isLoadingMoreSearch = false
+            )
         }
     }
 
     fun selectCategory(category: String) {
         _uiState.update { it.copy(selectedCategory = category) }
         if (category == "Trending") {
+            activeSearchIsTrending = true
+            searchNextPage = null
             viewModelScope.launch {
-                _uiState.update { it.copy(isSearching = true, searchError = null) }
-                val trending = repository.getTrending()
-                if (trending.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        isSearching = true,
+                        searchError = null,
+                        hasMoreSearch = false,
+                        activeSearchQuery = "Trending"
+                    )
+                }
+                val paged = repository.getTrendingPaged(null)
+                if (paged.items.isNotEmpty()) {
+                    searchNextPage = paged.nextPage
                     _uiState.update {
-                        it.copy(isSearching = false, searchResults = trending, searchError = null)
+                        it.copy(
+                            isSearching = false,
+                            searchResults = paged.items.distinctBy { v -> v.id },
+                            hasMoreSearch = paged.hasNextPage,
+                            searchError = null
+                        )
                     }
                 } else {
                     performSearch("trending videos india 2026", showInQueryBox = false)
@@ -243,22 +398,29 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun performSearch(query: String, showInQueryBox: Boolean) {
+        activeSearchIsTrending = false
+        searchNextPage = null
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     searchQuery = if (showInQueryBox) query else it.searchQuery,
+                    activeSearchQuery = query,
                     isSearching = true,
+                    hasMoreSearch = false,
+                    isLoadingMoreSearch = false,
                     searchError = null
                 )
             }
-            val result = repository.searchVideos(query)
+            val result = repository.searchVideosPaged(query, null)
             result.fold(
-                onSuccess = { list ->
+                onSuccess = { paged ->
+                    searchNextPage = paged.nextPage
                     _uiState.update {
                         it.copy(
                             isSearching = false,
-                            searchResults = list,
-                            searchError = if (list.isEmpty()) "No videos matched \"$query\"." else null
+                            searchResults = paged.items.distinctBy { v -> v.id },
+                            hasMoreSearch = paged.hasNextPage,
+                            searchError = if (paged.items.isEmpty()) "No videos matched \"$query\"." else null
                         )
                     }
                 },
@@ -266,6 +428,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     _uiState.update {
                         it.copy(
                             isSearching = false,
+                            hasMoreSearch = false,
                             searchError = error.message ?: "Unable to fetch results right now. Try pasting a direct link."
                         )
                     }
@@ -274,54 +437,145 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun playFromUrl(url: String, preview: StreamMetadata? = null, startPositionMs: Long = 0L) {
+    fun loadMoreSearchResults() {
+        val state = _uiState.value
+        val next = searchNextPage ?: return
+        if (state.isSearching || state.isLoadingMoreSearch || !state.hasMoreSearch) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreSearch = true) }
+            val paged = if (activeSearchIsTrending) {
+                repository.getTrendingPaged(next)
+            } else {
+                repository.searchVideosPaged(state.activeSearchQuery, next).getOrDefault(
+                    com.example.data.repository.PagedFeedResult()
+                )
+            }
+            searchNextPage = paged.nextPage
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreSearch = false,
+                    searchResults = (current.searchResults + paged.items).distinctBy { it.id },
+                    hasMoreSearch = paged.hasNextPage
+                )
+            }
+        }
+    }
+
+    fun playFromUrl(
+        url: String,
+        preview: StreamMetadata? = null,
+        startPositionMs: Long = 0L,
+        queue: List<StreamMetadata>? = null
+    ) {
         val normalized = FormatUtils.normalizeUrl(url)
+        val previewItem = preview ?: StreamMetadata(
+            id = normalized.hashCode().toString(),
+            sourceUrl = normalized,
+            title = "Resolving stream...",
+            uploader = "StreamVault"
+        )
+        val resolvedQueue = when {
+            !queue.isNullOrEmpty() -> queue
+            else -> listOf(previewItem)
+        }
+        val resolvedIndex = resolvedQueue.indexOfFirst {
+            it.sourceUrl == normalized || it.id == previewItem.id
+        }.let { if (it >= 0) it else 0 }
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isResolvingStream = true,
                     searchError = null,
-                    activeMedia = preview ?: StreamMetadata(
-                        id = normalized.hashCode().toString(),
-                        sourceUrl = normalized,
-                        title = "Resolving stream...",
-                        uploader = "StreamVault"
-                    ),
+                    activeMedia = previewItem,
+                    playbackQueue = resolvedQueue,
+                    currentQueueIndex = resolvedIndex,
                     isPlayerExpanded = true
                 )
             }
             val result = repository.resolveStream(normalized)
             result.fold(
                 onSuccess = { info ->
-                    val streamUrl = info.directPlayUrl
+                    val mergedInfo = info.copy(
+                        uploaderAvatarUrl = info.uploaderAvatarUrl ?: previewItem.uploaderAvatarUrl,
+                        uploaderUrl = info.uploaderUrl ?: previewItem.uploaderUrl,
+                        isUploaderVerified = info.isUploaderVerified || previewItem.isUploaderVerified,
+                        metaText = info.metaText ?: previewItem.metaText,
+                        durationLabel = info.durationLabel ?: previewItem.durationLabel,
+                        isLive = info.isLive || previewItem.isLive
+                    )
+                    val streamUrl = mergedInfo.directPlayUrl
                     if (streamUrl.isNullOrBlank()) {
-                        _uiState.update { it.copy(isResolvingStream = false, activeMedia = info) }
+                        _uiState.update { it.copy(isResolvingStream = false, activeMedia = mergedInfo) }
                         _events.emit("No direct playable stream URL found — try downloading instead.")
                     } else {
-                        _uiState.update {
-                            it.copy(
+                        _uiState.update { current ->
+                            // Ignore stale response if user already skipped to another track
+                            if (current.activeMedia?.sourceUrl != normalized) {
+                                return@update current
+                            }
+                            val updatedQueue = current.playbackQueue.map { entry ->
+                                if (entry.sourceUrl == normalized) mergedInfo else entry
+                            }
+                            current.copy(
                                 isResolvingStream = false,
-                                activeMedia = info,
+                                activeMedia = mergedInfo,
+                                playbackQueue = updatedQueue,
                                 isPlayerExpanded = true
                             )
                         }
-                        playerController.playRemoteUrl(streamUrl, startPositionMs)
+                        if (_uiState.value.activeMedia?.sourceUrl == normalized) {
+                            playerController.playRemoteUrl(streamUrl, startPositionMs)
+                        }
                     }
                 },
                 onFailure = { error ->
-                    _uiState.update { it.copy(isResolvingStream = false) }
+                    _uiState.update { current ->
+                        if (current.activeMedia?.sourceUrl == normalized) {
+                            current.copy(isResolvingStream = false)
+                        } else current
+                    }
                     _events.emit(error.message ?: "Failed to resolve stream URL.")
                 }
             )
         }
     }
 
-    fun playMetadata(item: StreamMetadata, startPositionMs: Long = 0L) {
+    fun playMetadata(
+        item: StreamMetadata,
+        startPositionMs: Long = 0L,
+        queue: List<StreamMetadata>? = null
+    ) {
         if (!item.localFilePath.isNullOrBlank()) {
-            playOfflineMetadata(item, startPositionMs)
+            playOfflineMetadata(item, startPositionMs, queue)
         } else {
-            playFromUrl(item.sourceUrl, preview = item, startPositionMs = startPositionMs)
+            playFromUrl(item.sourceUrl, preview = item, startPositionMs = startPositionMs, queue = queue)
         }
+    }
+
+    fun playQueueIndex(index: Int) {
+        val queue = _uiState.value.playbackQueue
+        if (index !in queue.indices) return
+        val next = queue[index]
+        playMetadata(item = next, startPositionMs = 0L, queue = queue)
+    }
+
+    fun playNextInQueue() {
+        val state = _uiState.value
+        if (state.currentQueueIndex + 1 in state.playbackQueue.indices) {
+            playQueueIndex(state.currentQueueIndex + 1)
+        }
+    }
+
+    fun playPreviousInQueue() {
+        val state = _uiState.value
+        if (state.currentQueueIndex - 1 in state.playbackQueue.indices) {
+            playQueueIndex(state.currentQueueIndex - 1)
+        }
+    }
+
+    fun toggleAutoPlayNext() {
+        _uiState.update { it.copy(autoPlayNext = !it.autoPlayNext) }
     }
 
     fun playOfflineDownload(entity: DownloadEntity) {
@@ -357,13 +611,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         playOfflineMetadata(metadata)
     }
 
-    private fun playOfflineMetadata(item: StreamMetadata, startPositionMs: Long = 0L) {
+    private fun playOfflineMetadata(
+        item: StreamMetadata,
+        startPositionMs: Long = 0L,
+        queue: List<StreamMetadata>? = null
+    ) {
         val path = item.localFilePath ?: return
         val started = playerController.playLocalFile(path, startPositionMs)
         if (started) {
+            val resolvedQueue = queue?.takeIf { it.isNotEmpty() } ?: listOf(item)
+            val resolvedIndex = resolvedQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
             _uiState.update {
                 it.copy(
                     activeMedia = item,
+                    playbackQueue = resolvedQueue,
+                    currentQueueIndex = resolvedIndex,
                     isPlayerExpanded = true,
                     isResolvingStream = false
                 )
@@ -373,7 +635,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun playHistoryItem(item: HistoryEntity) {
+    fun playHistoryItem(item: HistoryEntity, queue: List<StreamMetadata>? = null) {
         playMetadata(
             StreamMetadata(
                 id = item.videoId,
@@ -385,7 +647,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 viewCount = item.viewCount,
                 description = item.description
             ),
-            startPositionMs = item.lastPositionMs
+            startPositionMs = item.lastPositionMs,
+            queue = queue
         )
     }
 
@@ -410,6 +673,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update {
             it.copy(
                 activeMedia = null,
+                playbackQueue = emptyList(),
+                currentQueueIndex = -1,
                 isPlayerExpanded = false,
                 isFullscreen = false
             )

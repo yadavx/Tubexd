@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,10 +31,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -46,10 +48,13 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -83,9 +89,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
+import com.example.ui.components.ChannelAvatar
 import com.example.util.FormatUtils
 
 private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -108,6 +114,13 @@ fun PlayerOverlay(
     onDownloadClick: () -> Unit,
     onQuickAudioClick: () -> Unit,
     onToggleBookmark: () -> Unit,
+    queue: List<StreamMetadata> = emptyList(),
+    currentQueueIndex: Int = -1,
+    autoPlayNext: Boolean = true,
+    onToggleAutoPlayNext: () -> Unit = {},
+    onPlayQueueIndex: (Int) -> Unit = {},
+    onPlayNext: () -> Unit = {},
+    onPlayPrevious: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -125,6 +138,10 @@ fun PlayerOverlay(
         label = "discAngle"
     )
 
+    val durationMs = playbackState.durationMs.coerceAtLeast(1L)
+    val progressFraction = (playbackState.currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val accentColor = if (media.isAudioOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+
     val containerModifier = if (isFullscreen) {
         modifier
             .fillMaxSize()
@@ -138,13 +155,13 @@ fun PlayerOverlay(
     }
 
     Column(modifier = containerModifier) {
-        // Video / Audio Stage
+        // Slim YouTube-style 16:9 video stage
         val stageModifier = if (isFullscreen) {
             Modifier.fillMaxSize()
         } else {
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
+                .aspectRatio(16f / 9f)
         }
 
         Box(
@@ -157,7 +174,6 @@ fun PlayerOverlay(
             contentAlignment = Alignment.Center
         ) {
             if (media.isAudioOnly) {
-                // Sleek Studio Audio Mode
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -176,7 +192,7 @@ fun PlayerOverlay(
                         contentDescription = stringResource(R.string.cd_audio_art),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(168.dp)
+                            .size(144.dp)
                             .rotate(if (playbackState.isPlaying) discRotation else 0f)
                             .clip(CircleShape)
                     )
@@ -207,33 +223,50 @@ fun PlayerOverlay(
                 }
             }
 
-            // Loading / Buffering indicator
             if (isResolvingStream || playbackState.isBuffering) {
                 CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(44.dp)
+                    color = accentColor,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(38.dp)
                 )
             }
 
-            // Custom Controls Overlay
+            // Razor-thin YouTube progress hairline when controls are hidden
+            if (!controlsVisible) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progressFraction)
+                            .height(2.5.dp)
+                            .background(accentColor)
+                    )
+                }
+            }
+
+            // Clean slim Controls Overlay
             androidx.compose.animation.AnimatedVisibility(
                 visible = controlsVisible,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.44f))
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .background(Color.Black.copy(alpha = 0.42f))
                 ) {
-                    // Top bar inside player
+                    // Slim Top Bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .align(Alignment.TopCenter),
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -244,32 +277,48 @@ fun PlayerOverlay(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = stringResource(R.string.cd_close_player),
                                 tint = Color.White,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        val badgeLabel = when {
-                            media.isAudioOnly -> "OFFLINE MP3"
-                            !media.localFilePath.isNullOrBlank() -> "OFFLINE MP4"
-                            else -> "STREAM"
-                        }
-                        Surface(
-                            color = if (media.isAudioOnly) {
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.9f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                            },
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (media.isAudioOnly) MaterialTheme.colorScheme.onTertiary else Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                        if (media.isLive) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = "LIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else if (!media.localFilePath.isNullOrBlank()) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.20f),
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = if (media.isAudioOnly) "MP3" else "OFFLINE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.weight(1f))
-                        // Speed chip
+                        if (queue.size > 1) {
+                            IconButton(
+                                onClick = onToggleAutoPlayNext,
+                                modifier = Modifier.testTag("player_autoplay_toggle_overlay")
+                            ) {
+                                Icon(
+                                    imageVector = if (autoPlayNext) Icons.Rounded.SkipNext else Icons.Rounded.RepeatOne,
+                                    contentDescription = stringResource(R.string.cd_auto_next),
+                                    tint = if (autoPlayNext) accentColor else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                         Surface(
                             modifier = Modifier
                                 .height(48.dp)
@@ -286,27 +335,38 @@ fun PlayerOverlay(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
-                                Surface(
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        text = "${playbackState.playbackSpeed}x",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "${playbackState.playbackSpeed}x",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
                             }
                         }
                     }
 
-                    // Center transport controls
+                    // Slim Center Transport Controls
+                    val hasPrev = currentQueueIndex > 0
+                    val hasNext = currentQueueIndex in 0 until queue.lastIndex
                     Row(
                         modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (queue.size > 1) {
+                            IconButton(
+                                onClick = onPlayPrevious,
+                                enabled = hasPrev,
+                                modifier = Modifier.testTag("player_previous_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = stringResource(R.string.cd_previous_video),
+                                    tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { onSeekBy(-10_000L) },
                             modifier = Modifier.testTag("player_rewind_button")
@@ -315,33 +375,27 @@ fun PlayerOverlay(
                                 imageVector = Icons.Rounded.Replay10,
                                 contentDescription = stringResource(R.string.cd_rewind_10),
                                 tint = Color.White,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
-
                         Surface(
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(54.dp)
                                 .clip(CircleShape)
                                 .clickable(onClick = onTogglePlayPause)
                                 .testTag("player_play_pause_button"),
-                            color = if (media.isAudioOnly) {
-                                MaterialTheme.colorScheme.tertiary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
+                            color = Color.Black.copy(alpha = 0.52f),
                             shape = CircleShape
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = stringResource(R.string.cd_play_pause),
-                                    tint = if (media.isAudioOnly) MaterialTheme.colorScheme.onTertiary else Color.White,
-                                    modifier = Modifier.size(36.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp)
                                 )
                             }
                         }
-
                         IconButton(
                             onClick = { onSeekBy(10_000L) },
                             modifier = Modifier.testTag("player_forward_button")
@@ -350,39 +404,47 @@ fun PlayerOverlay(
                                 imageVector = Icons.Rounded.Forward10,
                                 contentDescription = stringResource(R.string.cd_forward_10),
                                 tint = Color.White,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(28.dp)
                             )
+                        }
+                        if (queue.size > 1) {
+                            IconButton(
+                                onClick = onPlayNext,
+                                enabled = hasNext,
+                                modifier = Modifier.testTag("player_next_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = stringResource(R.string.cd_next_video),
+                                    tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
                     }
 
-                    // Bottom seek bar
+                    // Slim Bottom Timestamp + Scrubber + Fullscreen
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
                     ) {
-                        val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-                        Slider(
-                            value = playbackState.currentPositionMs.coerceIn(0L, durationMs).toFloat(),
-                            onValueChange = { onSeekTo(it.toLong()) },
-                            valueRange = 0f..durationMs.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = if (media.isAudioOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                activeTrackColor = if (media.isAudioOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
+                                .padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${FormatUtils.formatMillis(playbackState.currentPositionMs)} / ${FormatUtils.formatMillis(playbackState.durationMs)}",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = FormatUtils.formatMillis(playbackState.currentPositionMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color.White
+                            )
+                            Text(
+                                text = " / ${FormatUtils.formatMillis(playbackState.durationMs)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f)
                             )
                             Spacer(modifier = Modifier.weight(1f))
                             if (!media.isAudioOnly) {
@@ -393,7 +455,368 @@ fun PlayerOverlay(
                                     Icon(
                                         imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                         contentDescription = stringResource(R.string.cd_fullscreen),
-                                        tint = Color.White
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Slider(
+                            value = playbackState.currentPositionMs.coerceIn(0L, durationMs).toFloat(),
+                            onValueChange = { onSeekTo(it.toLong()) },
+                            valueRange = 0f..durationMs.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = accentColor,
+                                activeTrackColor = accentColor,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.30f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .height(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Slim YouTube-style Watch Details & Up Next List
+        if (!isFullscreen) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 20.dp)
+            ) {
+                // Playback error banner (only if present)
+                if (!playbackState.errorMessage.isNullOrBlank()) {
+                    item(key = "error") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = playbackState.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Compact Title + Tap-to-Expand Stats/Description
+                item(key = "title_meta") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandDescription = !expandDescription }
+                            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
+                    ) {
+                        Text(
+                            text = media.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = if (expandDescription) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val slimMeta = buildString {
+                            val views = FormatUtils.formatViewCount(media.viewCount)
+                            if (views.isNotBlank()) append(views)
+                            if (!media.fileSizeLabel.isNullOrBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append(media.fileSizeLabel)
+                            }
+                            if (media.description.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append(if (expandDescription) "less" else "...more")
+                            }
+                        }
+                        if (slimMeta.isNotBlank()) {
+                            Text(
+                                text = slimMeta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Slim Channel Row with Real Channel Logo
+                item(key = "channel_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ChannelAvatar(
+                            name = media.uploader,
+                            avatarUrl = media.uploaderAvatarUrl,
+                            size = 34.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = media.uploader,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (media.isUploaderVerified) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "Verified channel",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (queue.size > 1) {
+                            val idxLabel = if (currentQueueIndex >= 0) currentQueueIndex + 1 else 1
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "$idxLabel / ${queue.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Slim Horizontal YouTube Action Pill Strip
+                item(key = "action_pills") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (media.localFilePath.isNullOrBlank()) {
+                            item {
+                                SlimActionPill(
+                                    icon = Icons.Rounded.Download,
+                                    label = "Download",
+                                    accent = true,
+                                    testTag = "player_download_mp4",
+                                    onClick = onDownloadClick
+                                )
+                            }
+                            item {
+                                SlimActionPill(
+                                    icon = Icons.Rounded.MusicNote,
+                                    label = "MP3",
+                                    testTag = "player_download_mp3",
+                                    onClick = onQuickAudioClick
+                                )
+                            }
+                        }
+                        item {
+                            SlimActionPill(
+                                icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                label = if (isBookmarked) "Saved" else "Save",
+                                tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                testTag = "player_bookmark_button",
+                                onClick = onToggleBookmark
+                            )
+                        }
+                        item {
+                            SlimActionPill(
+                                icon = Icons.Rounded.Share,
+                                label = "Share",
+                                testTag = "player_share_button",
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "${media.title}\n${media.sourceUrl}")
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Share link"))
+                                }
+                            )
+                        }
+                        if (queue.size > 1) {
+                            item {
+                                SlimActionPill(
+                                    icon = if (autoPlayNext) Icons.Rounded.SkipNext else Icons.Rounded.RepeatOne,
+                                    label = if (autoPlayNext) "Autoplay On" else "Autoplay Off",
+                                    tint = if (autoPlayNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    testTag = "player_autoplay_pill",
+                                    onClick = onToggleAutoPlayNext
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Expandable Description Panel
+                if (expandDescription && media.description.isNotBlank()) {
+                    item(key = "description_box") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { expandDescription = false },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = media.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Slim YouTube-style Up Next Feed
+                if (queue.size > 1) {
+                    item(key = "up_next_header") {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Up Next",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${queue.size} videos",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = queue,
+                        key = { idx, item -> "q_${idx}_${item.id}" }
+                    ) { index, item ->
+                        val isCurrent = index == currentQueueIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isCurrent) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable { onPlayQueueIndex(index) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("queue_item_$index"),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(126.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!item.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.thumbnailUrl,
+                                        contentDescription = stringResource(R.string.cd_video_thumbnail),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                val dur = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
+                                if (isCurrent) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "PLAYING",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                } else if (dur.isNotBlank()) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.80f),
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = dur,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(top = 1.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    ChannelAvatar(
+                                        name = item.uploader,
+                                        avatarUrl = item.uploaderAvatarUrl,
+                                        size = 18.dp
+                                    )
+                                    Text(
+                                        text = item.metaText ?: item.uploader,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -402,184 +825,53 @@ fun PlayerOverlay(
                 }
             }
         }
+    }
+}
 
-        // Metadata & Actions panel (hidden in fullscreen)
-        if (!isFullscreen) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+@Composable
+private fun SlimActionPill(
+    icon: ImageVector,
+    label: String,
+    accent: Boolean = false,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        color = Color.Transparent
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Surface(
+                color = if (accent) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                shape = RoundedCornerShape(50)
             ) {
-                if (!playbackState.errorMessage.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = playbackState.errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = media.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                val metaText = buildString {
-                    append(media.uploader)
-                    val views = FormatUtils.formatViewCount(media.viewCount)
-                    if (views.isNotBlank()) {
-                        append(" · ")
-                        append(views)
-                    }
-                    if (!media.fileSizeLabel.isNullOrBlank()) {
-                        append(" · ")
-                        append(media.fileSizeLabel)
-                    }
-                }
-                Text(
-                    text = metaText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Quick actions row
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (media.localFilePath.isNullOrBlank()) {
-                        Button(
-                            onClick = onDownloadClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("player_download_mp4"),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("MP4 Video")
-                        }
-                        Button(
-                            onClick = onQuickAudioClick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("player_download_mp3"),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary
-                            )
-                        ) {
-                            Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save MP3")
-                        }
-                    }
-                }
-
-                // Secondary utility row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onToggleBookmark),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = stringResource(R.string.cd_bookmark),
-                                tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isBookmarked) "Saved" else "Save",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "${media.title}\n${media.sourceUrl}")
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share link"))
-                            },
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = stringResource(R.string.cd_share),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-
-                // Description block
-                if (media.description.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { expandDescription = !expandDescription },
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "Description",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = media.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = if (expandDescription) Int.MAX_VALUE else 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (accent) Color.White else tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (accent) Color.White else tint,
+                        maxLines = 1
+                    )
                 }
             }
         }

@@ -6,14 +6,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+data class PagedFeedResult(
+    val items: List<StreamMetadata> = emptyList(),
+    val nextPage: Page? = null,
+    val hasNextPage: Boolean = false
+)
 
 data class HomeFeedData(
     val topVideos: List<StreamMetadata> = emptyList(),
     val musicShelf: List<StreamMetadata> = emptyList(),
     val moreVideos: List<StreamMetadata> = emptyList(),
+    val homeNextPage: Page? = null,
+    val musicNextPage: Page? = null,
+    val hasMoreHome: Boolean = false,
+    val hasMoreMusic: Boolean = false,
     val error: String? = null
 ) {
     val isEmpty: Boolean
@@ -23,59 +35,108 @@ data class HomeFeedData(
 class NewPipeRepository {
 
     private val youtube = ServiceList.YouTube
+    private val avatarCache = ConcurrentHashMap<String, String>()
 
-    // Trending / Home Feed
-    suspend fun getTrending(): List<StreamMetadata> = withContext(Dispatchers.IO) {
+    // Trending / Home Feed with unlimited pagination
+    suspend fun getTrendingPaged(page: Page? = null): PagedFeedResult = withContext(Dispatchers.IO) {
         try {
             val kioskExtractor = youtube.kioskList.defaultKioskExtractor
-            kioskExtractor.fetchPage()
-            kioskExtractor.initialPage.items
+            val infoPage = if (page == null) {
+                kioskExtractor.fetchPage()
+                kioskExtractor.initialPage
+            } else {
+                kioskExtractor.getPage(page)
+            }
+            val items = infoPage.items
                 .filterIsInstance<StreamInfoItem>()
                 .map { it.toStreamMetadata() }
+            PagedFeedResult(
+                items = items,
+                nextPage = infoPage.nextPage,
+                hasNextPage = infoPage.hasNextPage() && infoPage.nextPage != null
+            )
         } catch (e: Exception) {
-            Log.w(TAG, "getTrending failed", e)
-            emptyList()
+            Log.w(TAG, "getTrendingPaged failed (page=${page != null})", e)
+            PagedFeedResult()
         }
     }
 
-    // Search Feed
-    suspend fun searchVideos(query: String): List<StreamMetadata> = withContext(Dispatchers.IO) {
+    suspend fun getTrending(): List<StreamMetadata> = getTrendingPaged(null).items
+
+    // Search Feed with unlimited pagination (no artificial limit)
+    suspend fun searchVideosPaged(
+        query: String,
+        page: Page? = null
+    ): PagedFeedResult = withContext(Dispatchers.IO) {
         try {
             val searchExtractor = youtube.getSearchExtractor(
                 query,
                 listOf("videos"),
                 ""
             )
-            searchExtractor.fetchPage()
-            searchExtractor.initialPage.items
+            val infoPage = if (page == null) {
+                searchExtractor.fetchPage()
+                searchExtractor.initialPage
+            } else {
+                searchExtractor.getPage(page)
+            }
+            val items = infoPage.items
                 .filterIsInstance<StreamInfoItem>()
                 .map { it.toStreamMetadata() }
+            PagedFeedResult(
+                items = items,
+                nextPage = infoPage.nextPage,
+                hasNextPage = infoPage.hasNextPage() && infoPage.nextPage != null
+            )
         } catch (e: Exception) {
-            Log.w(TAG, "searchVideos failed for '$query'", e)
-            emptyList()
+            Log.w(TAG, "searchVideosPaged failed for '$query' (page=${page != null})", e)
+            PagedFeedResult()
         }
     }
 
-    // Trending + Music shelf + full feed (loaded concurrently)
+    suspend fun searchVideos(query: String): List<StreamMetadata> = searchVideosPaged(query, null).items
+
+    // Real YouTube Shorts Feed with unlimited pagination (no cap)
+    suspend fun getShortsPaged(page: Page? = null): PagedFeedResult = withContext(Dispatchers.IO) {
+        val paged = searchVideosPaged(SHORTS_QUERY, page)
+        val shortOnly = paged.items.filter { it.durationSec in 1L..95L }
+        val chosen = if (shortOnly.size >= 4 || page != null && shortOnly.isNotEmpty()) {
+            shortOnly
+        } else {
+            paged.items
+        }
+        paged.copy(items = chosen.distinctBy { it.id })
+    }
+
+    suspend fun getShorts(): List<StreamMetadata> = getShortsPaged(null).items
+
+    // Trending + Music shelf + full feed (loaded concurrently, zero artificial limits)
     suspend fun buildHomeFeed(): HomeFeedData = coroutineScope {
-        val trendingDeferred = async { getTrending() }
-        val musicDeferred = async { searchVideos("latest trending music official video") }
+        val trendingDeferred = async { getTrendingPaged(null) }
+        val musicDeferred = async { searchVideosPaged(MUSIC_SHELF_QUERY, null) }
 
-        val trending = trendingDeferred.await()
-        val music = musicDeferred.await()
+        val trendingResult = trendingDeferred.await()
+        val musicResult = musicDeferred.await()
 
-        val feedSource = if (trending.isNotEmpty()) trending else {
-            searchVideos("trending videos india 2026")
+        val feedResult = if (trendingResult.items.isNotEmpty()) {
+            trendingResult
+        } else {
+            searchVideosPaged("trending videos india 2026", null)
         }
 
-        val topVideos = feedSource.take(3)
-        val moreVideos = if (feedSource.size > 3) feedSource.drop(3) else emptyList()
+        val allFeed = feedResult.items.distinctBy { it.id }
+        val topVideos = allFeed.take(3)
+        val moreVideos = if (allFeed.size > 3) allFeed.drop(3) else emptyList()
 
         HomeFeedData(
             topVideos = topVideos,
-            musicShelf = music.take(10),
+            musicShelf = musicResult.items.distinctBy { it.id },
             moreVideos = moreVideos,
-            error = if (topVideos.isEmpty() && music.isEmpty()) {
+            homeNextPage = feedResult.nextPage,
+            musicNextPage = musicResult.nextPage,
+            hasMoreHome = feedResult.hasNextPage,
+            hasMoreMusic = musicResult.hasNextPage,
+            error = if (allFeed.isEmpty() && musicResult.items.isEmpty()) {
                 "Could not load YouTube feed. Check your connection and tap Retry."
             } else null
         )
@@ -94,6 +155,23 @@ class NewPipeRepository {
         val viewsStr = if (this.viewCount >= 0L) "${formatViews(this.viewCount)} views" else ""
         val dateStr = this.textualUploadDate.orEmpty()
         val uploaderName = this.uploaderName?.takeIf { it.isNotBlank() } ?: "Unknown"
+        val channelUrl = this.uploaderUrl?.takeIf { it.isNotBlank() }
+
+        val extractedAvatar = this.uploaderAvatars
+            .sortedByDescending { it.width.coerceAtLeast(it.height) }
+            .firstOrNull { !it.url.isNullOrBlank() }
+            ?.url
+            ?.trim()
+            ?.takeIf { it.startsWith("http") }
+
+        val resolvedAvatar = if (extractedAvatar != null) {
+            if (channelUrl != null) avatarCache[channelUrl] = extractedAvatar
+            avatarCache[uploaderName.lowercase(Locale.US)] = extractedAvatar
+            extractedAvatar
+        } else {
+            channelUrl?.let { avatarCache[it] } ?: avatarCache[uploaderName.lowercase(Locale.US)]
+        }
+
         val metaLine = listOf(uploaderName, viewsStr, dateStr)
             .filter { it.isNotBlank() }
             .joinToString(" • ")
@@ -108,7 +186,10 @@ class NewPipeRepository {
             viewCount = if (this.viewCount > 0L) this.viewCount else 0L,
             metaText = metaLine,
             durationLabel = durationStr,
-            isLive = isLive
+            isLive = isLive,
+            uploaderAvatarUrl = resolvedAvatar,
+            uploaderUrl = channelUrl,
+            isUploaderVerified = this.isUploaderVerified
         )
     }
 
@@ -131,5 +212,7 @@ class NewPipeRepository {
 
     companion object {
         private const val TAG = "NewPipeRepository"
+        const val MUSIC_SHELF_QUERY = "latest trending music official video"
+        const val SHORTS_QUERY = "trending youtube shorts viral"
     }
 }

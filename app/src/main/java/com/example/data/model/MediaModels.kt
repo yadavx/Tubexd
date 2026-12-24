@@ -76,7 +76,10 @@ data class StreamMetadata(
     val extractor: String? = null,
     val metaText: String? = null,
     val durationLabel: String? = null,
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val uploaderAvatarUrl: String? = null,
+    val uploaderUrl: String? = null,
+    val isUploaderVerified: Boolean = false
 )
 
 data class AppPreferences(

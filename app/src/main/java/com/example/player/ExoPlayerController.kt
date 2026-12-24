@@ -20,6 +20,7 @@ data class PlayerPlaybackState(
     val durationMs: Long = 0L,
     val bufferedPositionMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
+    val endedSequence: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -47,7 +48,12 @@ class ExoPlayerController(context: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
-                durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                durationMs = exoPlayer.duration.coerceAtLeast(0L),
+                endedSequence = if (playbackState == Player.STATE_ENDED) {
+                    _state.value.endedSequence + 1
+                } else {
+                    _state.value.endedSequence
+                }
             )
         }
 

@@ -181,7 +181,7 @@ class YtDlpEngine(private val context: Context) {
     /**
      * Performs real YouTube search via yt-dlp ytsearch flat-playlist JSON dump.
      */
-    suspend fun searchVideos(query: String, limit: Int = 12): Result<List<StreamMetadata>> =
+    suspend fun searchVideos(query: String, limit: Int = 50): Result<List<StreamMetadata>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 if (!ensureInitialized()) {

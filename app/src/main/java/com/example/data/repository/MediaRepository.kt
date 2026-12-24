@@ -75,23 +75,62 @@ class MediaRepository(
 
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
 
+    private val streamUrlCache = ConcurrentHashMap<String, String>()
+
     suspend fun resolveStream(url: String): Result<StreamMetadata> {
         val result = engine.fetchStreamInfo(url)
-        result.getOrNull()?.let { recordWatchHistory(it) }
+        result.getOrNull()?.let { info ->
+            info.directPlayUrl?.takeIf { it.isNotBlank() }?.let { direct ->
+                streamUrlCache[info.sourceUrl] = direct
+                streamUrlCache[url] = direct
+            }
+            recordWatchHistory(info)
+        }
         return result
+    }
+
+    suspend fun resolveDirectStreamUrl(url: String): Result<String> {
+        streamUrlCache[url]?.let { cached ->
+            return Result.success(cached)
+        }
+        return engine.fetchStreamInfo(url).mapCatching { info ->
+            val direct = info.directPlayUrl ?: throw IllegalStateException("No playable stream URL")
+            streamUrlCache[url] = direct
+            streamUrlCache[info.sourceUrl] = direct
+            direct
+        }
     }
 
     suspend fun buildHomeFeed(): HomeFeedData = newPipeRepository.buildHomeFeed()
 
     suspend fun getTrending(): List<StreamMetadata> = newPipeRepository.getTrending()
 
-    suspend fun searchVideos(query: String): Result<List<StreamMetadata>> {
-        val fastResults = newPipeRepository.searchVideos(query)
-        if (fastResults.isNotEmpty()) {
-            return Result.success(fastResults)
+    suspend fun getTrendingPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getTrendingPaged(page)
+
+    suspend fun getMusicShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.searchVideosPaged(NewPipeRepository.MUSIC_SHELF_QUERY, page)
+
+    suspend fun getShorts(): List<StreamMetadata> = newPipeRepository.getShorts()
+
+    suspend fun getShortsPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getShortsPaged(page)
+
+    suspend fun searchVideosPaged(
+        query: String,
+        page: org.schabi.newpipe.extractor.Page? = null
+    ): Result<PagedFeedResult> {
+        val fast = newPipeRepository.searchVideosPaged(query, page)
+        if (fast.items.isNotEmpty() || page != null) {
+            return Result.success(fast)
         }
-        return engine.searchVideos(query)
+        return engine.searchVideos(query, limit = 50).map { list ->
+            PagedFeedResult(items = list, nextPage = null, hasNextPage = false)
+        }
     }
+
+    suspend fun searchVideos(query: String): Result<List<StreamMetadata>> =
+        searchVideosPaged(query, null).map { it.items }
 
     suspend fun recordWatchHistory(metadata: StreamMetadata) {
         val existing = historyDao.getByUrl(metadata.sourceUrl)

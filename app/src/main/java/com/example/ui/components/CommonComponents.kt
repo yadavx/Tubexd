@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,8 +52,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.model.EngineStatus
 import com.example.data.model.StreamMetadata
@@ -255,8 +258,10 @@ fun VideoResultCard(
                 .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.Top
         ) {
-            CreatorInitialAvatar(
+            ChannelAvatar(
                 name = item.uploader,
+                avatarUrl = item.uploaderAvatarUrl,
+                size = 38.dp,
                 modifier = Modifier.padding(top = 2.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -278,13 +283,27 @@ fun VideoResultCard(
                         append(views)
                     }
                 }
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (item.isUploaderVerified) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Verified channel",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onMoreClick,
@@ -301,8 +320,57 @@ fun VideoResultCard(
 }
 
 @Composable
+fun ChannelAvatar(
+    name: String,
+    avatarUrl: String?,
+    size: Dp = 38.dp,
+    modifier: Modifier = Modifier
+) {
+    val cleanUrl = avatarUrl?.trim()?.takeIf { it.startsWith("http") }
+    if (cleanUrl != null) {
+        SubcomposeAsyncImage(
+            model = cleanUrl,
+            contentDescription = "$name channel logo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            loading = {
+                CreatorInitialAvatarFallback(name = name, size = size)
+            },
+            error = {
+                CreatorInitialAvatarFallback(name = name, size = size)
+            }
+        )
+    } else {
+        CreatorInitialAvatarFallback(
+            name = name,
+            size = size,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
 fun CreatorInitialAvatar(
     name: String,
+    avatarUrl: String? = null,
+    size: Dp = 38.dp,
+    modifier: Modifier = Modifier
+) {
+    ChannelAvatar(
+        name = name,
+        avatarUrl = avatarUrl,
+        size = size,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CreatorInitialAvatarFallback(
+    name: String,
+    size: Dp,
     modifier: Modifier = Modifier
 ) {
     val palette = listOf(
@@ -319,14 +387,14 @@ fun CreatorInitialAvatar(
 
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(size)
             .clip(CircleShape)
             .background(palette[index].copy(alpha = 0.22f)),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = initial,
-            style = MaterialTheme.typography.titleSmall,
+            style = if (size <= 28.dp) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = palette[index]
         )

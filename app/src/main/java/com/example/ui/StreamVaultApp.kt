@@ -19,10 +19,12 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -54,6 +56,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PlayerOverlay
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ShortsFeedScreen
 
 @Composable
 fun StreamVaultApp(
@@ -97,14 +100,16 @@ fun StreamVaultApp(
             bottomBar = {
                 if (!useRail && !uiState.isPlayerExpanded) {
                     Column {
-                        uiState.activeMedia?.let { active ->
-                            MiniPlayerBar(
-                                media = active,
-                                playbackState = playbackState,
-                                onExpand = viewModel::expandPlayer,
-                                onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                                onClose = viewModel::closePlayer
-                            )
+                        if (uiState.currentDestination != AppDestination.SHORTS) {
+                            uiState.activeMedia?.let { active ->
+                                MiniPlayerBar(
+                                    media = active,
+                                    playbackState = playbackState,
+                                    onExpand = viewModel::expandPlayer,
+                                    onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                    onClose = viewModel::closePlayer
+                                )
+                            }
                         }
                         AppBottomNavBar(
                             current = uiState.currentDestination,
@@ -143,15 +148,32 @@ fun StreamVaultApp(
                             onClearQuery = viewModel::clearSearch,
                             onSubmitQuery = viewModel::submitInput,
                             onSelectCategory = viewModel::selectCategory,
-                            onPlayVideo = { viewModel.playMetadata(it) },
+                            onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
                             onOpenDownloadSheet = viewModel::openDownloadSheet,
                             onQuickAudioDownload = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
                             onToggleBookmark = viewModel::toggleBookmark,
                             onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl,
-                            onPlayHistory = viewModel::playHistoryItem,
+                            onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
                             onRefreshFeed = { viewModel.loadHomeFeed(forceRefresh = true) },
+                            onLoadMoreHome = viewModel::loadMoreHomeFeed,
+                            onLoadMoreMusic = viewModel::loadMoreMusicShelf,
+                            onLoadMoreSearch = viewModel::loadMoreSearchResults,
                             onRetryEngine = viewModel::retryEngineInit,
                             onToggleTheme = viewModel::cycleThemeQuick
+                        )
+
+                        AppDestination.SHORTS -> ShortsFeedScreen(
+                            shorts = uiState.shortsFeed,
+                            isLoading = uiState.isLoadingShorts,
+                            errorMessage = uiState.shortsError,
+                            bookmarkedUrls = uiState.bookmarkedUrls,
+                            bottomContentPadding = bottomPad,
+                            resolveStreamUrl = viewModel::resolveDirectStreamUrl,
+                            onRefresh = { viewModel.loadShorts(forceRefresh = true) },
+                            onLoadMore = viewModel::loadMoreShorts,
+                            onDownloadClick = viewModel::openDownloadSheet,
+                            onQuickAudioClick = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
+                            onToggleBookmark = viewModel::toggleBookmark
                         )
 
                         AppDestination.DOWNLOADS -> DownloadsScreen(
@@ -228,7 +250,14 @@ fun StreamVaultApp(
                     onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
                     onDownloadClick = { viewModel.openDownloadSheet(media) },
                     onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_MP3) },
-                    onToggleBookmark = { viewModel.toggleBookmark(media) }
+                    onToggleBookmark = { viewModel.toggleBookmark(media) },
+                    queue = uiState.playbackQueue,
+                    currentQueueIndex = uiState.currentQueueIndex,
+                    autoPlayNext = uiState.autoPlayNext,
+                    onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
+                    onPlayQueueIndex = viewModel::playQueueIndex,
+                    onPlayNext = viewModel::playNextInQueue,
+                    onPlayPrevious = viewModel::playPreviousInQueue
                 )
             }
         }
@@ -269,6 +298,7 @@ private fun AppBottomNavBar(
             val selected = current == dest
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
+                AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
                 AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
@@ -318,6 +348,7 @@ private fun AppNavigationRail(
             val selected = current == dest
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
+                AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
                 AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
                 AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings

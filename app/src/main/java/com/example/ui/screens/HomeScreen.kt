@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +95,7 @@ import com.example.data.model.EngineStatus
 import com.example.data.model.StreamMetadata
 import com.example.ui.StreamVaultUiState
 import com.example.ui.components.BrandWordmark
+import com.example.ui.components.ChannelAvatar
 import com.example.ui.components.CompactEngineDot
 import com.example.ui.components.VideoResultCard
 import com.example.ui.components.VideoSkeletonCard
@@ -111,13 +115,16 @@ fun HomeScreen(
     onClearQuery: () -> Unit,
     onSubmitQuery: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
-    onPlayVideo: (StreamMetadata) -> Unit,
+    onPlayVideo: (StreamMetadata, List<StreamMetadata>) -> Unit,
     onOpenDownloadSheet: (StreamMetadata) -> Unit,
     onQuickAudioDownload: (StreamMetadata) -> Unit,
     onToggleBookmark: (StreamMetadata) -> Unit,
     onPasteAndDownloadUrl: (String) -> Unit,
-    onPlayHistory: (HistoryEntity) -> Unit,
+    onPlayHistory: (HistoryEntity, List<StreamMetadata>) -> Unit,
     onRefreshFeed: () -> Unit,
+    onLoadMoreHome: () -> Unit = {},
+    onLoadMoreMusic: () -> Unit = {},
+    onLoadMoreSearch: () -> Unit = {},
     onRetryEngine: () -> Unit,
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
@@ -129,8 +136,27 @@ fun HomeScreen(
 
     var isSearchMode by remember { mutableStateOf(false) }
     var activeActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
+    val feedListState = rememberLazyListState()
 
     val isUrlInput = FormatUtils.looksLikeUrl(uiState.searchQuery)
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = feedListState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 4
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore, uiState.searchResults.size, uiState.homeFeed.moreVideos.size) {
+        if (!shouldLoadMore) return@LaunchedEffect
+        if (uiState.searchResults.isNotEmpty()) {
+            onLoadMoreSearch()
+        } else if (!uiState.homeFeed.isEmpty) {
+            onLoadMoreHome()
+        }
+    }
 
     BackHandler(enabled = isSearchMode) {
         isSearchMode = false
@@ -416,6 +442,7 @@ fun HomeScreen(
 
         // Edge-to-Edge Smart Video Feed
         LazyColumn(
+            state = feedListState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -450,20 +477,26 @@ fun HomeScreen(
                     VideoSkeletonCard()
                 }
             } else if (uiState.searchResults.isNotEmpty()) {
-                // Live Search Results Feed
+                // Live Search Results Feed (unlimited pagination)
                 items(items = uiState.searchResults, key = { it.id }) { item ->
                     VideoResultCard(
                         item = item,
-                        onPlay = { onPlayVideo(item) },
+                        onPlay = { onPlayVideo(item, uiState.searchResults) },
                         onMoreClick = { activeActionItem = item }
                     )
                 }
+                if (uiState.isLoadingMoreSearch) {
+                    item(key = "search_loading_more") {
+                        FeedLoadingFooter("Loading more results...")
+                    }
+                }
             } else if (!uiState.homeFeed.isEmpty) {
-                // NewPipeExtractor Live Home Feed: Top Trending + Music Shelf + Full Feed
+                val combinedHomeQueue = uiState.homeFeed.topVideos + uiState.homeFeed.moreVideos
+                // NewPipeExtractor Live Home Feed: Top Trending + Music Shelf + Full Unlimited Feed
                 items(items = uiState.homeFeed.topVideos, key = { "top_${it.id}" }) { item ->
                     VideoResultCard(
                         item = item,
-                        onPlay = { onPlayVideo(item) },
+                        onPlay = { onPlayVideo(item, combinedHomeQueue) },
                         onMoreClick = { activeActionItem = item }
                     )
                 }
@@ -472,7 +505,9 @@ fun HomeScreen(
                     item(key = "music_shelf") {
                         MusicShelfSection(
                             items = uiState.homeFeed.musicShelf,
-                            onPlay = onPlayVideo,
+                            isLoadingMore = uiState.isLoadingMoreMusic,
+                            onLoadMore = onLoadMoreMusic,
+                            onPlay = { track -> onPlayVideo(track, uiState.homeFeed.musicShelf) },
                             onMoreClick = { activeActionItem = it },
                             onSeeAllMusic = { onSelectCategory("Music") }
                         )
@@ -492,12 +527,30 @@ fun HomeScreen(
                     items(items = uiState.homeFeed.moreVideos, key = { "more_${it.id}" }) { item ->
                         VideoResultCard(
                             item = item,
-                            onPlay = { onPlayVideo(item) },
+                            onPlay = { onPlayVideo(item, combinedHomeQueue) },
                             onMoreClick = { activeActionItem = item }
                         )
                     }
                 }
+
+                if (uiState.isLoadingMoreHome) {
+                    item(key = "home_loading_more") {
+                        FeedLoadingFooter("Loading more videos...")
+                    }
+                }
             } else if (recentHistory.isNotEmpty()) {
+                val historyMetaQueue = recentHistory.map { hist ->
+                    StreamMetadata(
+                        id = hist.videoId,
+                        sourceUrl = hist.videoUrl,
+                        title = hist.title,
+                        uploader = hist.uploader,
+                        thumbnailUrl = hist.thumbnailUrl,
+                        durationSec = hist.durationSec,
+                        viewCount = hist.viewCount,
+                        description = hist.description
+                    )
+                }
                 // Clean Resume Feed (YouTube Home vibe)
                 item {
                     Text(
@@ -526,7 +579,7 @@ fun HomeScreen(
                         item = meta,
                         resumeFraction = resumeFraction,
                         subtitleOverride = "${hist.uploader} · ${FormatUtils.formatRelativeTime(hist.watchedAt)}",
-                        onPlay = { onPlayHistory(hist) },
+                        onPlay = { onPlayHistory(hist, historyMetaQueue) },
                         onMoreClick = { activeActionItem = meta }
                     )
                 }
@@ -658,7 +711,12 @@ fun HomeScreen(
             onDismiss = { activeActionItem = null },
             onPlay = {
                 activeActionItem = null
-                onPlayVideo(item)
+                val defaultQueue = if (uiState.searchResults.isNotEmpty()) {
+                    uiState.searchResults
+                } else {
+                    uiState.homeFeed.topVideos + uiState.homeFeed.musicShelf + uiState.homeFeed.moreVideos
+                }
+                onPlayVideo(item, defaultQueue.ifEmpty { listOf(item) })
             },
             onDownloadVideo = {
                 activeActionItem = null
@@ -815,12 +873,50 @@ private fun QuickActionRow(
 }
 
 @Composable
+private fun FeedLoadingFooter(label: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CircularProgressIndicator(
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun MusicShelfSection(
     items: List<StreamMetadata>,
+    isLoadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
     onPlay: (StreamMetadata) -> Unit,
     onMoreClick: (StreamMetadata) -> Unit,
     onSeeAllMusic: () -> Unit
 ) {
+    val rowState = rememberLazyListState()
+    val shouldLoadMoreMusic by remember {
+        derivedStateOf {
+            val info = rowState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMoreMusic, items.size) {
+        if (shouldLoadMoreMusic) onLoadMore()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -874,6 +970,7 @@ private fun MusicShelfSection(
             }
         }
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -929,6 +1026,12 @@ private fun MusicShelfSection(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.Top
                     ) {
+                        ChannelAvatar(
+                            name = track.uploader,
+                            avatarUrl = track.uploaderAvatarUrl,
+                            size = 24.dp,
+                            modifier = Modifier.padding(top = 2.dp, end = 6.dp)
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
@@ -956,6 +1059,22 @@ private fun MusicShelfSection(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+            }
+            if (isLoadingMore) {
+                item(key = "music_loading_more") {
+                    Box(
+                        modifier = Modifier
+                            .width(72.dp)
+                            .height(112.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
