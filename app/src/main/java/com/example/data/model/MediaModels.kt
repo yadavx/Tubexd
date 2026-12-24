@@ -23,7 +23,12 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System")
 }
 
-enum class VideoQualityPreset(val label: String, val badge: String, val formatSelector: String) {
+enum class VideoQualityPreset(
+    val label: String,
+    val badge: String,
+    val formatSelector: String,
+    val sortSelector: String? = null
+) {
     BEST(
         label = "Best Available",
         badge = "MAX",
@@ -38,6 +43,12 @@ enum class VideoQualityPreset(val label: String, val badge: String, val formatSe
         label = "HD 720p",
         badge = "720p",
         formatSelector = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
+    ),
+    MP4_720P_SMALL(
+        label = "720p VP9 (Small MP4)",
+        badge = "720p Small",
+        formatSelector = "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+        sortSelector = "res:720,vcodec:vp9,acodec:aac"
     ),
     SD_480(
         label = "Standard 480p",

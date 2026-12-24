@@ -283,8 +283,36 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
         }
+        viewModelScope.launch {
+            playerController.state
+                .map { it.errorSequence }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    val pState = playerController.state.value
+                    val media = _uiState.value.activeMedia ?: return@collect
+                    if (pState.httpStatusCode == 403 &&
+                        media.localFilePath.isNullOrBlank() &&
+                        media.sourceUrl.isNotBlank() &&
+                        http403RetriedUrls.add(media.sourceUrl)
+                    ) {
+                        repository.invalidateStreamCache(media.sourceUrl, media.isAudioOnly)
+                        _events.emit("Link expired — refreshing stream...")
+                        playFromUrl(
+                            url = media.sourceUrl,
+                            preview = media,
+                            startPositionMs = pState.currentPositionMs,
+                            queue = _uiState.value.playbackQueue,
+                            preferAudio = media.isAudioOnly,
+                            forceRefresh = true
+                        )
+                    }
+                }
+        }
         loadHomeFeed()
     }
+
+    private val http403RetriedUrls = mutableSetOf<String>()
 
     private var searchNextPage: Page? = null
     private var selectedKioskNextPage: Page? = null
@@ -949,14 +977,18 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         preview: StreamMetadata? = null,
         startPositionMs: Long = 0L,
         queue: List<StreamMetadata>? = null,
-        preferAudio: Boolean = false
+        preferAudio: Boolean = false,
+        forceRefresh: Boolean = false
     ) {
         val normalized = FormatUtils.normalizeUrl(url)
+        if (!forceRefresh) {
+            http403RetriedUrls.remove(normalized)
+        }
         val previewItem = preview ?: StreamMetadata(
             id = normalized.hashCode().toString(),
             sourceUrl = normalized,
             title = "Resolving stream...",
-            uploader = "StreamVault",
+            uploader = "Tubexd",
             isAudioOnly = preferAudio
         )
         val resolvedQueue = when {
@@ -966,6 +998,53 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val resolvedIndex = resolvedQueue.indexOfFirst {
             it.sourceUrl == normalized || it.id == previewItem.id
         }.let { if (it >= 0) it else 0 }
+
+        // 0ms instant start when next track URL was already preloaded in memory cache
+        val cachedUrl = if (!forceRefresh && preview != null) {
+            repository.getCachedStreamUrl(normalized, preferAudio)
+        } else null
+
+        if (!cachedUrl.isNullOrBlank()) {
+            val instantMedia = previewItem.copy(
+                directPlayUrl = cachedUrl,
+                isAudioOnly = previewItem.isAudioOnly || preferAudio
+            )
+            _uiState.update {
+                it.copy(
+                    isResolvingStream = false,
+                    searchError = null,
+                    activeMedia = instantMedia,
+                    playbackQueue = resolvedQueue.map { entry ->
+                        if (entry.sourceUrl == normalized) instantMedia else entry
+                    },
+                    currentQueueIndex = resolvedIndex,
+                    isPlayerExpanded = true
+                )
+            }
+            playerController.playRemoteUrl(cachedUrl, startPositionMs)
+            val st = _uiState.value
+            preloadNextTrackInQueue(
+                queue = st.playbackQueue,
+                currentIndex = st.currentQueueIndex,
+                preferAudio = preferAudio || instantMedia.isAudioOnly
+            )
+            if (st.autoPlayNext &&
+                (instantMedia.isAudioOnly || preferAudio) &&
+                st.currentQueueIndex >= 0 &&
+                st.currentQueueIndex >= st.playbackQueue.lastIndex - 2
+            ) {
+                val seedId = YtMusicRepository.extractVideoId(instantMedia.sourceUrl.ifBlank { instantMedia.id })
+                if (seedId.isNotBlank()) {
+                    loadRadioAndLyrics(
+                        videoId = seedId,
+                        replacePlaybackQueue = false,
+                        appendToPlaybackQueue = true
+                    )
+                }
+            }
+            viewModelScope.launch { repository.recordWatchHistory(instantMedia) }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update {
@@ -978,7 +1057,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     isPlayerExpanded = true
                 )
             }
-            val result = repository.resolveStream(normalized, preferAudio = preferAudio)
+            val result = repository.resolveStream(
+                url = normalized,
+                preferAudio = preferAudio,
+                forceRefresh = forceRefresh
+            )
             result.fold(
                 onSuccess = { info ->
                     val mergedInfo = info.copy(
@@ -1189,8 +1272,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val next = queue.getOrNull(currentIndex + 1) ?: return
         if (!next.localFilePath.isNullOrBlank() || next.sourceUrl.isBlank()) return
         viewModelScope.launch {
-            repository.resolveDirectStreamUrl(
-                url = next.sourceUrl,
+            repository.preloadNextStreamUrl(
+                urlOrId = next.sourceUrl,
                 preferAudio = next.isAudioOnly || preferAudio
             )
         }

@@ -79,25 +79,75 @@ class MediaRepository(
 
     private val streamUrlCache = ConcurrentHashMap<String, String>()
 
-    suspend fun resolveStream(url: String, preferAudio: Boolean = false): Result<StreamMetadata> {
-        val cacheKey = if (preferAudio) "audio:$url" else "video:$url"
-        val result = engine.fetchStreamInfo(url, preferAudio = preferAudio)
-        result.getOrNull()?.let { info ->
+    private fun streamCacheKey(urlOrId: String, preferAudio: Boolean): String {
+        val videoId = YtMusicRepository.extractVideoId(urlOrId).ifBlank { urlOrId }
+        return if (preferAudio) "${videoId}_audio" else "${videoId}_video"
+    }
+
+    fun getCachedStreamUrl(urlOrId: String, preferAudio: Boolean): String? =
+        streamUrlCache[streamCacheKey(urlOrId, preferAudio)]
+
+    fun invalidateStreamCache(urlOrId: String, preferAudio: Boolean) {
+        streamUrlCache.remove(streamCacheKey(urlOrId, preferAudio))
+    }
+
+    suspend fun preloadNextStreamUrl(urlOrId: String, preferAudio: Boolean) {
+        val key = streamCacheKey(urlOrId, preferAudio)
+        if (streamUrlCache.containsKey(key)) return
+        resolveDirectStreamUrl(urlOrId, preferAudio = preferAudio, forceRefresh = false)
+    }
+
+    suspend fun resolveStream(
+        url: String,
+        preferAudio: Boolean = false,
+        forceRefresh: Boolean = false
+    ): Result<StreamMetadata> {
+        val cacheKey = streamCacheKey(url, preferAudio)
+        if (forceRefresh) {
+            streamUrlCache.remove(cacheKey)
+        }
+
+        // Fast path: NewPipeExtractor (~300-600ms, no Python subprocess)
+        val fastResult = newPipeRepository.resolveFastStream(url, audioOnly = preferAudio)
+        val resolved = if (fastResult.isSuccess && !fastResult.getOrNull()?.directPlayUrl.isNullOrBlank()) {
+            fastResult
+        } else {
+            // Reliable fallback: yt-dlp
+            engine.fetchStreamInfo(url, preferAudio = preferAudio)
+        }
+
+        resolved.getOrNull()?.let { info ->
             info.directPlayUrl?.takeIf { it.isNotBlank() }?.let { direct ->
-                val infoKey = if (preferAudio) "audio:${info.sourceUrl}" else "video:${info.sourceUrl}"
-                streamUrlCache[infoKey] = direct
                 streamUrlCache[cacheKey] = direct
+                streamUrlCache[streamCacheKey(info.sourceUrl, preferAudio)] = direct
             }
             recordWatchHistory(info)
         }
-        return result
+        return resolved
     }
 
-    suspend fun resolveDirectStreamUrl(url: String, preferAudio: Boolean = false): Result<String> {
-        val cacheKey = if (preferAudio) "audio:$url" else "video:$url"
-        streamUrlCache[cacheKey]?.let { cached ->
-            return Result.success(cached)
+    suspend fun resolveDirectStreamUrl(
+        url: String,
+        preferAudio: Boolean = false,
+        forceRefresh: Boolean = false
+    ): Result<String> {
+        val cacheKey = streamCacheKey(url, preferAudio)
+        if (!forceRefresh) {
+            streamUrlCache[cacheKey]?.let { cached ->
+                return Result.success(cached)
+            }
+        } else {
+            streamUrlCache.remove(cacheKey)
         }
+
+        // Fast path: NewPipeExtractor first
+        val fastUrl = newPipeRepository.resolveFastStreamUrl(url, audioOnly = preferAudio)
+        if (!fastUrl.isNullOrBlank()) {
+            streamUrlCache[cacheKey] = fastUrl
+            return Result.success(fastUrl)
+        }
+
+        // Fallback: yt-dlp
         return engine.fetchFastStreamUrl(url, preferAudio = preferAudio).onSuccess { direct ->
             streamUrlCache[cacheKey] = direct
         }

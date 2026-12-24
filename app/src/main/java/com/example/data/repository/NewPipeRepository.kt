@@ -12,7 +12,10 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.VideoStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -65,6 +68,116 @@ class NewPipeRepository {
 
     private val youtube = ServiceList.YouTube
     private val avatarCache = ConcurrentHashMap<String, String>()
+
+    /**
+     * Fast direct stream extraction via NewPipeExtractor (~300-600ms, no Python subprocess).
+     * - audioOnly = true: prefers highest-bitrate M4A (AAC) audio stream, falling back to any best audio.
+     * - audioOnly = false: prefers highest-resolution muxed MP4 video stream, falling back to any best muxed stream.
+     */
+    suspend fun resolveFastStream(
+        videoUrlOrId: String,
+        audioOnly: Boolean
+    ): Result<StreamMetadata> = withContext(Dispatchers.IO) {
+        runCatching {
+            val videoUrl = normalizeYouTubeUrl(videoUrlOrId)
+            val info = StreamInfo.getInfo(youtube, videoUrl)
+            val chosenUrl = pickBestStreamUrl(
+                audioStreams = info.audioStreams,
+                videoStreams = info.videoStreams,
+                audioOnly = audioOnly
+            ) ?: throw IllegalStateException("NewPipeExtractor found no playable stream URL.")
+
+            val bestThumb = info.thumbnails
+                .maxByOrNull { it.height }
+                ?.url
+                ?.takeIf { it.isNotBlank() }
+            val avatarUrl = info.uploaderAvatars
+                .sortedByDescending { it.width.coerceAtLeast(it.height) }
+                .firstOrNull { !it.url.isNullOrBlank() }
+                ?.url
+                ?.trim()
+                ?.takeIf { it.startsWith("http") }
+            val uploaderName = info.uploaderName?.takeIf { it.isNotBlank() } ?: "Creator"
+            val channelUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
+            if (avatarUrl != null) {
+                if (channelUrl != null) avatarCache[channelUrl] = avatarUrl
+                avatarCache[uploaderName.lowercase(Locale.US)] = avatarUrl
+            }
+
+            StreamMetadata(
+                id = info.id?.takeIf { it.isNotBlank() } ?: YtMusicRepository.extractVideoId(videoUrl),
+                sourceUrl = info.url?.takeIf { it.isNotBlank() } ?: videoUrl,
+                directPlayUrl = chosenUrl,
+                title = info.name?.takeIf { it.isNotBlank() } ?: "Untitled Video",
+                uploader = uploaderName,
+                thumbnailUrl = bestThumb,
+                durationSec = info.duration.coerceAtLeast(0L),
+                viewCount = info.viewCount.coerceAtLeast(0L),
+                description = info.description?.content.orEmpty(),
+                isAudioOnly = audioOnly,
+                extractor = "NewPipeExtractor",
+                uploaderAvatarUrl = avatarUrl
+                    ?: channelUrl?.let { avatarCache[it] }
+                    ?: avatarCache[uploaderName.lowercase(Locale.US)],
+                uploaderUrl = channelUrl,
+                isUploaderVerified = info.isUploaderVerified
+            )
+        }
+    }
+
+    suspend fun resolveFastStreamUrl(
+        videoUrlOrId: String,
+        audioOnly: Boolean
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val videoUrl = normalizeYouTubeUrl(videoUrlOrId)
+            val info = StreamInfo.getInfo(youtube, videoUrl)
+            pickBestStreamUrl(
+                audioStreams = info.audioStreams,
+                videoStreams = info.videoStreams,
+                audioOnly = audioOnly
+            )
+        }.onFailure { e ->
+            Log.w(TAG, "resolveFastStreamUrl failed for $videoUrlOrId (audioOnly=$audioOnly)", e)
+        }.getOrNull()
+    }
+
+    private fun pickBestStreamUrl(
+        audioStreams: List<AudioStream>?,
+        videoStreams: List<VideoStream>?,
+        audioOnly: Boolean
+    ): String? {
+        return if (audioOnly) {
+            val candidates = audioStreams.orEmpty().filter { it.isUrl && !it.content.isNullOrBlank() }
+            val bestM4a = candidates
+                .filter {
+                    val fmt = it.format
+                    fmt?.suffix.equals("m4a", ignoreCase = true) ||
+                        fmt?.mimeType?.contains("mp4", ignoreCase = true) == true
+                }
+                .maxByOrNull { it.averageBitrate }
+            (bestM4a ?: candidates.maxByOrNull { it.averageBitrate })?.content
+        } else {
+            val candidates = videoStreams.orEmpty().filter { it.isUrl && !it.content.isNullOrBlank() }
+            val bestMp4 = candidates
+                .filter {
+                    val fmt = it.format
+                    fmt?.suffix.equals("mp4", ignoreCase = true) ||
+                        fmt?.mimeType?.contains("mp4", ignoreCase = true) == true
+                }
+                .maxByOrNull { it.height }
+            (bestMp4 ?: candidates.maxByOrNull { it.height })?.content
+        }
+    }
+
+    private fun normalizeYouTubeUrl(urlOrId: String): String {
+        val trimmed = urlOrId.trim()
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "https://www.youtube.com/watch?v=${YtMusicRepository.extractVideoId(trimmed)}"
+        }
+    }
 
     /**
      * Loads any real YouTube official Kiosk shelf by its exact NewPipeExtractor ID.

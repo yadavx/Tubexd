@@ -296,16 +296,17 @@ class YtDlpEngine(private val context: Context) {
         }
 
     /**
-     * Fast downloader supporting "mp4", "mp3", and "m4a" with either
+     * Fast downloader supporting "mp4", "mp4_720p_small", "mp3", and "m4a" with either
      * multi-connection Aria2c (libaria2c.so) or 4 concurrent fragments (-N 4).
      */
     suspend fun downloadFast(
         videoUrl: String,
         downloadDir: File = getDownloadDirectory(),
-        mode: String, // "mp4", "mp3", "m4a"
+        mode: String, // "mp4", "mp4_720p_small", "mp3", "m4a"
         useAria2: Boolean,
         processId: String,
         videoQualitySelector: String = VideoQualityPreset.BEST.formatSelector,
+        videoSortSelector: String? = null,
         audioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
         embedThumbnail: Boolean = true,
         onProgress: (ProgressSnapshot) -> Unit
@@ -337,8 +338,17 @@ class YtDlpEngine(private val context: Context) {
                         addOption("--add-metadata")
                     }
 
+                    "mp4_720p_small" -> {
+                        addOption("-S", videoSortSelector ?: "res:720,vcodec:vp9,acodec:aac")
+                        addOption("--merge-output-format", "mp4")
+                    }
+
                     else -> {
-                        addOption("-f", videoQualitySelector)
+                        if (!videoSortSelector.isNullOrBlank()) {
+                            addOption("-S", videoSortSelector)
+                        } else {
+                            addOption("-f", videoQualitySelector)
+                        }
                         addOption("--merge-output-format", "mp4")
                     }
                 }
@@ -356,6 +366,7 @@ class YtDlpEngine(private val context: Context) {
             val defaultLine = when (mode.lowercase()) {
                 "mp3" -> if (effectiveAria2) "Extracting MP3 (Aria2c)..." else "Extracting MP3 (4x)..."
                 "m4a" -> if (effectiveAria2) "Downloading M4A (Aria2c)..." else "Downloading M4A (4x)..."
+                "mp4_720p_small" -> if (effectiveAria2) "Downloading 720p Small MP4 (Aria2c)..." else "Downloading 720p Small MP4 (4x)..."
                 else -> if (effectiveAria2) "Downloading MP4 (Aria2c)..." else "Downloading MP4 (4x)..."
             }
 
@@ -398,10 +409,11 @@ class YtDlpEngine(private val context: Context) {
         onProgress: (ProgressSnapshot) -> Unit
     ): Result<File> = downloadFast(
         videoUrl = videoUrl,
-        mode = "mp4",
+        mode = if (qualityPreset == VideoQualityPreset.MP4_720P_SMALL) "mp4_720p_small" else "mp4",
         useAria2 = useAria2,
         processId = processId,
         videoQualitySelector = qualityPreset.formatSelector,
+        videoSortSelector = qualityPreset.sortSelector,
         onProgress = onProgress
     )
 

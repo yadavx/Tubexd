@@ -232,6 +232,14 @@ fun DownloadOptionsSheet(
                         )
                     }
                 }
+                if (videoQuality == VideoQualityPreset.MP4_720P_SMALL) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Compact 720p VP9 video + AAC audio merged to MP4 (-S res:720,vcodec:vp9,acodec:aac).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 }
                 FormatType.AUDIO_MP3 -> {
                 Text(

@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,8 @@ data class PlayerPlaybackState(
     val bufferedPositionMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val endedSequence: Int = 0,
+    val errorSequence: Int = 0,
+    val httpStatusCode: Int? = null,
     val errorMessage: String? = null
 )
 
@@ -52,12 +55,31 @@ class ExoPlayerController(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val statusCode = extractHttpStatusCode(error)
             _state.value = _state.value.copy(
                 isPlaying = false,
                 isBuffering = false,
+                errorSequence = _state.value.errorSequence + 1,
+                httpStatusCode = statusCode,
                 errorMessage = error.localizedMessage ?: "Playback failed for this stream"
             )
         }
+    }
+
+    private fun extractHttpStatusCode(error: PlaybackException): Int? {
+        var cause: Throwable? = error.cause
+        while (cause != null) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) {
+                return cause.responseCode
+            }
+            cause = cause.cause
+        }
+        if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            error.message?.contains("403") == true
+        ) {
+            return 403
+        }
+        return null
     }
 
     init {
@@ -65,7 +87,7 @@ class ExoPlayerController(context: Context) {
     }
 
     fun playRemoteUrl(url: String, startPositionMs: Long = 0L) {
-        _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
+        _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
         val item = MediaItem.fromUri(Uri.parse(url))
         exoPlayer.setMediaItem(item)
         if (startPositionMs > 0L) {
@@ -81,11 +103,12 @@ class ExoPlayerController(context: Context) {
             _state.value = _state.value.copy(
                 isPlaying = false,
                 isBuffering = false,
+                httpStatusCode = null,
                 errorMessage = "File not found on device storage"
             )
             return false
         }
-        _state.value = _state.value.copy(errorMessage = null, isBuffering = true)
+        _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
         val item = MediaItem.fromUri(Uri.fromFile(file))
         exoPlayer.setMediaItem(item)
         if (startPositionMs > 0L) {
