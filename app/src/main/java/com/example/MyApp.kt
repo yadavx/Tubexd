@@ -65,4 +65,11 @@ class MyApp : Application() {
             mediaRepository.initEngine()
         }
     }
+
+    override fun onTerminate() {
+        if (::ytMusicRepository.isInitialized) {
+            ytMusicRepository.close()
+        }
+        super.onTerminate()
+    }
 }

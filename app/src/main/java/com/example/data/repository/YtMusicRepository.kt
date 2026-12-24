@@ -34,6 +34,7 @@ import com.metrolist.innertubex.pages.syncedLyricsForVideo
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import java.io.Closeable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -45,12 +46,20 @@ data class MusicLyricsData(
     val hasAny: Boolean get() = syncedLines.isNotEmpty() || !plainText.isNullOrBlank()
 }
 
-class YtMusicRepository {
+class YtMusicRepository : Closeable {
 
     private val httpClient = HttpClient(OkHttp) {
         expectSuccess = false
     }
     private val ytMusic = InnerTube(httpClient = httpClient)
+
+    override fun close() {
+        try {
+            ytMusic.close()
+        } finally {
+            httpClient.close()
+        }
+    }
 
     // 1. All YouTube Music Home Shelves (Quick Picks, Trending, Recommended Albums/Playlists)
     suspend fun getHome(params: String? = null): Result<BrowsePage> = withContext(Dispatchers.IO) {
@@ -151,6 +160,20 @@ class YtMusicRepository {
                 urlOrId.contains("/shorts/") -> urlOrId.substringAfter("/shorts/").substringBefore("?")
                 else -> urlOrId
             }
+        }
+
+        fun isAlbumBrowseId(input: String): Boolean {
+            val trimmed = input.trim()
+            return trimmed.startsWith("MPREb") && !trimmed.contains(' ')
+        }
+
+        fun isPlaylistId(input: String): Boolean {
+            val trimmed = input.trim()
+            return !trimmed.contains(' ') && trimmed.length >= 16 && (
+                trimmed.startsWith("PL") ||
+                    trimmed.startsWith("VLPL") ||
+                    trimmed.startsWith("OLAK5uy_")
+                )
         }
 
         fun SongItem.toStreamMetadata(): StreamMetadata {

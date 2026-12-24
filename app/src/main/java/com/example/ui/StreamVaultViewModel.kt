@@ -1460,6 +1460,14 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         val query = rawQuery.trim()
         if (query.isBlank()) return
+        if (YtMusicRepository.isAlbumBrowseId(query)) {
+            openAlbum(query)
+            return
+        }
+        if (YtMusicRepository.isPlaylistId(query)) {
+            openPlaylist(query)
+            return
+        }
         musicSearchContinuation = null
         viewModelScope.launch {
             updateMusic {
