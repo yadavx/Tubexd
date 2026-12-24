@@ -73,13 +73,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.model.AppPreferences
-import com.example.data.model.AudioQualityPreset
-import com.example.data.model.EngineStatus
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
-import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusReadyGreen
-import com.example.ui.theme.StatusWarningAmber
 
 private val GroupOuterRadius = 24.dp
 private val GroupInnerRadius = 6.dp
@@ -114,18 +110,12 @@ private fun expressiveGroupShape(index: Int, count: Int): RoundedCornerShape {
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
-    engineStatus: EngineStatus,
-    isUpdatingEngine: Boolean,
     displayDownloadPath: String,
     savedCookieCount: Int,
     bottomContentPadding: PaddingValues,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
-    onSelectAudioQuality: (AudioQualityPreset) -> Unit,
     onToggleEmbedThumbnail: (Boolean) -> Unit,
-    onToggleAria2c: (Boolean) -> Unit = {},
-    onUpdateEngine: () -> Unit,
-    onRetryInit: () -> Unit,
     onSaveCookies: () -> Unit,
     onClearCookies: () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -285,29 +275,10 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Media Engine Group (3 connected rows: start / middle / end rounding)
+            // 2. Playback Engine Group (Pure NewPipeExtractor + InnerTubeX)
             item(key = "group_engine") {
-                val (statusTitle, statusSub, statusColor) = when (engineStatus) {
-                    is EngineStatus.Initializing -> Triple(
-                        "Initializing",
-                        "Starting yt-dlp, FFmpeg & Aria2c...",
-                        StatusWarningAmber
-                    )
-                    is EngineStatus.Ready -> Triple(
-                        "Ready",
-                        "yt-dlp ${engineStatus.ytDlpVersion} · FFmpeg ${if (engineStatus.ffmpegReady) "On" else "Off"} · Aria2c ${if (engineStatus.aria2Ready) "On" else "4x"}",
-                        StatusReadyGreen
-                    )
-                    is EngineStatus.Error -> Triple(
-                        "Error",
-                        engineStatus.message,
-                        StatusErrorRed
-                    )
-                }
-
-                ExpressiveSettingsGroup(label = "Media Engine") {
-                    // Row 0 — Top Rounded
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
+                ExpressiveSettingsGroup(label = "Playback Engine") {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -322,13 +293,13 @@ fun SettingsScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Engine Status",
+                                    text = "NewPipe + InnerTubeX",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = statusSub,
+                                    text = "Direct native streaming & OkHttp downloads · 100 MB cache",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -337,7 +308,7 @@ fun SettingsScreen(
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = statusColor.copy(alpha = 0.16f)
+                                color = StatusReadyGreen.copy(alpha = 0.16f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -348,117 +319,25 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(statusColor)
+                                            .background(StatusReadyGreen)
                                     )
                                     Text(
-                                        text = statusTitle,
+                                        text = "Fast",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = statusColor
+                                        color = StatusReadyGreen
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    // Row 1 — Middle Tight Rounding
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onToggleAria2c(!preferences.useAria2c) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconBadge(
-                                icon = Icons.Rounded.Speed,
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Aria2c Turbo Mode",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Multi-connection downloads with -N 4 fallback",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = preferences.useAria2c,
-                                onCheckedChange = onToggleAria2c,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier.testTag("aria2c_toggle_switch")
-                            )
-                        }
-                    }
-
-                    // Row 2 — Bottom Rounded
-                    val canUpdate = !isUpdatingEngine && engineStatus !is EngineStatus.Initializing
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = canUpdate) {
-                                    if (engineStatus is EngineStatus.Error) onRetryInit() else onUpdateEngine()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("update_engine_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconBadge(
-                                icon = Icons.Rounded.SystemUpdateAlt,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                iconTint = MaterialTheme.colorScheme.onSurface
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        isUpdatingEngine -> "Updating yt-dlp..."
-                                        engineStatus is EngineStatus.Error -> "Retry Engine Setup"
-                                        else -> "Update yt-dlp Engine"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Keep stream extraction fast and up to date",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (isUpdatingEngine) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
                 }
             }
 
-            // 3. Downloads & Quality Group (4 connected rows: start / middle / middle / end rounding)
+            // 3. Downloads & Quality Group (2 connected rows: start / end rounding)
             item(key = "group_downloads") {
                 ExpressiveSettingsGroup(label = "Downloads & Quality") {
-                    // Row 0 — Top Rounded: Video quality
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -482,7 +361,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Default resolution for saved videos",
+                                        text = "Default resolution for saved muxed videos",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -506,96 +385,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Row 1 — Middle: Audio quality
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                ExpressiveIconBadge(
-                                    icon = Icons.Rounded.MusicNote,
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                                Column {
-                                    Text(
-                                        text = "Audio Quality (MP3)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Default bitrate for extracted music",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AudioQualityPreset.entries.forEach { preset ->
-                                    val selected = preferences.defaultAudioQuality == preset
-                                    ExpressiveChoicePill(
-                                        label = "${preset.label} · ${preset.bitrateBadge}",
-                                        selected = selected,
-                                        selectedColor = MaterialTheme.colorScheme.tertiary,
-                                        selectedTextColor = MaterialTheme.colorScheme.onTertiary,
-                                        onClick = { onSelectAudioQuality(preset) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Row 2 — Middle: Embed Thumbnail Cover Art
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onToggleEmbedThumbnail(!preferences.embedThumbnail) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconBadge(
-                                icon = Icons.Rounded.Image,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Embed Cover Art",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Attach video thumbnail to MP3 files",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = preferences.embedThumbnail,
-                                onCheckedChange = onToggleEmbedThumbnail,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = MaterialTheme.colorScheme.tertiary
-                                ),
-                                modifier = Modifier.testTag("embed_thumbnail_switch")
-                            )
-                        }
-                    }
-
-                    // Row 3 — Bottom Rounded: Storage Location
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

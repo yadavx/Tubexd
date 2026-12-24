@@ -5,23 +5,20 @@ import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PreferencesRepository
 import com.example.data.model.AppPreferences
-import com.example.data.model.AudioQualityPreset
 import com.example.data.model.DownloadRequestConfig
 import com.example.data.model.DownloadStatus
-import com.example.data.model.EngineStatus
 import com.example.data.model.FormatType
 import com.example.data.model.LocalMediaFile
 import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
-import com.example.engine.YtDlpEngine
+import com.example.engine.DirectMediaDownloader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -30,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class MediaRepository(
     private val database: AppDatabase,
-    private val engine: YtDlpEngine,
+    private val downloader: DirectMediaDownloader,
     private val newPipeRepository: NewPipeRepository,
     private val preferencesRepository: PreferencesRepository
 ) {
@@ -40,7 +37,6 @@ class MediaRepository(
     private val downloadDao = database.downloadDao()
     private val historyDao = database.historyDao()
 
-    val engineStatus: StateFlow<EngineStatus> = engine.status
     val preferencesFlow: Flow<AppPreferences> = preferencesRepository.preferencesFlow
     val allDownloads: Flow<List<DownloadEntity>> = downloadDao.observeAll()
     val activeDownloads: Flow<List<DownloadEntity>> = downloadDao.observeActive()
@@ -48,9 +44,9 @@ class MediaRepository(
     val historyFlow: Flow<List<HistoryEntity>> = historyDao.observeHistory()
     val bookmarksFlow: Flow<List<HistoryEntity>> = historyDao.observeBookmarks()
 
-    fun getDisplayDownloadPath(): String = engine.getDisplayDownloadPath()
+    fun getDisplayDownloadPath(): String = downloader.getDisplayDownloadPath()
 
-    suspend fun scanMyYtAppDirectory(): List<LocalMediaFile> = engine.scanMediaDirectory()
+    suspend fun scanMyYtAppDirectory(): List<LocalMediaFile> = downloader.scanMediaDirectory()
 
     suspend fun deleteLocalFileByPath(absolutePath: String): Boolean {
         return runCatching {
@@ -59,23 +55,12 @@ class MediaRepository(
         }.getOrDefault(false)
     }
 
-    suspend fun initEngine() {
-        engine.initialize()
-    }
-
-    suspend fun updateEngine(): Result<String> = engine.updateEngine()
-
     suspend fun setThemeMode(mode: ThemeMode) = preferencesRepository.setThemeMode(mode)
 
     suspend fun setDefaultVideoQuality(preset: VideoQualityPreset) =
         preferencesRepository.setVideoQuality(preset)
 
-    suspend fun setDefaultAudioQuality(preset: AudioQualityPreset) =
-        preferencesRepository.setAudioQuality(preset)
-
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
-
-    suspend fun setUseAria2c(enabled: Boolean) = preferencesRepository.setUseAria2c(enabled)
 
     private val streamUrlCache = ConcurrentHashMap<String, String>()
 
@@ -97,38 +82,57 @@ class MediaRepository(
         resolveDirectStreamUrl(urlOrId, preferAudio = preferAudio, forceRefresh = false)
     }
 
+    /**
+     * Resolves both the playable stream URL AND related songs in one NewPipeExtractor call.
+     */
+    suspend fun resolveStreamAndRelated(
+        url: String,
+        preferAudio: Boolean = true,
+        forceRefresh: Boolean = false
+    ): Result<StreamAndRelated> {
+        val cacheKey = streamCacheKey(url, preferAudio)
+        if (forceRefresh) {
+            streamUrlCache.remove(cacheKey)
+        }
+        val result = newPipeRepository.resolveStreamAndRelated(url, audioOnly = preferAudio)
+        result.getOrNull()?.let { data ->
+            data.streamUrl?.takeIf { it.isNotBlank() }?.let { direct ->
+                streamUrlCache[cacheKey] = direct
+                data.metadata?.sourceUrl?.let { src ->
+                    streamUrlCache[streamCacheKey(src, preferAudio)] = direct
+                }
+            }
+            data.metadata?.let { recordWatchHistory(it) }
+        }
+        return result
+    }
+
+    suspend fun fetchRelatedSongsWithNewPipe(videoId: String): List<StreamMetadata> =
+        newPipeRepository.fetchRelatedSongsWithNewPipe(videoId)
+
     suspend fun resolveStream(
         url: String,
-        preferAudio: Boolean = false,
+        preferAudio: Boolean = true,
         forceRefresh: Boolean = false
     ): Result<StreamMetadata> {
         val cacheKey = streamCacheKey(url, preferAudio)
         if (forceRefresh) {
             streamUrlCache.remove(cacheKey)
         }
-
-        // Fast path: NewPipeExtractor (~300-600ms, no Python subprocess)
-        val fastResult = newPipeRepository.resolveFastStream(url, audioOnly = preferAudio)
-        val resolved = if (fastResult.isSuccess && !fastResult.getOrNull()?.directPlayUrl.isNullOrBlank()) {
-            fastResult
-        } else {
-            // Reliable fallback: yt-dlp
-            engine.fetchStreamInfo(url, preferAudio = preferAudio)
-        }
-
-        resolved.getOrNull()?.let { info ->
+        val result = newPipeRepository.resolveFastStream(url, audioOnly = preferAudio)
+        result.getOrNull()?.let { info ->
             info.directPlayUrl?.takeIf { it.isNotBlank() }?.let { direct ->
                 streamUrlCache[cacheKey] = direct
                 streamUrlCache[streamCacheKey(info.sourceUrl, preferAudio)] = direct
             }
             recordWatchHistory(info)
         }
-        return resolved
+        return result
     }
 
     suspend fun resolveDirectStreamUrl(
         url: String,
-        preferAudio: Boolean = false,
+        preferAudio: Boolean = true,
         forceRefresh: Boolean = false
     ): Result<String> {
         val cacheKey = streamCacheKey(url, preferAudio)
@@ -139,17 +143,12 @@ class MediaRepository(
         } else {
             streamUrlCache.remove(cacheKey)
         }
-
-        // Fast path: NewPipeExtractor first
         val fastUrl = newPipeRepository.resolveFastStreamUrl(url, audioOnly = preferAudio)
-        if (!fastUrl.isNullOrBlank()) {
+        return if (!fastUrl.isNullOrBlank()) {
             streamUrlCache[cacheKey] = fastUrl
-            return Result.success(fastUrl)
-        }
-
-        // Fallback: yt-dlp
-        return engine.fetchFastStreamUrl(url, preferAudio = preferAudio).onSuccess { direct ->
-            streamUrlCache[cacheKey] = direct
+            Result.success(fastUrl)
+        } else {
+            Result.failure(IllegalStateException("Could not resolve playable stream URL."))
         }
     }
 
@@ -205,15 +204,7 @@ class MediaRepository(
     suspend fun searchVideosPaged(
         query: String,
         page: org.schabi.newpipe.extractor.Page? = null
-    ): Result<PagedFeedResult> {
-        val fast = newPipeRepository.searchVideosPaged(query, page)
-        if (fast.items.isNotEmpty() || page != null) {
-            return Result.success(fast)
-        }
-        return engine.searchVideos(query, limit = 50).map { list ->
-            PagedFeedResult(items = list, nextPage = null, hasNextPage = false)
-        }
-    }
+    ): Result<PagedFeedResult> = Result.success(newPipeRepository.searchVideosPaged(query, page))
 
     suspend fun searchVideos(query: String): Result<List<StreamMetadata>> =
         searchVideosPaged(query, null).map { it.items }
@@ -272,14 +263,11 @@ class MediaRepository(
     suspend fun clearHistory() = historyDao.clearUnbookmarkedHistory()
 
     fun enqueueDownload(config: DownloadRequestConfig): String {
-        val prefix = if (config.formatType.isAudio) "audio" else "download"
+        val prefix = if (config.formatType.isAudio) "audio" else "video"
         val processId = "${prefix}_${UUID.randomUUID().toString().take(8)}"
-        val qualityLabel = when (config.formatType) {
-            FormatType.VIDEO_MP4 -> config.videoQuality.badge
-            FormatType.AUDIO_MP3 -> "MP3 ${config.audioQuality.bitrateBadge}"
-            FormatType.AUDIO_M4A -> "M4A Fast"
-        }
-        val accelLabel = if (config.useAria2c) "Aria2c" else "4x"
+        val isAudio = config.formatType.isAudio
+        val qualityLabel = if (isAudio) "M4A Audio" else config.videoQuality.badge
+        val ext = if (isAudio) "m4a" else "mp4"
 
         val job = scope.launch {
             downloadDao.upsert(
@@ -295,11 +283,7 @@ class MediaRepository(
                     durationSec = config.metadata.durationSec,
                     progressPercent = 0f,
                     etaSeconds = -1L,
-                    statusLine = when (config.formatType) {
-                        FormatType.AUDIO_MP3 -> "Preparing MP3 ($accelLabel)..."
-                        FormatType.AUDIO_M4A -> "Starting fast M4A ($accelLabel)..."
-                        FormatType.VIDEO_MP4 -> "Starting MP4 ($accelLabel)..."
-                    },
+                    statusLine = "Resolving direct $ext stream...",
                     status = DownloadStatus.DOWNLOADING.name
                 )
             )
@@ -330,31 +314,22 @@ class MediaRepository(
             }
 
             try {
-                val result = when (config.formatType) {
-                    FormatType.VIDEO_MP4 -> engine.downloadVideo(
-                        videoUrl = config.metadata.sourceUrl,
-                        processId = processId,
-                        qualityPreset = config.videoQuality,
-                        useAria2 = config.useAria2c,
-                        onProgress = onProgress
-                    )
-
-                    FormatType.AUDIO_MP3 -> engine.downloadAudioMp3(
-                        videoUrl = config.metadata.sourceUrl,
-                        processId = processId,
-                        qualityPreset = config.audioQuality,
-                        embedThumbnail = config.embedThumbnail,
-                        useAria2 = config.useAria2c,
-                        onProgress = onProgress
-                    )
-
-                    FormatType.AUDIO_M4A -> engine.downloadAudioM4a(
-                        videoUrl = config.metadata.sourceUrl,
-                        processId = processId,
-                        useAria2 = config.useAria2c,
-                        onProgress = onProgress
-                    )
+                val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
+                    videoUrlOrId = config.metadata.sourceUrl,
+                    audioOnly = isAudio,
+                    maxHeight = if (isAudio) null else config.videoQuality.maxHeight
+                ).getOrElse { err ->
+                    throw err
                 }
+
+                val (resolvedMeta, directUrl) = resolvedPair
+                val result = downloader.downloadStream(
+                    streamUrl = directUrl,
+                    title = resolvedMeta.title.ifBlank { config.metadata.title },
+                    extension = ext,
+                    processId = processId,
+                    onProgress = onProgress
+                )
 
                 result.fold(
                     onSuccess = { file ->
@@ -382,6 +357,16 @@ class MediaRepository(
                     errorMessage = null,
                     statusLine = "Cancelled"
                 )
+            } catch (t: Throwable) {
+                val existing = downloadDao.getById(processId)
+                if (existing?.status != DownloadStatus.CANCELLED.name) {
+                    downloadDao.markEnded(
+                        processId = processId,
+                        status = DownloadStatus.FAILED.name,
+                        errorMessage = t.message ?: "Download failed",
+                        statusLine = "Failed"
+                    )
+                }
             } finally {
                 activeJobs.remove(processId)
             }
@@ -398,7 +383,7 @@ class MediaRepository(
                 errorMessage = null,
                 statusLine = "Cancelled"
             )
-            engine.cancelDownload(processId)
+            downloader.cancelDownload(processId)
             activeJobs.remove(processId)?.cancel()
         }
     }

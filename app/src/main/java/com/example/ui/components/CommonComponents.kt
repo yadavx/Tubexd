@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,13 +62,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
-import com.example.data.model.EngineStatus
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
 import com.example.ui.theme.BrandFontFamily
-import com.example.ui.theme.StatusErrorRed
-import com.example.ui.theme.StatusReadyGreen
-import com.example.ui.theme.StatusWarningAmber
 import com.example.util.FormatUtils
 
 @Composable
@@ -86,74 +81,6 @@ fun BrandWordmark(modifier: Modifier = Modifier) {
         modifier = modifier
     )
 }
-
-@Composable
-fun EngineStatusPill(
-    status: EngineStatus,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulseAlpha"
-    )
-
-    val (label, dotColor, isLoading, clickable) = when (status) {
-        is EngineStatus.Initializing -> Quad("Init", StatusWarningAmber, true, false)
-        is EngineStatus.Ready -> Quad(
-            if (status.ffmpegReady) "Ready" else "yt-dlp",
-            StatusReadyGreen,
-            false,
-            false
-        )
-        is EngineStatus.Error -> Quad("Retry", StatusErrorRed, false, true)
-    }
-
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .then(if (clickable) Modifier.clickable(onClick = onRetry) else Modifier)
-            .testTag("engine_status_pill"),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(50)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            when {
-                isLoading -> CircularProgressIndicator(
-                    modifier = Modifier.size(10.dp),
-                    strokeWidth = 1.8.dp,
-                    color = dotColor
-                )
-                clickable -> Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = dotColor,
-                    modifier = Modifier.size(13.dp)
-                )
-                else -> Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .alpha(pulse)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
 fun VideoResultCard(
@@ -456,45 +383,6 @@ fun VideoSkeletonCard(modifier: Modifier = Modifier) {
                         .background(placeholderColor)
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun CompactEngineDot(
-    status: EngineStatus,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pulse by rememberInfiniteTransition(label = "dotPulse").animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "dotPulseAlpha"
-    )
-    when (status) {
-        is EngineStatus.Initializing -> CircularProgressIndicator(
-            modifier = modifier.size(10.dp),
-            strokeWidth = 1.6.dp,
-            color = StatusWarningAmber
-        )
-        is EngineStatus.Ready -> Box(
-            modifier = modifier
-                .size(8.dp)
-                .alpha(pulse)
-                .clip(CircleShape)
-                .background(StatusReadyGreen)
-        )
-        is EngineStatus.Error -> IconButton(
-            onClick = onRetry,
-            modifier = modifier
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = "Retry engine",
-                tint = StatusErrorRed,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }

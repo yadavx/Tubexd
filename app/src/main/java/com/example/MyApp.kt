@@ -7,21 +7,15 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.NewPipeRepository
 import com.example.data.repository.YtMusicRepository
+import com.example.engine.DirectMediaDownloader
 import com.example.engine.NewPipeDownloader
-import com.example.engine.YtDlpEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 
 class MyApp : Application() {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    lateinit var ytDlpEngine: YtDlpEngine
+    lateinit var downloader: DirectMediaDownloader
         private set
     lateinit var newPipeRepository: NewPipeRepository
         private set
@@ -37,7 +31,7 @@ class MyApp : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // NewPipeExtractor init (Home shelves & fast Search)
+        // NewPipeExtractor init (fast stream extraction, related songs, and search)
         try {
             NewPipe.init(
                 NewPipeDownloader(),
@@ -48,22 +42,17 @@ class MyApp : Application() {
             Log.e("MyApp", "NewPipe init failed", t)
         }
 
-        ytDlpEngine = YtDlpEngine(this)
+        downloader = DirectMediaDownloader(this)
         newPipeRepository = NewPipeRepository()
         ytMusicRepository = YtMusicRepository()
         database = AppDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
         mediaRepository = MediaRepository(
             database = database,
-            engine = ytDlpEngine,
+            downloader = downloader,
             newPipeRepository = newPipeRepository,
             preferencesRepository = preferencesRepository
         )
-
-        // YoutubeDL & FFmpeg init (Stream URL & Download) off the main thread
-        appScope.launch {
-            mediaRepository.initEngine()
-        }
     }
 
     override fun onTerminate() {

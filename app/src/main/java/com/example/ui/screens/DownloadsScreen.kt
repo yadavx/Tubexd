@@ -106,7 +106,7 @@ private sealed interface SavedMediaEntry {
         override val filePath: String = entity.filePath.orEmpty()
         override val title: String = entity.title
         override val isAudio: Boolean =
-            entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
+            entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name
         override val sizeBytes: Long = entity.fileSizeBytes
         override val savedAtMs: Long = entity.completedAt ?: entity.createdAt
     }
@@ -164,7 +164,7 @@ fun DownloadsScreen(
             when (filter) {
                 DownloadFilter.ALL, DownloadFilter.ACTIVE -> true
                 DownloadFilter.VIDEOS -> item.formatType == FormatType.VIDEO_MP4.name
-                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name || item.formatType == FormatType.AUDIO_M4A.name
+                DownloadFilter.AUDIO -> item.formatType == "AUDIO_MP3" || item.formatType == FormatType.AUDIO_M4A.name
             }
         }
     }
@@ -178,7 +178,7 @@ fun DownloadsScreen(
             when (filter) {
                 DownloadFilter.ALL -> true
                 DownloadFilter.VIDEOS -> item.formatType == FormatType.VIDEO_MP4.name
-                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name || item.formatType == FormatType.AUDIO_M4A.name
+                DownloadFilter.AUDIO -> item.formatType == "AUDIO_MP3" || item.formatType == FormatType.AUDIO_M4A.name
                 DownloadFilter.ACTIVE -> false
             }
         }
@@ -370,7 +370,7 @@ fun DownloadsScreen(
                             subtitle = "${entry.entity.qualityLabel} · ${FormatUtils.formatBytes(entry.sizeBytes)} · ${FormatUtils.formatRelativeTime(entry.savedAtMs)}",
                             badge = when (entry.entity.formatType) {
                                 FormatType.AUDIO_M4A.name -> "M4A"
-                                FormatType.AUDIO_MP3.name -> "MP3"
+                                "AUDIO_MP3" -> "MP3"
                                 else -> "MP4"
                             },
                             isAudio = entry.isAudio,
@@ -662,7 +662,7 @@ private fun ActiveDownloadCard(
     entity: DownloadEntity,
     onCancel: () -> Unit
 ) {
-    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
+    val isAudio = entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name
     val accent = if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
     val animatedProgress by animateFloatAsState(
         targetValue = (entity.progressPercent / 100f).coerceIn(0f, 1f),
@@ -684,7 +684,7 @@ private fun ActiveDownloadCard(
                     isAudio = isAudio,
                     badge = when (entity.formatType) {
                         FormatType.AUDIO_M4A.name -> "M4A"
-                        FormatType.AUDIO_MP3.name -> "MP3"
+                        "AUDIO_MP3" -> "MP3"
                         else -> "MP4"
                     },
                     accent = accent
@@ -907,7 +907,7 @@ private fun FailedDownloadCard(
     onRetry: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
+    val isAudio = entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -920,7 +920,7 @@ private fun FailedDownloadCard(
                     isAudio = isAudio,
                     badge = when (entity.formatType) {
                         FormatType.AUDIO_M4A.name -> "M4A"
-                        FormatType.AUDIO_MP3.name -> "MP3"
+                        "AUDIO_MP3" -> "MP3"
                         else -> "MP4"
                     },
                     accent = MaterialTheme.colorScheme.error

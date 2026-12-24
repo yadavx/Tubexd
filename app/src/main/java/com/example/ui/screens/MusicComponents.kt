@@ -710,9 +710,8 @@ fun MusicSongActionsSheet(
     onOpenLyrics: () -> Unit,
     onOpenAlbum: (() -> Unit)?,
     onOpenArtist: (() -> Unit)?,
-    onDownloadMp3: () -> Unit,
-    onDownloadMp4: () -> Unit,
-    onDownloadM4a: (() -> Unit)? = null
+    onDownloadM4a: () -> Unit,
+    onDownloadMp4: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -770,10 +769,7 @@ fun MusicSongActionsSheet(
             if (onOpenArtist != null) {
                 SheetActionRow(Icons.Rounded.Person, "Go to artist", onClick = onOpenArtist)
             }
-            if (onDownloadM4a != null) {
-                SheetActionRow(Icons.Rounded.Bolt, "Download M4A (Fast)", MaterialTheme.colorScheme.tertiary, onClick = onDownloadM4a)
-            }
-            SheetActionRow(Icons.Rounded.MusicNote, "Download MP3 audio", MaterialTheme.colorScheme.tertiary, onClick = onDownloadMp3)
+            SheetActionRow(Icons.Rounded.MusicNote, "Download M4A audio", MaterialTheme.colorScheme.tertiary, onClick = onDownloadM4a)
             SheetActionRow(Icons.Rounded.Download, "Download MP4 video", onClick = onDownloadMp4)
         }
     }

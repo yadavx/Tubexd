@@ -286,11 +286,7 @@ fun MusicScreen(
             },
             onDownloadM4a = {
                 sheetSong = null
-                onDownloadMedia(song.toStreamMetadata(), FormatType.AUDIO_M4A)
-            },
-            onDownloadMp3 = {
-                sheetSong = null
-                onDownloadMedia(song.toStreamMetadata(), FormatType.AUDIO_MP3)
+                onDownloadMedia(song.toStreamMetadata().copy(isAudioOnly = true), FormatType.AUDIO_M4A)
             },
             onDownloadMp4 = {
                 sheetSong = null

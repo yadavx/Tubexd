@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppPreferences
-import com.example.data.model.AudioQualityPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import kotlinx.coroutines.flow.Flow
@@ -21,9 +20,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
-        val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
-        val USE_ARIA2C = booleanPreferencesKey("use_aria2c")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -32,13 +29,9 @@ class PreferencesRepository(private val context: Context) {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
             }.getOrDefault(ThemeMode.DARK),
             defaultVideoQuality = runCatching {
-                VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.BEST.name)
-            }.getOrDefault(VideoQualityPreset.BEST),
-            defaultAudioQuality = runCatching {
-                AudioQualityPreset.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQualityPreset.BEST.name)
-            }.getOrDefault(AudioQualityPreset.BEST),
-            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true,
-            useAria2c = prefs[Keys.USE_ARIA2C] ?: true
+                VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.HD_720.name)
+            }.getOrDefault(VideoQualityPreset.HD_720),
+            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true
         )
     }
 
@@ -50,15 +43,7 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.VIDEO_QUALITY] = preset.name }
     }
 
-    suspend fun setAudioQuality(preset: AudioQualityPreset) {
-        context.dataStore.edit { it[Keys.AUDIO_QUALITY] = preset.name }
-    }
-
     suspend fun setEmbedThumbnail(embed: Boolean) {
         context.dataStore.edit { it[Keys.EMBED_THUMBNAIL] = embed }
-    }
-
-    suspend fun setUseAria2c(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.USE_ARIA2C] = enabled }
     }
 }

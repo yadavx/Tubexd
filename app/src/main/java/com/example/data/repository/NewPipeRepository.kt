@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.net.Uri
 import android.util.Log
 import com.example.data.model.ChannelDetails
 import com.example.data.model.ChannelTabInfo
@@ -18,6 +19,12 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+
+data class StreamAndRelated(
+    val streamUrl: String?,
+    val metadata: StreamMetadata? = null,
+    val related: List<StreamMetadata> = emptyList()
+)
 
 data class PagedFeedResult(
     val items: List<StreamMetadata> = emptyList(),
@@ -70,6 +77,99 @@ class NewPipeRepository {
     private val avatarCache = ConcurrentHashMap<String, String>()
 
     /**
+     * Single-call fast extraction via NewPipeExtractor: resolves BOTH the best playable
+     * stream URL (M4A audio / muxed MP4 video) AND related songs from info.relatedItems.
+     */
+    suspend fun resolveStreamAndRelated(
+        videoIdOrUrl: String,
+        audioOnly: Boolean
+    ): Result<StreamAndRelated> = withContext(Dispatchers.IO) {
+        runCatching {
+            val videoUrl = normalizeYouTubeUrl(videoIdOrUrl)
+            val info = StreamInfo.getInfo(youtube, videoUrl)
+            val streamUrl = if (audioOnly) {
+                info.audioStreams
+                    ?.filter { it.isUrl && !it.content.isNullOrBlank() && it.format?.suffix.equals("m4a", ignoreCase = true) }
+                    ?.maxByOrNull { it.averageBitrate }
+                    ?.content
+                    ?: info.audioStreams
+                        ?.filter { it.isUrl && !it.content.isNullOrBlank() }
+                        ?.maxByOrNull { it.averageBitrate }
+                        ?.content
+            } else {
+                info.videoStreams
+                    ?.filter { it.isUrl && !it.content.isNullOrBlank() && it.format?.suffix.equals("mp4", ignoreCase = true) }
+                    ?.maxByOrNull { it.height }
+                    ?.content
+                    ?: info.videoStreams
+                        ?.filter { it.isUrl && !it.content.isNullOrBlank() }
+                        ?.maxByOrNull { it.height }
+                        ?.content
+            }
+
+            val metadata = if (!streamUrl.isNullOrBlank()) {
+                buildMetadataFromStreamInfo(info, videoUrl, streamUrl, audioOnly)
+            } else null
+
+            val related = mapRelatedStreamItems(info.relatedItems, audioOnly)
+            StreamAndRelated(
+                streamUrl = streamUrl,
+                metadata = metadata,
+                related = related
+            )
+        }
+    }
+
+    /**
+     * Dedicated related songs fetcher powered purely by NewPipeExtractor.
+     */
+    suspend fun fetchRelatedSongsWithNewPipe(videoId: String): List<StreamMetadata> =
+        withContext(Dispatchers.IO) {
+            try {
+                val videoUrl = normalizeYouTubeUrl(videoId)
+                val info = StreamInfo.getInfo(youtube, videoUrl)
+                mapRelatedStreamItems(info.relatedItems, audioOnly = true)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    /**
+     * Resolves a direct downloadable HTTP stream URL for M4A audio or muxed MP4 video (respecting maxHeight).
+     */
+    suspend fun resolveDownloadStreamUrl(
+        videoUrlOrId: String,
+        audioOnly: Boolean,
+        maxHeight: Int? = null
+    ): Result<Pair<StreamMetadata, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val videoUrl = normalizeYouTubeUrl(videoUrlOrId)
+            val info = StreamInfo.getInfo(youtube, videoUrl)
+            val streamUrl = if (audioOnly) {
+                pickBestStreamUrl(info.audioStreams, info.videoStreams, audioOnly = true)
+            } else {
+                val candidates = info.videoStreams.orEmpty().filter { it.isUrl && !it.content.isNullOrBlank() }
+                val filtered = if (maxHeight != null) {
+                    candidates.filter { it.height in 1..maxHeight }.ifEmpty { candidates }
+                } else {
+                    candidates
+                }
+                val bestMp4 = filtered
+                    .filter {
+                        val fmt = it.format
+                        fmt?.suffix.equals("mp4", ignoreCase = true) ||
+                            fmt?.mimeType?.contains("mp4", ignoreCase = true) == true
+                    }
+                    .maxByOrNull { it.height }
+                (bestMp4 ?: filtered.maxByOrNull { it.height })?.content
+            } ?: throw IllegalStateException("No direct downloadable stream available for this video.")
+
+            val meta = buildMetadataFromStreamInfo(info, videoUrl, streamUrl, audioOnly)
+            meta to streamUrl
+        }
+    }
+
+    /**
      * Fast direct stream extraction via NewPipeExtractor (~300-600ms, no Python subprocess).
      * - audioOnly = true: prefers highest-bitrate M4A (AAC) audio stream, falling back to any best audio.
      * - audioOnly = false: prefers highest-resolution muxed MP4 video stream, falling back to any best muxed stream.
@@ -86,43 +186,88 @@ class NewPipeRepository {
                 videoStreams = info.videoStreams,
                 audioOnly = audioOnly
             ) ?: throw IllegalStateException("NewPipeExtractor found no playable stream URL.")
-
-            val bestThumb = info.thumbnails
-                .maxByOrNull { it.height }
-                ?.url
-                ?.takeIf { it.isNotBlank() }
-            val avatarUrl = info.uploaderAvatars
-                .sortedByDescending { it.width.coerceAtLeast(it.height) }
-                .firstOrNull { !it.url.isNullOrBlank() }
-                ?.url
-                ?.trim()
-                ?.takeIf { it.startsWith("http") }
-            val uploaderName = info.uploaderName?.takeIf { it.isNotBlank() } ?: "Creator"
-            val channelUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
-            if (avatarUrl != null) {
-                if (channelUrl != null) avatarCache[channelUrl] = avatarUrl
-                avatarCache[uploaderName.lowercase(Locale.US)] = avatarUrl
-            }
-
-            StreamMetadata(
-                id = info.id?.takeIf { it.isNotBlank() } ?: YtMusicRepository.extractVideoId(videoUrl),
-                sourceUrl = info.url?.takeIf { it.isNotBlank() } ?: videoUrl,
-                directPlayUrl = chosenUrl,
-                title = info.name?.takeIf { it.isNotBlank() } ?: "Untitled Video",
-                uploader = uploaderName,
-                thumbnailUrl = bestThumb,
-                durationSec = info.duration.coerceAtLeast(0L),
-                viewCount = info.viewCount.coerceAtLeast(0L),
-                description = info.description?.content.orEmpty(),
-                isAudioOnly = audioOnly,
-                extractor = "NewPipeExtractor",
-                uploaderAvatarUrl = avatarUrl
-                    ?: channelUrl?.let { avatarCache[it] }
-                    ?: avatarCache[uploaderName.lowercase(Locale.US)],
-                uploaderUrl = channelUrl,
-                isUploaderVerified = info.isUploaderVerified
-            )
+            buildMetadataFromStreamInfo(info, videoUrl, chosenUrl, audioOnly)
         }
+    }
+
+    private fun buildMetadataFromStreamInfo(
+        info: StreamInfo,
+        videoUrl: String,
+        chosenUrl: String,
+        audioOnly: Boolean
+    ): StreamMetadata {
+        val bestThumb = info.thumbnails
+            .maxByOrNull { it.height }
+            ?.url
+            ?.takeIf { it.isNotBlank() }
+        val avatarUrl = info.uploaderAvatars
+            .sortedByDescending { it.width.coerceAtLeast(it.height) }
+            .firstOrNull { !it.url.isNullOrBlank() }
+            ?.url
+            ?.trim()
+            ?.takeIf { it.startsWith("http") }
+        val uploaderName = info.uploaderName?.takeIf { it.isNotBlank() } ?: "Creator"
+        val channelUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
+        if (avatarUrl != null) {
+            if (channelUrl != null) avatarCache[channelUrl] = avatarUrl
+            avatarCache[uploaderName.lowercase(Locale.US)] = avatarUrl
+        }
+
+        return StreamMetadata(
+            id = info.id?.takeIf { it.isNotBlank() } ?: extractVideoIdFromUri(videoUrl) ?: YtMusicRepository.extractVideoId(videoUrl),
+            sourceUrl = info.url?.takeIf { it.isNotBlank() } ?: videoUrl,
+            directPlayUrl = chosenUrl,
+            title = info.name?.takeIf { it.isNotBlank() } ?: "Untitled Video",
+            uploader = uploaderName,
+            thumbnailUrl = bestThumb,
+            durationSec = info.duration.coerceAtLeast(0L),
+            viewCount = info.viewCount.coerceAtLeast(0L),
+            description = info.description?.content.orEmpty(),
+            isAudioOnly = audioOnly,
+            extractor = "NewPipeExtractor",
+            uploaderAvatarUrl = avatarUrl
+                ?: channelUrl?.let { avatarCache[it] }
+                ?: avatarCache[uploaderName.lowercase(Locale.US)],
+            uploaderUrl = channelUrl,
+            isUploaderVerified = info.isUploaderVerified
+        )
+    }
+
+    private fun mapRelatedStreamItems(
+        rawItems: List<*>?,
+        audioOnly: Boolean
+    ): List<StreamMetadata> {
+        return rawItems.orEmpty()
+            .filterIsInstance<StreamInfoItem>()
+            .mapNotNull { item ->
+                val rawUrl = item.url.orEmpty()
+                val id = extractVideoIdFromUri(rawUrl) ?: return@mapNotNull null
+                val thumbUrl = item.thumbnails.maxByOrNull { it.height }?.url
+                    ?: item.thumbnails.firstOrNull()?.url
+                val durationLabel = if (item.duration > 0L) formatDuration(item.duration) else ""
+                StreamMetadata(
+                    id = id,
+                    sourceUrl = if (rawUrl.startsWith("http")) rawUrl else "https://www.youtube.com/watch?v=$id",
+                    title = item.name.orEmpty().ifBlank { "Untitled" },
+                    uploader = item.uploaderName?.takeIf { it.isNotBlank() } ?: "Unknown",
+                    thumbnailUrl = thumbUrl?.takeIf { it.isNotBlank() },
+                    durationSec = item.duration.coerceAtLeast(0L),
+                    durationLabel = durationLabel.ifBlank { null },
+                    viewCount = item.viewCount.coerceAtLeast(0L),
+                    isAudioOnly = audioOnly,
+                    uploaderUrl = item.uploaderUrl?.takeIf { it.isNotBlank() },
+                    isUploaderVerified = item.isUploaderVerified
+                )
+            }
+            .distinctBy { it.id }
+    }
+
+    private fun extractVideoIdFromUri(url: String): String? {
+        if (url.isBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(url)
+            uri.getQueryParameter("v") ?: uri.lastPathSegment
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
     suspend fun resolveFastStreamUrl(

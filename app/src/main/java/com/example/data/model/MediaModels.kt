@@ -2,10 +2,9 @@ package com.example.data.model
 
 enum class FormatType {
     VIDEO_MP4,
-    AUDIO_MP3,
     AUDIO_M4A;
 
-    val isAudio: Boolean get() = this == AUDIO_MP3 || this == AUDIO_M4A
+    val isAudio: Boolean get() = this == AUDIO_M4A
 }
 
 enum class DownloadStatus {
@@ -23,59 +22,21 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System")
 }
 
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
+
 enum class VideoQualityPreset(
     val label: String,
     val badge: String,
-    val formatSelector: String,
-    val sortSelector: String? = null
+    val maxHeight: Int? = null
 ) {
-    BEST(
-        label = "Best Available",
-        badge = "MAX",
-        formatSelector = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-    ),
-    FHD_1080(
-        label = "Full HD 1080p",
-        badge = "1080p",
-        formatSelector = "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best"
-    ),
-    HD_720(
-        label = "HD 720p",
-        badge = "720p",
-        formatSelector = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best"
-    ),
-    MP4_720P_SMALL(
-        label = "720p VP9 (Small MP4)",
-        badge = "720p Small",
-        formatSelector = "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
-        sortSelector = "res:720,vcodec:vp9,acodec:aac"
-    ),
-    SD_480(
-        label = "Standard 480p",
-        badge = "480p",
-        formatSelector = "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best"
-    ),
-    LOW_360(
-        label = "Data Saver 360p",
-        badge = "360p",
-        formatSelector = "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/best[height<=360][ext=mp4]/best"
-    )
-}
-
-enum class AudioQualityPreset(val label: String, val bitrateBadge: String, val ytDlpValue: String) {
-    BEST(label = "Studio Best", bitrateBadge = "~320 kbps", ytDlpValue = "0"),
-    HIGH(label = "High Quality", bitrateBadge = "~192 kbps", ytDlpValue = "2"),
-    STANDARD(label = "Compact", bitrateBadge = "~128 kbps", ytDlpValue = "5")
-}
-
-sealed interface EngineStatus {
-    data object Initializing : EngineStatus
-    data class Ready(
-        val ytDlpVersion: String,
-        val ffmpegReady: Boolean,
-        val aria2Ready: Boolean = false
-    ) : EngineStatus
-    data class Error(val message: String) : EngineStatus
+    BEST(label = "Best Muxed", badge = "MAX", maxHeight = null),
+    HD_720(label = "HD 720p", badge = "720p", maxHeight = 720),
+    SD_480(label = "Standard 480p", badge = "480p", maxHeight = 480),
+    LOW_360(label = "Data Saver 360p", badge = "360p", maxHeight = 360)
 }
 
 data class StreamMetadata(
@@ -102,19 +63,14 @@ data class StreamMetadata(
 
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
-    val defaultAudioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
-    val embedThumbnail: Boolean = true,
-    val useAria2c: Boolean = true
+    val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
+    val embedThumbnail: Boolean = true
 )
 
 data class DownloadRequestConfig(
     val metadata: StreamMetadata,
     val formatType: FormatType,
-    val videoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
-    val audioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
-    val embedThumbnail: Boolean = true,
-    val useAria2c: Boolean = true
+    val videoQuality: VideoQualityPreset = VideoQualityPreset.HD_720
 )
 
 data class ProgressSnapshot(
@@ -157,4 +113,3 @@ data class ChannelDetails(
     val isVerified: Boolean = false,
     val tabs: List<ChannelTabInfo> = emptyList()
 )
-

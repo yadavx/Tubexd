@@ -101,7 +101,6 @@ fun StreamVaultApp(
     onFullscreenChanged: (Boolean) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val engineStatus by viewModel.engineStatus.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val downloads by viewModel.allDownloads.collectAsStateWithLifecycle()
     val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
@@ -185,38 +184,23 @@ fun StreamVaultApp(
                     )
                     when (uiState.currentDestination) {
                         AppDestination.HOME -> HomeScreen(
-                            uiState = uiState,
-                            engineStatus = engineStatus,
+                            musicState = uiState.musicState,
                             recentHistory = history,
-                            isDarkTheme = isDarkTheme,
                             bottomContentPadding = bottomPad,
-                            onOpenSearch = viewModel::openSearchScreen,
-                            onSelectCategory = viewModel::selectCategory,
-                            onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
-                            onChannelClick = viewModel::openChannel,
-                            onOpenDownloadSheet = viewModel::openDownloadSheet,
-                            onQuickAudioDownload = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
-                            onToggleBookmark = viewModel::toggleBookmark,
-                            onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl,
+                            onRefreshMusicHome = { viewModel.loadMusicHome(forceRefresh = true) },
+                            onLoadMoreMusicHome = viewModel::loadMoreMusicHomeSections,
+                            onSelectChip = viewModel::selectMusicChip,
+                            onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                            onStartRadio = viewModel::startRadioFromSong,
+                            onOpenLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
+                            onOpenAlbum = viewModel::openAlbumFromDiscover,
+                            onOpenPlaylist = viewModel::openPlaylistFromDiscover,
+                            onOpenArtist = viewModel::openArtistFromDiscover,
+                            onOpenBrowseLink = viewModel::openBrowseLinkFromDiscover,
                             onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
-                            onRefreshFeed = { viewModel.loadHomeFeed(forceRefresh = true) },
-                            onLoadMoreHome = viewModel::loadMoreHomeFeed,
-                            onLoadMoreSelectedKiosk = viewModel::loadMoreSelectedKiosk,
-                            onLoadMoreMusic = viewModel::loadMoreMusicShelf,
-                            onLoadMoreGaming = viewModel::loadMoreGamingShelf,
-                            onLoadMoreMovies = viewModel::loadMoreMoviesShelf,
-                            onLoadMorePodcasts = viewModel::loadMorePodcastsShelf,
-                            onLoadMoreLive = viewModel::loadMoreLiveShelf,
-                            onRetryEngine = viewModel::retryEngineInit,
-                            onToggleTheme = viewModel::cycleThemeQuick,
-                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
-                            onPlayExploreSong = { song, queue -> viewModel.playMusicSong(song, queue) },
-                            onStartExploreRadio = viewModel::startRadioFromSong,
-                            onOpenExploreLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
-                            onOpenExploreAlbum = viewModel::openAlbumFromDiscover,
-                            onOpenExplorePlaylist = viewModel::openPlaylistFromDiscover,
-                            onOpenExploreArtist = viewModel::openArtistFromDiscover,
-                            onOpenExploreBrowseLink = viewModel::openBrowseLinkFromDiscover
+                            onDownloadAudio = { viewModel.quickDownload(it, FormatType.AUDIO_M4A) },
+                            onOpenDownloadSheet = viewModel::openDownloadSheet,
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
                         )
 
                         AppDestination.MUSIC -> MusicScreen(
@@ -295,18 +279,12 @@ fun StreamVaultApp(
 
                         AppDestination.SETTINGS -> SettingsScreen(
                             preferences = preferences,
-                            engineStatus = engineStatus,
-                            isUpdatingEngine = uiState.isUpdatingEngine,
                             displayDownloadPath = uiState.displayDownloadPath,
                             savedCookieCount = uiState.savedCookieCount,
                             bottomContentPadding = bottomPad,
                             onSelectTheme = viewModel::setThemeMode,
                             onSelectVideoQuality = viewModel::setDefaultVideoQuality,
-                            onSelectAudioQuality = viewModel::setDefaultAudioQuality,
                             onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
-                            onToggleAria2c = viewModel::setUseAria2c,
-                            onUpdateEngine = viewModel::updateYtDlpEngine,
-                            onRetryInit = viewModel::retryEngineInit,
                             onSaveCookies = viewModel::saveCookiesFromManager,
                             onClearCookies = viewModel::clearYouTubeCookies,
                             onBack = { viewModel.selectDestination(AppDestination.HOME) }
@@ -423,11 +401,13 @@ fun StreamVaultApp(
                     onSeekBy = viewModel.playerController::seekBy,
                     onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
                     onDownloadClick = { viewModel.openDownloadSheet(media) },
-                    onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_MP3) },
+                    onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_M4A) },
                     onToggleBookmark = { viewModel.toggleBookmark(media) },
                     queue = uiState.playbackQueue,
                     currentQueueIndex = uiState.currentQueueIndex,
                     autoPlayNext = uiState.autoPlayNext,
+                    isShuffleEnabled = uiState.isShuffleEnabled,
+                    repeatMode = uiState.repeatMode,
                     queueSourceLabel = uiState.queueSourceLabel,
                     lyricsData = uiState.musicState.lyricsData,
                     isLoadingLyrics = uiState.musicState.isLoadingLyrics,
@@ -437,6 +417,8 @@ fun StreamVaultApp(
                     hasMoreRelated = uiState.musicState.hasMoreRadio,
                     relatedError = uiState.musicState.radioError,
                     onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeatMode = viewModel::cycleRepeatMode,
                     onPlayQueueIndex = viewModel::playQueueIndex,
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveQueueItem = viewModel::removeQueueItem,
@@ -477,7 +459,7 @@ fun StreamVaultApp(
                 },
                 onDownloadAudio = {
                     overlayActionItem = null
-                    viewModel.quickDownload(item, FormatType.AUDIO_MP3)
+                    viewModel.quickDownload(item, FormatType.AUDIO_M4A)
                 },
                 onToggleBookmark = {
                     overlayActionItem = null
@@ -502,14 +484,11 @@ fun StreamVaultApp(
                 preferences = preferences,
                 displayDownloadPath = uiState.displayDownloadPath,
                 onDismiss = viewModel::dismissDownloadSheet,
-                onStartDownload = { format, videoQ, audioQ, embedThumb, useAria2c ->
+                onStartDownload = { format, videoQ ->
                     viewModel.startDownload(
                         metadata = target,
                         formatType = format,
-                        videoQuality = videoQ,
-                        audioQuality = audioQ,
-                        embedThumbnail = embedThumb,
-                        useAria2c = useAria2c
+                        videoQuality = videoQ
                     )
                 }
             )
