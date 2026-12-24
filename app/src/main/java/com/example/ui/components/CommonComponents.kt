@@ -1,11 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,14 +49,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -67,6 +83,9 @@ import com.example.player.PlayerPlaybackState
 import com.example.ui.theme.BrandFontFamily
 import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun BrandWordmark(modifier: Modifier = Modifier) {
@@ -451,12 +470,63 @@ fun MiniPlayerBar(
     playbackState: PlayerPlaybackState,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onPlayNext: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+
+    val isRunning = playbackState.isPlaying && !playbackState.isBuffering
+
+    // Smoothly rotating circular artwork that pauses cleanly in place
+    val rotationAnim = remember { Animatable(0f) }
+    LaunchedEffect(media.id) {
+        rotationAnim.snapTo(0f)
+    }
+    LaunchedEffect(isRunning, media.id) {
+        if (isRunning) {
+            while (true) {
+                val start = rotationAnim.value % 360f
+                rotationAnim.snapTo(start)
+                rotationAnim.animateTo(
+                    targetValue = start + 360f,
+                    animationSpec = tween(durationMillis = 14000, easing = LinearEasing)
+                )
+            }
+        }
+    }
+
+    // Animated circular wavy seek ring phase
+    val waveTransition = rememberInfiniteTransition(label = "mini_ring_wave")
+    val wavePhase by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mini_ring_phase"
+    )
+    val waveAmpFactor by animateFloatAsState(
+        targetValue = if (isRunning) 1f else 0f,
+        animationSpec = tween(durationMillis = 320),
+        label = "mini_ring_amp"
+    )
+
+    // Expressive morphing Play/Pause shape (rounded square when playing ↔ circle when paused)
+    val playCorner by animateDpAsState(
+        targetValue = if (playbackState.isPlaying) 12.dp else 21.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "mini_play_morph_corner"
+    )
+
+    val activeRingColor = MaterialTheme.colorScheme.primary
+    val inactiveRingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
 
     Surface(
         modifier = modifier
@@ -467,46 +537,91 @@ fun MiniPlayerBar(
             .testTag("mini_player_bar"),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
-        shadowElevation = 3.dp,
+        shadowElevation = 4.dp,
         shape = CircleShape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Circular rotating artwork wrapped inside an animated wavy progress ring
             Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                modifier = Modifier.size(54.dp),
+                contentAlignment = Alignment.Center
             ) {
-                val hdThumb = media.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
-                if (media.isAudioOnly && hdThumb.isNullOrBlank()) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_audio_disc),
-                        contentDescription = stringResource(R.string.cd_audio_art),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 2.6.dp.toPx()
+                    val baseRadius = (size.minDimension / 2f) - 2.6.dp.toPx()
+                    val center = Offset(size.width / 2f, size.height / 2f)
+
+                    // Subtle full background ring
+                    drawCircle(
+                        color = inactiveRingColor,
+                        radius = baseRadius,
+                        center = center,
+                        style = Stroke(width = strokePx)
                     )
-                } else if (!hdThumb.isNullOrBlank()) {
-                    AsyncImage(
-                        model = hdThumb,
-                        contentDescription = stringResource(R.string.cd_video_thumbnail),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_hero_banner),
-                        contentDescription = stringResource(R.string.cd_video_thumbnail),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+
+                    // Active clockwise wavy progress arc starting at 12 o'clock (-90°)
+                    val sweepDeg = (progress.coerceIn(0f, 1f) * 360f).coerceAtLeast(if (isRunning) 18f else 0f)
+                    if (sweepDeg > 1f) {
+                        val path = Path()
+                        val startRad = -PI / 2.0
+                        val sweepRad = sweepDeg * (PI / 180.0)
+                        val segments = (sweepDeg * 0.8f).toInt().coerceIn(16, 180)
+                        val waveCount = 10.0
+                        val maxAmp = 1.6.dp.toPx() * waveAmpFactor
+
+                        for (i in 0..segments) {
+                            val t = i.toDouble() / segments.toDouble()
+                            val angle = startRad + sweepRad * t
+                            val r = baseRadius + (sin(angle * waveCount - wavePhase) * maxAmp).toFloat()
+                            val x = center.x + (cos(angle) * r).toFloat()
+                            val y = center.y + (sin(angle) * r).toFloat()
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = activeRingColor,
+                            style = Stroke(
+                                width = strokePx,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer { rotationZ = rotationAnim.value }
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    val hdThumb = media.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+                    if (!hdThumb.isNullOrBlank()) {
+                        AsyncImage(
+                            model = hdThumb,
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_audio_disc),
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+
+            Spacer(modifier = Modifier.width(10.dp))
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = media.title,
@@ -517,49 +632,60 @@ fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (media.isAudioOnly) "Audio · ${media.uploader}" else media.uploader,
+                    text = media.uploader,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (media.localFilePath.isNullOrBlank()) {
-                DirectSongDownloadButton(
-                    metadata = media.copy(isAudioOnly = true),
-                    idleTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    completedTint = MaterialTheme.colorScheme.primary
-                )
-            }
-            // Play/Pause button wrapped in circular playback progress ring
-            Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = { progress },
-                    strokeWidth = 2.5.dp,
+
+            // Morphing rounded-square Play/Pause button (48.dp touch target)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(onClick = onTogglePlayPause)
+                    .testTag("mini_player_toggle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(playCorner),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(40.dp)
-                )
-                IconButton(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier.testTag("mini_player_toggle")
                 ) {
-                    if (playbackState.isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Box(contentAlignment = Alignment.Center) {
+                        if (playbackState.isBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.cd_play_pause),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
+
+            // Next track button
+            IconButton(
+                onClick = onPlayNext,
+                modifier = Modifier.testTag("mini_player_next")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.cd_next_video),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            // Close mini-player button
             IconButton(
                 onClick = onClose,
                 modifier = Modifier.testTag("mini_player_close")
@@ -567,9 +693,11 @@ fun MiniPlayerBar(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_close_player),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
     }
 }
+

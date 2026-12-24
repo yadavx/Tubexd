@@ -1,0 +1,308 @@
+package com.example.ui.theme
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+/**
+ * Harmonious Material 3 Expressive tonal palette extracted strictly
+ * from the currently playing song's cover art.
+ */
+data class CoverPalette(
+    val background: Color,
+    val onBackground: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val tertiary: Color,
+    val onTertiary: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
+    val surface: Color,
+    val surfaceVariant: Color,
+    val surfaceContainerLowest: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val outline: Color,
+    val outlineVariant: Color
+)
+
+val DefaultCoverPalette = CoverPalette(
+    background = Color(0xFFEAE5DA),
+    onBackground = Color(0xFF2B261C),
+    primary = Color(0xFF53482F),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFDAD1BD),
+    onPrimaryContainer = Color(0xFF2B261C),
+    secondary = Color(0xFF625B4A),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDFD7C6),
+    onSecondaryContainer = Color(0xFF2B261C),
+    tertiary = Color(0xFF3E5641),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFCEDEC9),
+    onTertiaryContainer = Color(0xFF1A2A1C),
+    surface = Color(0xFFFAF8F3),
+    surfaceVariant = Color(0xFFEAE7DF),
+    surfaceContainerLowest = Color(0xFFFCFBF7),
+    surfaceContainerLow = Color(0xFFF6F3EC),
+    surfaceContainer = Color(0xFFFAF8F3),
+    surfaceContainerHigh = Color(0xFFF2EEE5),
+    surfaceContainerHighest = Color(0xFFE6E0D3),
+    onSurface = Color(0xFF2B261C),
+    onSurfaceVariant = Color(0xFF5B5342),
+    outline = Color(0xFF8C826D),
+    outlineVariant = Color(0xFFCFC7B6)
+)
+
+/**
+ * Provides the currently active animated [CoverPalette] across the composition tree.
+ * Null when no song cover is active.
+ */
+val LocalCoverPalette = compositionLocalOf<CoverPalette?> { null }
+
+private val paletteCache = object : LinkedHashMap<String, CoverPalette>(24, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverPalette>?): Boolean {
+        return size > 24
+    }
+}
+
+suspend fun extractCoverPalette(
+    context: Context,
+    imageUrl: String
+): CoverPalette? = withContext(Dispatchers.IO) {
+    synchronized(paletteCache) {
+        paletteCache[imageUrl]?.let { return@withContext it }
+    }
+
+    runCatching {
+        val loader = ImageLoader(context)
+        val request = ImageRequest.Builder(context)
+            .data(imageUrl)
+            .allowHardware(false)
+            .size(72, 72)
+            .build()
+        val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+        val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+
+        var bestScore = -1f
+        var bestColor: Int? = null
+        var sumR = 0L
+        var sumG = 0L
+        var sumB = 0L
+        var count = 0
+        val hsv = FloatArray(3)
+
+        val step = 2
+        for (y in 0 until bitmap.height step step) {
+            for (x in 0 until bitmap.width step step) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                sumR += r
+                sumG += g
+                sumB += b
+                count++
+
+                android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                val sat = hsv[1]
+                val v = hsv[2]
+                if (v in 0.24f..0.96f && sat > 0.14f) {
+                    val vScore = 1f - abs(v - 0.66f)
+                    val score = sat * 1.65f + vScore
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestColor = pixel
+                    }
+                }
+            }
+        }
+
+        if (count == 0) return@runCatching null
+        val avgColorInt = android.graphics.Color.rgb(
+            (sumR / count).toInt(),
+            (sumG / count).toInt(),
+            (sumB / count).toInt()
+        )
+        val seedInt = bestColor ?: avgColorInt
+        val seedHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(seedInt, seedHsv)
+
+        val hue = seedHsv[0]
+        val isNearlyNeutral = seedHsv[1] < 0.08f
+        val tertiaryHue = hue + 75f
+
+        fun colorFromHsv(h: Float, s: Float, v: Float): Color {
+            val wrapped = ((h % 360f) + 360f) % 360f
+            return Color(
+                android.graphics.Color.HSVToColor(
+                    floatArrayOf(wrapped, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))
+                )
+            )
+        }
+
+        val bgSat = if (isNearlyNeutral) 0.05f else seedHsv[1].coerceIn(0.32f, 0.44f)
+        val background = colorFromHsv(hue, bgSat, 0.92f)
+        val onBackground = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.78f, 0.25f)
+        val onSurfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.48f, 0.37f)
+        val primary = colorFromHsv(hue, if (isNearlyNeutral) 0.12f else 0.84f, 0.35f)
+        val primaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.38f, 0.83f)
+        val secondary = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.40f, 0.40f)
+        val secondaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.09f else 0.34f, 0.85f)
+        val tertiary = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.22f else 0.34f, 0.34f)
+        val tertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.14f else 0.26f, 0.86f)
+        val onTertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.20f else 0.56f, 0.20f)
+        val surface = colorFromHsv(hue, if (isNearlyNeutral) 0.02f else 0.045f, 0.99f)
+        val surfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.08f, 0.92f)
+        val surfaceContainerLowest = colorFromHsv(hue, if (isNearlyNeutral) 0.015f else 0.03f, 0.995f)
+        val surfaceContainerLow = colorFromHsv(hue, if (isNearlyNeutral) 0.03f else 0.06f, 0.975f)
+        val surfaceContainer = surface
+        val surfaceContainerHigh = colorFromHsv(hue, if (isNearlyNeutral) 0.05f else 0.09f, 0.96f)
+        val surfaceContainerHighest = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.18f, 0.89f)
+        val outline = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.30f, 0.54f)
+        val outlineVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.26f, 0.78f)
+
+        val palette = CoverPalette(
+            background = background,
+            onBackground = onBackground,
+            primary = primary,
+            onPrimary = Color.White,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onBackground,
+            secondary = secondary,
+            onSecondary = Color.White,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onBackground,
+            tertiary = tertiary,
+            onTertiary = Color.White,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onTertiaryContainer,
+            surface = surface,
+            surfaceVariant = surfaceVariant,
+            surfaceContainerLowest = surfaceContainerLowest,
+            surfaceContainerLow = surfaceContainerLow,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceContainerHigh,
+            surfaceContainerHighest = surfaceContainerHighest,
+            onSurface = onBackground,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = outline,
+            outlineVariant = outlineVariant
+        )
+        synchronized(paletteCache) {
+            paletteCache[imageUrl] = palette
+        }
+        palette
+    }.getOrNull()
+}
+
+@Composable
+fun rememberAnimatedCoverPalette(target: CoverPalette): CoverPalette {
+    val spec = tween<Color>(durationMillis = 520)
+    val bg by animateColorAsState(target.background, spec, label = "cp_bg")
+    val onBg by animateColorAsState(target.onBackground, spec, label = "cp_on_bg")
+    val primary by animateColorAsState(target.primary, spec, label = "cp_primary")
+    val onPrimary by animateColorAsState(target.onPrimary, spec, label = "cp_on_primary")
+    val primaryContainer by animateColorAsState(target.primaryContainer, spec, label = "cp_primary_c")
+    val onPrimaryContainer by animateColorAsState(target.onPrimaryContainer, spec, label = "cp_on_primary_c")
+    val secondary by animateColorAsState(target.secondary, spec, label = "cp_secondary")
+    val onSecondary by animateColorAsState(target.onSecondary, spec, label = "cp_on_secondary")
+    val secondaryContainer by animateColorAsState(target.secondaryContainer, spec, label = "cp_secondary_c")
+    val onSecondaryContainer by animateColorAsState(target.onSecondaryContainer, spec, label = "cp_on_secondary_c")
+    val tertiary by animateColorAsState(target.tertiary, spec, label = "cp_tertiary")
+    val onTertiary by animateColorAsState(target.onTertiary, spec, label = "cp_on_tertiary")
+    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, spec, label = "cp_tertiary_c")
+    val onTertiaryContainer by animateColorAsState(target.onTertiaryContainer, spec, label = "cp_on_tertiary_c")
+    val surface by animateColorAsState(target.surface, spec, label = "cp_surface")
+    val surfaceVariant by animateColorAsState(target.surfaceVariant, spec, label = "cp_surface_v")
+    val scLowest by animateColorAsState(target.surfaceContainerLowest, spec, label = "cp_sc_lowest")
+    val scLow by animateColorAsState(target.surfaceContainerLow, spec, label = "cp_sc_low")
+    val sc by animateColorAsState(target.surfaceContainer, spec, label = "cp_sc")
+    val scHigh by animateColorAsState(target.surfaceContainerHigh, spec, label = "cp_sc_high")
+    val scHighest by animateColorAsState(target.surfaceContainerHighest, spec, label = "cp_sc_highest")
+    val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, spec, label = "cp_on_sv")
+    val outline by animateColorAsState(target.outline, spec, label = "cp_outline")
+    val outlineVariant by animateColorAsState(target.outlineVariant, spec, label = "cp_outline_v")
+
+    return CoverPalette(
+        background = bg,
+        onBackground = onBg,
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        surface = surface,
+        surfaceVariant = surfaceVariant,
+        surfaceContainerLowest = scLowest,
+        surfaceContainerLow = scLow,
+        surfaceContainer = sc,
+        surfaceContainerHigh = scHigh,
+        surfaceContainerHighest = scHighest,
+        onSurface = onBg,
+        onSurfaceVariant = onSurfaceVariant,
+        outline = outline,
+        outlineVariant = outlineVariant
+    )
+}
+
+fun CoverPalette.toColorScheme(): ColorScheme = lightColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    secondary = secondary,
+    onSecondary = onSecondary,
+    secondaryContainer = secondaryContainer,
+    onSecondaryContainer = onSecondaryContainer,
+    tertiary = tertiary,
+    onTertiary = onTertiary,
+    tertiaryContainer = tertiaryContainer,
+    onTertiaryContainer = onTertiaryContainer,
+    background = background,
+    onBackground = onBackground,
+    surface = surface,
+    onSurface = onSurface,
+    surfaceVariant = surfaceVariant,
+    onSurfaceVariant = onSurfaceVariant,
+    surfaceContainerLowest = surfaceContainerLowest,
+    surfaceContainerLow = surfaceContainerLow,
+    surfaceContainer = surfaceContainer,
+    surfaceContainerHigh = surfaceContainerHigh,
+    surfaceContainerHighest = surfaceContainerHighest,
+    outline = outline,
+    outlineVariant = outlineVariant,
+    error = StatusErrorRed,
+    onError = Color.White
+)

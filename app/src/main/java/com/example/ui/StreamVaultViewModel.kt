@@ -899,61 +899,93 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    // ---- Real YouTube Channel View UI ----
+    // ---- Direct YouTube Music Artist Navigation (legacy YouTube channel overlay removed) ----
 
     fun openChannel(item: StreamMetadata) {
-        val url = item.uploaderUrl?.takeIf { it.isNotBlank() } ?: return
-        openChannel(url = url, name = item.uploader, avatarUrl = item.uploaderAvatarUrl)
-    }
-
-    fun openChannel(url: String, name: String, avatarUrl: String? = null) {
-        channelTabHandlers = emptyMap()
-        channelNextPage = null
+        val rawUrl = item.uploaderUrl.orEmpty()
+        val channelId = extractYtChannelId(rawUrl)
+        if (!channelId.isNullOrBlank()) {
+            _uiState.update { it.copy(isPlayerExpanded = false, isFullscreen = false, channelOverlay = null) }
+            openArtistFromDiscover(channelId)
+            return
+        }
+        val artistQuery = item.uploader
+            .substringBefore(",")
+            .substringBefore("&")
+            .substringBefore("feat.")
+            .substringBefore("ft.")
+            .trim()
+        if (artistQuery.isBlank() || artistQuery.equals("YouTube Music", ignoreCase = true)) {
+            viewModelScope.launch { _events.emit("Artist profile not available") }
+            return
+        }
         _uiState.update {
             it.copy(
+                currentDestination = AppDestination.HOME,
                 isPlayerExpanded = false,
                 isFullscreen = false,
-                channelOverlay = ChannelOverlayState(
-                    channelUrl = url,
-                    previewName = name,
-                    previewAvatarUrl = avatarUrl,
-                    isLoadingChannel = true
-                )
+                isSearchScreenOpen = false,
+                channelOverlay = null
+            )
+        }
+        loadMusicHome()
+        updateMusic {
+            it.copy(
+                isLoadingArtist = true,
+                activeArtistPage = null,
+                artistError = null,
+                activeAlbumPage = null,
+                activePlaylistPage = null
             )
         }
         viewModelScope.launch {
-            val result = repository.loadChannel(url)
-            result.fold(
-                onSuccess = { loaded ->
-                    if (_uiState.value.channelOverlay?.channelUrl != url) return@fold
-                    channelTabHandlers = loaded.tabHandlers
-                    channelNextPage = loaded.initialFeed.nextPage
-                    _uiState.update { current ->
-                        current.copy(
-                            channelOverlay = current.channelOverlay?.copy(
-                                details = loaded.details,
-                                activeTabId = loaded.initialTabId,
-                                videos = loaded.initialFeed.items,
-                                isLoadingChannel = false,
-                                hasMore = loaded.initialFeed.hasNextPage,
-                                errorMessage = null
-                            )
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    if (_uiState.value.channelOverlay?.channelUrl != url) return@fold
-                    _uiState.update { current ->
-                        current.copy(
-                            channelOverlay = current.channelOverlay?.copy(
-                                isLoadingChannel = false,
-                                errorMessage = error.message ?: "Could not load channel right now."
-                            )
-                        )
-                    }
+            val found = ytMusicRepository.search(artistQuery, SearchFilter.ARTISTS)
+                .getOrNull()
+                ?.items
+                ?.filterIsInstance<com.metrolist.innertubex.pages.ArtistItem>()
+                ?.firstOrNull()
+            if (found != null && found.id.isNotBlank()) {
+                openArtist(found.id)
+            } else {
+                updateMusic {
+                    it.copy(
+                        isLoadingArtist = false,
+                        artistError = "Could not find $artistQuery on YouTube Music."
+                    )
                 }
-            )
+            }
         }
+    }
+
+    fun openChannel(url: String, name: String, avatarUrl: String? = null) {
+        openChannel(
+            StreamMetadata(
+                id = "",
+                sourceUrl = "",
+                title = name,
+                uploader = name,
+                uploaderUrl = url,
+                uploaderAvatarUrl = avatarUrl,
+                isAudioOnly = true
+            )
+        )
+    }
+
+    private fun extractYtChannelId(url: String): String? {
+        if (url.isBlank()) return null
+        val trimmed = url.trim()
+        if (trimmed.startsWith("UC") && trimmed.length >= 16 && !trimmed.contains("/")) {
+            return trimmed
+        }
+        val marker = "/channel/"
+        val idx = trimmed.indexOf(marker)
+        if (idx >= 0) {
+            return trimmed.substring(idx + marker.length)
+                .substringBefore("/")
+                .substringBefore("?")
+                .takeIf { it.isNotBlank() }
+        }
+        return null
     }
 
     fun retryChannel() {
@@ -1223,17 +1255,19 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         item: StreamMetadata,
         startPositionMs: Long = 0L,
         queue: List<StreamMetadata>? = null,
-        preferAudio: Boolean = item.isAudioOnly
+        preferAudio: Boolean = true
     ) {
-        if (!item.localFilePath.isNullOrBlank()) {
-            playOfflineMetadata(item, startPositionMs, queue)
+        val audioItem = item.copy(isAudioOnly = true)
+        val audioQueue = queue?.map { it.copy(isAudioOnly = true) }
+        if (!audioItem.localFilePath.isNullOrBlank()) {
+            playOfflineMetadata(audioItem, startPositionMs, audioQueue)
         } else {
             playFromUrl(
-                url = item.sourceUrl,
-                preview = item,
+                url = audioItem.sourceUrl,
+                preview = audioItem,
                 startPositionMs = startPositionMs,
-                queue = queue,
-                preferAudio = preferAudio
+                queue = audioQueue,
+                preferAudio = true
             )
         }
     }
@@ -1242,7 +1276,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val queue = _uiState.value.playbackQueue
         if (index !in queue.indices) return
         val next = queue[index]
-        playMetadata(item = next, startPositionMs = 0L, queue = queue, preferAudio = next.isAudioOnly)
+        playMetadata(item = next, startPositionMs = 0L, queue = queue, preferAudio = true)
     }
 
     fun playNextInQueue() {

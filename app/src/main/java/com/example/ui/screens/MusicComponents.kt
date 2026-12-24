@@ -868,6 +868,12 @@ fun YtMusicBottomTabs(
     currentPositionMs: Long,
     initialTab: Int = 0,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    onSurfaceColor: Color = Color.White,
+    mutedTextColor: Color = onSurfaceColor.copy(alpha = 0.65f),
+    surfaceCardColor: Color = Color.White.copy(alpha = 0.08f),
+    activeCardColor: Color = accentColor.copy(alpha = 0.24f),
+    draggingCardColor: Color = onSurfaceColor.copy(alpha = 0.14f),
+    dividerColor: Color = onSurfaceColor.copy(alpha = 0.12f),
     onToggleAutoPlay: () -> Unit,
     onPlayQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
@@ -884,7 +890,8 @@ fun YtMusicBottomTabs(
     Column(modifier = modifier.fillMaxSize()) {
         SecondaryTabRow(
             selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            divider = { HorizontalDivider(thickness = 0.5.dp, color = dividerColor) }
         ) {
             tabs.forEachIndexed { index, title ->
                 val isSelected = selectedTab == index
@@ -896,7 +903,7 @@ fun YtMusicBottomTabs(
                             text = title,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) accentColor else Color.White.copy(alpha = 0.60f)
+                            color = if (isSelected) accentColor else mutedTextColor
                         )
                     },
                     modifier = Modifier.testTag("ytmusic_tab_${title.lowercase().replace(' ', '_')}")
@@ -916,6 +923,11 @@ fun YtMusicBottomTabs(
                 hasMore = hasMoreRelated,
                 relatedError = relatedError,
                 accentColor = accentColor,
+                onSurfaceColor = onSurfaceColor,
+                mutedTextColor = mutedTextColor,
+                surfaceCardColor = surfaceCardColor,
+                activeCardColor = activeCardColor,
+                draggingCardColor = draggingCardColor,
                 onToggleAutoPlay = onToggleAutoPlay,
                 onPlayIndex = onPlayQueueIndex,
                 onMoveItem = onMoveQueueItem,
@@ -929,6 +941,8 @@ fun YtMusicBottomTabs(
                 isLoadingLyrics = isLoadingLyrics,
                 currentPositionMs = currentPositionMs,
                 accentColor = accentColor,
+                onSurfaceColor = onSurfaceColor,
+                mutedTextColor = mutedTextColor,
                 onSeekTo = onSeekTo
             )
         }
@@ -947,6 +961,11 @@ private fun YtMusicUpNextTab(
     hasMore: Boolean,
     relatedError: String?,
     accentColor: Color,
+    onSurfaceColor: Color,
+    mutedTextColor: Color,
+    surfaceCardColor: Color,
+    activeCardColor: Color,
+    draggingCardColor: Color,
     onToggleAutoPlay: () -> Unit,
     onPlayIndex: (Int) -> Unit,
     onMoveItem: (Int, Int) -> Unit,
@@ -998,12 +1017,12 @@ private fun YtMusicUpNextTab(
                         text = queueSourceLabel,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = onSurfaceColor
                     )
                     Text(
                         text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f)
+                        color = mutedTextColor
                     )
                 }
                 Row(
@@ -1013,13 +1032,17 @@ private fun YtMusicUpNextTab(
                     Text(
                         text = "Auto-play",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = mutedTextColor
                     )
                     Switch(
                         checked = autoPlay,
                         onCheckedChange = { onToggleAutoPlay() },
                         colors = SwitchDefaults.colors(
-                            checkedTrackColor = accentColor
+                            checkedTrackColor = accentColor,
+                            checkedThumbColor = Color.White,
+                            uncheckedTrackColor = surfaceCardColor,
+                            uncheckedBorderColor = mutedTextColor.copy(alpha = 0.5f),
+                            uncheckedThumbColor = mutedTextColor
                         ),
                         modifier = Modifier.testTag("queue_autoplay_switch")
                     )
@@ -1039,7 +1062,7 @@ private fun YtMusicUpNextTab(
                     Text(
                         text = "Queue is empty. Play a song to fill Up Next.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = mutedTextColor,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -1058,9 +1081,9 @@ private fun YtMusicUpNextTab(
                 Surface(
                     shape = cardShape,
                     color = when {
-                        isDragging -> Color.White.copy(alpha = 0.22f)
-                        isPlaying -> accentColor.copy(alpha = 0.26f)
-                        else -> Color.White.copy(alpha = 0.08f)
+                        isDragging -> draggingCardColor
+                        isPlaying -> activeCardColor
+                        else -> surfaceCardColor
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1086,7 +1109,7 @@ private fun YtMusicUpNextTab(
                         // Drag handle for live reordering (48.dp touch target)
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                             .pointerInput(itemKey) {
                                 detectVerticalDragGestures(
                                     onDragStart = {
@@ -1121,7 +1144,7 @@ private fun YtMusicUpNextTab(
                         Icon(
                             imageVector = Icons.Rounded.DragHandle,
                             contentDescription = "Reorder track",
-                            tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isDragging) accentColor else mutedTextColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1141,13 +1164,13 @@ private fun YtMusicUpNextTab(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black.copy(alpha = 0.48f)),
+                                    .background(Color.Black.copy(alpha = 0.42f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.GraphicEq,
                                     contentDescription = "Now playing",
-                                    tint = accentColor,
+                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -1161,14 +1184,14 @@ private fun YtMusicUpNextTab(
                             text = song.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isPlaying) accentColor else Color.White,
+                            color = if (isPlaying) accentColor else onSurfaceColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = song.uploader,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.68f),
+                            color = mutedTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1179,7 +1202,7 @@ private fun YtMusicUpNextTab(
                         Text(
                             text = durText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.62f),
+                            color = mutedTextColor,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
                     }
@@ -1192,7 +1215,7 @@ private fun YtMusicUpNextTab(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Remove from queue",
-                                tint = Color.White.copy(alpha = 0.72f),
+                                tint = mutedTextColor,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1215,12 +1238,12 @@ private fun YtMusicUpNextTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = accentColor, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Loading related songs...",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = mutedTextColor
                     )
                 }
             }
@@ -1242,7 +1265,7 @@ private fun YtMusicUpNextTab(
                 val relShape = expressiveQueueShape(rIdx, extraRelated.size)
                 Surface(
                     shape = relShape,
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = surfaceCardColor,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(relShape)
@@ -1266,7 +1289,7 @@ private fun YtMusicUpNextTab(
                                 text = item.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = onSurfaceColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1275,14 +1298,14 @@ private fun YtMusicUpNextTab(
                             Text(
                                 text = sub,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.68f),
+                                color = mutedTextColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         DirectSongDownloadButton(
                             metadata = item.copy(isAudioOnly = true),
-                            idleTint = Color.White.copy(alpha = 0.78f),
+                            idleTint = mutedTextColor,
                             completedTint = accentColor
                         )
                         IconButton(
@@ -1292,7 +1315,7 @@ private fun YtMusicUpNextTab(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                 contentDescription = "Add to Up Next",
-                                tint = Color.White.copy(alpha = 0.78f),
+                                tint = mutedTextColor,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -1304,7 +1327,7 @@ private fun YtMusicUpNextTab(
                 Text(
                     text = relatedError,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mutedTextColor,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
                 )
             }
@@ -1318,7 +1341,7 @@ private fun YtMusicUpNextTab(
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = accentColor, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -1331,6 +1354,8 @@ private fun YtMusicLyricsTab(
     isLoadingLyrics: Boolean,
     currentPositionMs: Long,
     accentColor: Color,
+    onSurfaceColor: Color,
+    mutedTextColor: Color,
     onSeekTo: (Long) -> Unit
 ) {
     when {
@@ -1348,7 +1373,7 @@ private fun YtMusicLyricsTab(
                 Text(
                     "Loading lyrics...",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.68f)
+                    color = mutedTextColor
                 )
             }
         }
@@ -1407,7 +1432,7 @@ private fun YtMusicLyricsTab(
                         label = "lyric_offset_$index"
                     )
                     val lineColor by animateColorAsState(
-                        targetValue = if (isActive) accentColor else Color.White,
+                        targetValue = if (isActive) accentColor else onSurfaceColor,
                         animationSpec = tween(durationMillis = 280),
                         label = "lyric_color_$index"
                     )
@@ -1452,7 +1477,7 @@ private fun YtMusicLyricsTab(
                         text = lineText.ifBlank { " " },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.88f)
+                        color = onSurfaceColor.copy(alpha = 0.88f)
                     )
                 }
             }
@@ -1468,14 +1493,14 @@ private fun YtMusicLyricsTab(
                 Icon(
                     imageVector = Icons.Rounded.Lyrics,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.6f),
+                    tint = mutedTextColor,
                     modifier = Modifier.size(38.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Lyrics aren't available for this track.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = mutedTextColor,
                     textAlign = TextAlign.Center
                 )
             }
@@ -1680,6 +1705,13 @@ fun MusicLyricsAndQueueSheet(
                 relatedError = radioError,
                 currentPositionMs = currentPositionMs,
                 initialTab = initialTab,
+                accentColor = MaterialTheme.colorScheme.primary,
+                onSurfaceColor = MaterialTheme.colorScheme.onSurface,
+                mutedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                surfaceCardColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                activeCardColor = MaterialTheme.colorScheme.primaryContainer,
+                draggingCardColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                dividerColor = MaterialTheme.colorScheme.outlineVariant,
                 onToggleAutoPlay = onToggleAutoPlay,
                 onPlayQueueIndex = onPlayQueueIndex,
                 onMoveQueueItem = onMoveQueueItem,

@@ -11,6 +11,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -18,7 +21,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ThemeMode
 import com.example.ui.StreamVaultApp
 import com.example.ui.StreamVaultViewModel
+import com.example.ui.theme.CoverPalette
+import com.example.ui.theme.DefaultCoverPalette
 import com.example.ui.theme.StreamVaultTheme
+import com.example.ui.theme.extractCoverPalette
+import com.example.ui.theme.rememberAnimatedCoverPalette
+import com.example.ui.theme.toColorScheme
+import com.example.ui.theme.toHdArtworkUrl
 
 class MainActivity : ComponentActivity() {
 
@@ -31,16 +40,35 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
-            val darkTheme = when (prefs.themeMode) {
+            val baseDarkTheme = when (prefs.themeMode) {
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> systemDark
             }
 
-            LaunchedEffect(darkTheme) {
+            val hdArtworkUrl = uiState.activeMedia?.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+            var extractedCoverPalette by remember { mutableStateOf<CoverPalette?>(null) }
+
+            LaunchedEffect(hdArtworkUrl) {
+                if (hdArtworkUrl.isNullOrBlank()) {
+                    extractedCoverPalette = null
+                    return@LaunchedEffect
+                }
+                extractedCoverPalette = extractCoverPalette(this@MainActivity, hdArtworkUrl)
+            }
+
+            // Whenever a song cover palette is active, theme the entire app with it (light pastel base + deep ink)
+            val useCoverPalette = extractedCoverPalette != null || uiState.activeMedia != null
+            val animatedCoverPalette = rememberAnimatedCoverPalette(
+                target = extractedCoverPalette ?: DefaultCoverPalette
+            )
+            val effectiveDarkBars = if (useCoverPalette) false else baseDarkTheme
+
+            LaunchedEffect(effectiveDarkBars) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (darkTheme) {
+                    statusBarStyle = if (effectiveDarkBars) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -48,7 +76,7 @@ class MainActivity : ComponentActivity() {
                             android.graphics.Color.TRANSPARENT
                         )
                     },
-                    navigationBarStyle = if (darkTheme) {
+                    navigationBarStyle = if (effectiveDarkBars) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -59,10 +87,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            StreamVaultTheme(darkTheme = darkTheme) {
+            StreamVaultTheme(
+                darkTheme = effectiveDarkBars,
+                overrideColorScheme = if (useCoverPalette) animatedCoverPalette.toColorScheme() else null,
+                coverPalette = if (useCoverPalette) animatedCoverPalette else null
+            ) {
                 StreamVaultApp(
                     viewModel = viewModel,
-                    isDarkTheme = darkTheme,
+                    isDarkTheme = effectiveDarkBars,
                     onFullscreenChanged = { fullscreen -> applyFullscreen(fullscreen) }
                 )
             }

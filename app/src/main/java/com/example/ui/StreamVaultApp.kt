@@ -89,15 +89,11 @@ import com.example.ui.components.DownloadOptionsSheet
 import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.SongDownloadController
-import com.example.ui.screens.ChannelScreen
-import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MusicLyricsAndQueueSheet
 import com.example.ui.screens.MusicScreen
 import com.example.ui.screens.PlayerOverlay
-import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.VideoQuickActionsSheet
 import com.example.ui.screens.YouTubeLoginScreen
 
 @Composable
@@ -117,7 +113,6 @@ fun StreamVaultApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var overlayActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var authRevision by remember { mutableIntStateOf(0) }
 
@@ -381,6 +376,7 @@ fun StreamVaultApp(
                                 playbackState = playbackState,
                                 onExpand = viewModel::expandPlayer,
                                 onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                onPlayNext = viewModel::playNextInQueue,
                                 onClose = viewModel::closePlayer
                             )
                         }
@@ -394,34 +390,7 @@ fun StreamVaultApp(
                 }
             }
 
-            // Legacy YouTube SearchScreen removed — all search goes directly to YouTube Music search in MusicScreen.
-
-            // Dedicated Channel View Screen
-            AnimatedVisibility(
-                visible = uiState.channelOverlay != null,
-                enter = slideInVertically(initialOffsetY = { it / 5 }),
-                exit = slideOutVertically(targetOffsetY = { it / 5 })
-            ) {
-                uiState.channelOverlay?.let { ch ->
-                    ChannelScreen(
-                        channel = ch.details,
-                        previewName = ch.previewName,
-                        previewAvatarUrl = ch.previewAvatarUrl,
-                        activeTabId = ch.activeTabId,
-                        videos = ch.videos,
-                        isLoadingChannel = ch.isLoadingChannel,
-                        isLoadingTab = ch.isLoadingTab,
-                        isLoadingMore = ch.isLoadingMore,
-                        errorMessage = ch.errorMessage,
-                        onBack = viewModel::closeChannel,
-                        onRetry = viewModel::retryChannel,
-                        onSelectTab = viewModel::selectChannelTab,
-                        onLoadMore = viewModel::loadMoreChannelVideos,
-                        onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
-                        onMoreClick = { overlayActionItem = it }
-                    )
-                }
-            }
+            // Music-only app: legacy YouTube SearchScreen and ChannelScreen removed; artist links route directly to YouTube Music.
 
             // Expanded Fullscreen / Material 3 Blurred Now Playing Overlay
             AnimatedVisibility(
@@ -477,47 +446,6 @@ fun StreamVaultApp(
                 }
             }
 
-            // Shared Quick Actions Overflow Sheet for Search & Channel overlays
-            overlayActionItem?.let { item ->
-                VideoQuickActionsSheet(
-                    item = item,
-                    isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl),
-                    onDismiss = { overlayActionItem = null },
-                    onPlay = {
-                        overlayActionItem = null
-                        val queue = uiState.channelOverlay?.videos?.takeIf { it.isNotEmpty() }
-                            ?: uiState.searchResults.takeIf { it.isNotEmpty() }
-                            ?: listOf(item)
-                        viewModel.playMetadata(item, queue = queue)
-                    },
-                    onOpenChannel = if (!item.uploaderUrl.isNullOrBlank()) {
-                        {
-                            overlayActionItem = null
-                            viewModel.openChannel(item)
-                        }
-                    } else null,
-                    onDownloadVideo = {
-                        overlayActionItem = null
-                        viewModel.openDownloadSheet(item)
-                    },
-                    onDownloadAudio = {
-                        overlayActionItem = null
-                        viewModel.quickDownload(item, FormatType.AUDIO_M4A)
-                    },
-                    onToggleBookmark = {
-                        overlayActionItem = null
-                        viewModel.toggleBookmark(item)
-                    },
-                    onShare = {
-                        overlayActionItem = null
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share link"))
-                    }
-                )
-            }
 
             // Download Options Sheet (for MP4 quality selection or URL downloads)
             uiState.downloadSheetTarget?.let { target ->
