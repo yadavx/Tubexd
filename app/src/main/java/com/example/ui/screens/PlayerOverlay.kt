@@ -121,6 +121,7 @@ fun PlayerOverlay(
     onPlayQueueIndex: (Int) -> Unit = {},
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
+    onChannelClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -549,12 +550,20 @@ fun PlayerOverlay(
                     }
                 }
 
-                // Slim Channel Row with Real Channel Logo
+                // Slim Channel Row with Real Channel Logo (tap to open Channel View!)
                 item(key = "channel_row") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .then(
+                                if (onChannelClick != null && !media.uploaderUrl.isNullOrBlank()) {
+                                    Modifier.clickable(onClick = onChannelClick)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("player_channel_row"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ChannelAvatar(

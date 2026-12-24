@@ -113,3 +113,28 @@ data class LocalMediaFile(
     val lastModifiedMs: Long,
     val isAudio: Boolean
 )
+
+data class KioskShelf(
+    val id: String,
+    val title: String,
+    val items: List<StreamMetadata> = emptyList(),
+    val hasMore: Boolean = false
+)
+
+data class ChannelTabInfo(
+    val id: String,
+    val label: String,
+    val url: String
+)
+
+data class ChannelDetails(
+    val url: String,
+    val name: String,
+    val avatarUrl: String? = null,
+    val bannerUrl: String? = null,
+    val subscriberCount: Long = -1L,
+    val description: String = "",
+    val isVerified: Boolean = false,
+    val tabs: List<ChannelTabInfo> = emptyList()
+)
+

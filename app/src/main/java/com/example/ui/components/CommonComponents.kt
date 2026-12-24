@@ -175,6 +175,7 @@ fun VideoResultCard(
     item: StreamMetadata,
     onPlay: () -> Unit,
     onMoreClick: () -> Unit,
+    onChannelClick: (() -> Unit)? = null,
     resumeFraction: Float = 0f,
     subtitleOverride: String? = null,
     modifier: Modifier = Modifier
@@ -258,11 +259,20 @@ fun VideoResultCard(
                 .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.Top
         ) {
+            val avatarClickModifier = if (onChannelClick != null && !item.uploaderUrl.isNullOrBlank()) {
+                Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onChannelClick)
+            } else {
+                Modifier
+            }
             ChannelAvatar(
                 name = item.uploader,
                 avatarUrl = item.uploaderAvatarUrl,
                 size = 38.dp,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .then(avatarClickModifier)
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

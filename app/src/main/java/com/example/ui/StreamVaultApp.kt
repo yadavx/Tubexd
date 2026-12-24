@@ -48,15 +48,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.model.FormatType
+import com.example.data.model.StreamMetadata
 import com.example.ui.components.DownloadOptionsSheet
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.screens.ChannelScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PlayerOverlay
+import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShortsFeedScreen
+import com.example.ui.screens.VideoQuickActionsSheet
 
 @Composable
 fun StreamVaultApp(
@@ -74,6 +82,8 @@ fun StreamVaultApp(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var overlayActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
@@ -86,7 +96,12 @@ fun StreamVaultApp(
     }
 
     // Return to Discover on back press from secondary tabs
-    BackHandler(enabled = !uiState.isPlayerExpanded && uiState.currentDestination != AppDestination.HOME) {
+    BackHandler(
+        enabled = !uiState.isPlayerExpanded &&
+            !uiState.isSearchScreenOpen &&
+            uiState.channelOverlay == null &&
+            uiState.currentDestination != AppDestination.HOME
+    ) {
         viewModel.selectDestination(AppDestination.HOME)
     }
 
@@ -144,11 +159,10 @@ fun StreamVaultApp(
                             recentHistory = history,
                             isDarkTheme = isDarkTheme,
                             bottomContentPadding = bottomPad,
-                            onQueryChange = viewModel::updateSearchQuery,
-                            onClearQuery = viewModel::clearSearch,
-                            onSubmitQuery = viewModel::submitInput,
+                            onOpenSearch = viewModel::openSearchScreen,
                             onSelectCategory = viewModel::selectCategory,
                             onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
+                            onChannelClick = viewModel::openChannel,
                             onOpenDownloadSheet = viewModel::openDownloadSheet,
                             onQuickAudioDownload = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
                             onToggleBookmark = viewModel::toggleBookmark,
@@ -156,8 +170,12 @@ fun StreamVaultApp(
                             onPlayHistory = { hist, queue -> viewModel.playHistoryItem(hist, queue = queue) },
                             onRefreshFeed = { viewModel.loadHomeFeed(forceRefresh = true) },
                             onLoadMoreHome = viewModel::loadMoreHomeFeed,
+                            onLoadMoreSelectedKiosk = viewModel::loadMoreSelectedKiosk,
                             onLoadMoreMusic = viewModel::loadMoreMusicShelf,
-                            onLoadMoreSearch = viewModel::loadMoreSearchResults,
+                            onLoadMoreGaming = viewModel::loadMoreGamingShelf,
+                            onLoadMoreMovies = viewModel::loadMoreMoviesShelf,
+                            onLoadMorePodcasts = viewModel::loadMorePodcastsShelf,
+                            onLoadMoreLive = viewModel::loadMoreLiveShelf,
                             onRetryEngine = viewModel::retryEngineInit,
                             onToggleTheme = viewModel::cycleThemeQuick
                         )
@@ -173,7 +191,8 @@ fun StreamVaultApp(
                             onLoadMore = viewModel::loadMoreShorts,
                             onDownloadClick = viewModel::openDownloadSheet,
                             onQuickAudioClick = { viewModel.quickDownload(it, FormatType.AUDIO_MP3) },
-                            onToggleBookmark = viewModel::toggleBookmark
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onChannelClick = viewModel::openChannel
                         )
 
                         AppDestination.DOWNLOADS -> DownloadsScreen(
@@ -228,7 +247,62 @@ fun StreamVaultApp(
             }
         }
 
-        // Expanded Fullscreen / Now Playing Overlay
+        // Dedicated Full-Screen YouTube-Style Search Screen (separate from Home!)
+        AnimatedVisibility(
+            visible = uiState.isSearchScreenOpen,
+            enter = slideInVertically(initialOffsetY = { it / 6 }),
+            exit = slideOutVertically(targetOffsetY = { it / 6 })
+        ) {
+            SearchScreen(
+                query = uiState.searchQuery,
+                activeQuery = uiState.activeSearchQuery,
+                suggestions = uiState.searchSuggestions,
+                recentSearches = uiState.recentSearches,
+                results = uiState.searchResults,
+                isSearching = uiState.isSearching,
+                isLoadingMore = uiState.isLoadingMoreSearch,
+                searchError = uiState.searchError,
+                onBack = viewModel::closeSearchScreen,
+                onQueryChange = viewModel::updateSearchQuery,
+                onSubmitQuery = viewModel::submitInput,
+                onClearQuery = viewModel::clearSearch,
+                onRemoveRecentSearch = viewModel::removeRecentSearch,
+                onLoadMore = viewModel::loadMoreSearchResults,
+                onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
+                onMoreClick = { overlayActionItem = it },
+                onChannelClick = viewModel::openChannel,
+                onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl
+            )
+        }
+
+        // Dedicated Real YouTube Channel View Screen
+        AnimatedVisibility(
+            visible = uiState.channelOverlay != null,
+            enter = slideInVertically(initialOffsetY = { it / 5 }),
+            exit = slideOutVertically(targetOffsetY = { it / 5 })
+        ) {
+            uiState.channelOverlay?.let { ch ->
+                ChannelScreen(
+                    channel = ch.details,
+                    previewName = ch.previewName,
+                    previewAvatarUrl = ch.previewAvatarUrl,
+                    activeTabId = ch.activeTabId,
+                    videos = ch.videos,
+                    isLoadingChannel = ch.isLoadingChannel,
+                    isLoadingTab = ch.isLoadingTab,
+                    isLoadingMore = ch.isLoadingMore,
+                    errorMessage = ch.errorMessage,
+                    onBack = viewModel::closeChannel,
+                    onRetry = viewModel::retryChannel,
+                    onSelectTab = viewModel::selectChannelTab,
+                    onLoadMore = viewModel::loadMoreChannelVideos,
+                    onPlayVideo = { item, queue -> viewModel.playMetadata(item, queue = queue) },
+                    onMoreClick = { overlayActionItem = it }
+                )
+            }
+        }
+
+        // Expanded Fullscreen / Slim YouTube-style Now Playing Overlay
         AnimatedVisibility(
             visible = uiState.isPlayerExpanded && uiState.activeMedia != null,
             enter = slideInVertically(initialOffsetY = { it }),
@@ -257,9 +331,52 @@ fun StreamVaultApp(
                     onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
                     onPlayQueueIndex = viewModel::playQueueIndex,
                     onPlayNext = viewModel::playNextInQueue,
-                    onPlayPrevious = viewModel::playPreviousInQueue
+                    onPlayPrevious = viewModel::playPreviousInQueue,
+                    onChannelClick = { viewModel.openChannel(media) }
                 )
             }
+        }
+
+        // Shared Quick Actions Overflow Sheet for Search & Channel overlays
+        overlayActionItem?.let { item ->
+            VideoQuickActionsSheet(
+                item = item,
+                isBookmarked = uiState.bookmarkedUrls.contains(item.sourceUrl),
+                onDismiss = { overlayActionItem = null },
+                onPlay = {
+                    overlayActionItem = null
+                    val queue = uiState.channelOverlay?.videos?.takeIf { it.isNotEmpty() }
+                        ?: uiState.searchResults.takeIf { it.isNotEmpty() }
+                        ?: listOf(item)
+                    viewModel.playMetadata(item, queue = queue)
+                },
+                onOpenChannel = if (!item.uploaderUrl.isNullOrBlank()) {
+                    {
+                        overlayActionItem = null
+                        viewModel.openChannel(item)
+                    }
+                } else null,
+                onDownloadVideo = {
+                    overlayActionItem = null
+                    viewModel.openDownloadSheet(item)
+                },
+                onDownloadAudio = {
+                    overlayActionItem = null
+                    viewModel.quickDownload(item, FormatType.AUDIO_MP3)
+                },
+                onToggleBookmark = {
+                    overlayActionItem = null
+                    viewModel.toggleBookmark(item)
+                },
+                onShare = {
+                    overlayActionItem = null
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share link"))
+                }
+            )
         }
 
         // Download Options Sheet

@@ -103,13 +103,52 @@ class MediaRepository(
 
     suspend fun buildHomeFeed(): HomeFeedData = newPipeRepository.buildHomeFeed()
 
+    suspend fun getKioskPaged(
+        kioskId: String,
+        page: org.schabi.newpipe.extractor.Page? = null
+    ): PagedFeedResult = newPipeRepository.getKioskPaged(kioskId, page)
+
     suspend fun getTrending(): List<StreamMetadata> = newPipeRepository.getTrending()
 
     suspend fun getTrendingPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
         newPipeRepository.getTrendingPaged(page)
 
     suspend fun getMusicShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
-        newPipeRepository.searchVideosPaged(NewPipeRepository.MUSIC_SHELF_QUERY, page)
+        newPipeRepository.getMusicKioskPaged(page)
+
+    suspend fun getGamingShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getGamingKioskPaged(page)
+
+    suspend fun getMoviesShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getMoviesKioskPaged(page)
+
+    suspend fun getPodcastsShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getPodcastsKioskPaged(page)
+
+    suspend fun getLiveShelfPaged(page: org.schabi.newpipe.extractor.Page? = null): PagedFeedResult =
+        newPipeRepository.getLiveKioskPaged(page)
+
+    suspend fun getSearchSuggestions(query: String): List<String> =
+        newPipeRepository.getSearchSuggestions(query)
+
+    suspend fun loadChannel(channelUrl: String): Result<ChannelLoadResult> =
+        newPipeRepository.loadChannel(channelUrl)
+
+    suspend fun fetchChannelTabPage(
+        handler: org.schabi.newpipe.extractor.linkhandler.ListLinkHandler,
+        page: org.schabi.newpipe.extractor.Page? = null,
+        fallbackUploader: String = "",
+        fallbackAvatarUrl: String? = null,
+        fallbackChannelUrl: String? = null,
+        fallbackVerified: Boolean = false
+    ): PagedFeedResult = newPipeRepository.fetchChannelTabPage(
+        handler = handler,
+        page = page,
+        fallbackUploader = fallbackUploader,
+        fallbackAvatarUrl = fallbackAvatarUrl,
+        fallbackChannelUrl = fallbackChannelUrl,
+        fallbackVerified = fallbackVerified
+    )
 
     suspend fun getShorts(): List<StreamMetadata> = newPipeRepository.getShorts()
 

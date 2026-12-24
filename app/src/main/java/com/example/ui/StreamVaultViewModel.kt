@@ -8,6 +8,7 @@ import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.model.AppPreferences
 import com.example.data.model.AudioQualityPreset
+import com.example.data.model.ChannelDetails
 import com.example.data.model.DownloadRequestConfig
 import com.example.data.model.DownloadStatus
 import com.example.data.model.EngineStatus
@@ -17,14 +18,18 @@ import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import com.example.data.repository.HomeFeedData
+import com.example.data.repository.NewPipeRepository
+import com.example.data.repository.PagedFeedResult
 import com.example.engine.YouTubeCookieManager
 import com.example.player.ExoPlayerController
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,12 +60,34 @@ enum class DownloadFilter(val label: String) {
     AUDIO("Audio")
 }
 
+data class ChannelOverlayState(
+    val channelUrl: String,
+    val previewName: String,
+    val previewAvatarUrl: String?,
+    val details: ChannelDetails? = null,
+    val activeTabId: String = "",
+    val videos: List<StreamMetadata> = emptyList(),
+    val isLoadingChannel: Boolean = true,
+    val isLoadingTab: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
+    val errorMessage: String? = null
+)
+
 data class StreamVaultUiState(
     val currentDestination: AppDestination = AppDestination.HOME,
-    val searchQuery: String = "",
-    val selectedCategory: String = "Trending",
-    val isSearching: Boolean = false,
+    val selectedCategory: String = "All",
     val isLoadingHomeFeed: Boolean = false,
+    val isLoadingKiosk: Boolean = false,
+    val isLoadingMoreKiosk: Boolean = false,
+    val selectedKioskItems: List<StreamMetadata> = emptyList(),
+    val hasMoreSelectedKiosk: Boolean = false,
+    val kioskError: String? = null,
+    val isSearchScreenOpen: Boolean = false,
+    val searchQuery: String = "",
+    val searchSuggestions: List<String> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
+    val isSearching: Boolean = false,
     val isResolvingStream: Boolean = false,
     val homeFeed: HomeFeedData = HomeFeedData(),
     val searchResults: List<StreamMetadata> = emptyList(),
@@ -69,6 +96,7 @@ data class StreamVaultUiState(
     val activeMedia: StreamMetadata? = null,
     val isPlayerExpanded: Boolean = false,
     val isFullscreen: Boolean = false,
+    val channelOverlay: ChannelOverlayState? = null,
     val downloadSheetTarget: StreamMetadata? = null,
     val isResolvingDownloadTarget: Boolean = false,
     val isUpdatingEngine: Boolean = false,
@@ -84,6 +112,10 @@ data class StreamVaultUiState(
     val shortsError: String? = null,
     val isLoadingMoreHome: Boolean = false,
     val isLoadingMoreMusic: Boolean = false,
+    val isLoadingMoreGaming: Boolean = false,
+    val isLoadingMoreMovies: Boolean = false,
+    val isLoadingMorePodcasts: Boolean = false,
+    val isLoadingMoreLive: Boolean = false,
     val isLoadingMoreSearch: Boolean = false,
     val hasMoreSearch: Boolean = false,
     val activeSearchQuery: String = "",
@@ -187,7 +219,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     private var searchNextPage: Page? = null
     private var shortsNextPage: Page? = null
-    private var activeSearchIsTrending: Boolean = false
+    private var selectedKioskNextPage: Page? = null
+    private var selectedKioskId: String? = null
+    private var suggestionJob: Job? = null
+    private var channelTabHandlers: Map<String, ListLinkHandler> = emptyMap()
+    private var channelNextPage: Page? = null
 
     fun loadShorts(forceRefresh: Boolean = false) {
         val state = _uiState.value
@@ -286,6 +322,86 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun loadMoreGamingShelf() {
+        val state = _uiState.value
+        val next = state.homeFeed.gamingNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMoreGaming || !state.homeFeed.hasMoreGaming) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreGaming = true) }
+            val paged = repository.getGamingShelfPaged(next)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreGaming = false,
+                    homeFeed = current.homeFeed.copy(
+                        gamingShelf = (current.homeFeed.gamingShelf + paged.items).distinctBy { it.id },
+                        gamingNextPage = paged.nextPage,
+                        hasMoreGaming = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadMoreMoviesShelf() {
+        val state = _uiState.value
+        val next = state.homeFeed.moviesNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMoreMovies || !state.homeFeed.hasMoreMovies) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreMovies = true) }
+            val paged = repository.getMoviesShelfPaged(next)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreMovies = false,
+                    homeFeed = current.homeFeed.copy(
+                        moviesShelf = (current.homeFeed.moviesShelf + paged.items).distinctBy { it.id },
+                        moviesNextPage = paged.nextPage,
+                        hasMoreMovies = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadMorePodcastsShelf() {
+        val state = _uiState.value
+        val next = state.homeFeed.podcastsNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMorePodcasts || !state.homeFeed.hasMorePodcasts) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMorePodcasts = true) }
+            val paged = repository.getPodcastsShelfPaged(next)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMorePodcasts = false,
+                    homeFeed = current.homeFeed.copy(
+                        podcastsShelf = (current.homeFeed.podcastsShelf + paged.items).distinctBy { it.id },
+                        podcastsNextPage = paged.nextPage,
+                        hasMorePodcasts = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadMoreLiveShelf() {
+        val state = _uiState.value
+        val next = state.homeFeed.liveNextPage ?: return
+        if (state.isLoadingHomeFeed || state.isLoadingMoreLive || !state.homeFeed.hasMoreLive) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreLive = true) }
+            val paged = repository.getLiveShelfPaged(next)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreLive = false,
+                    homeFeed = current.homeFeed.copy(
+                        liveShelf = (current.homeFeed.liveShelf + paged.items).distinctBy { it.id },
+                        liveNextPage = paged.nextPage,
+                        hasMoreLive = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
     fun refreshMyYtAppDirectory() {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanningDirectory = true) }
@@ -311,7 +427,9 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 currentDestination = destination,
                 isPlayerExpanded = false,
-                isFullscreen = false
+                isFullscreen = false,
+                isSearchScreenOpen = false,
+                channelOverlay = null
             )
         }
         if (destination == AppDestination.DOWNLOADS) {
@@ -319,16 +437,51 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    // ---- Dedicated YouTube-Style Search Screen ----
+
+    fun openSearchScreen() {
+        _uiState.update {
+            it.copy(
+                isSearchScreenOpen = true,
+                channelOverlay = null
+            )
+        }
+    }
+
+    fun closeSearchScreen() {
+        suggestionJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isSearchScreenOpen = false,
+                searchSuggestions = emptyList()
+            )
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query, searchError = null) }
+        suggestionJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || FormatUtils.looksLikeUrl(trimmed)) {
+            _uiState.update { it.copy(searchSuggestions = emptyList()) }
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(220L)
+            val list = repository.getSearchSuggestions(trimmed)
+            if (_uiState.value.searchQuery.trim() == trimmed) {
+                _uiState.update { it.copy(searchSuggestions = list) }
+            }
+        }
     }
 
     fun clearSearch() {
+        suggestionJob?.cancel()
         searchNextPage = null
-        activeSearchIsTrending = false
         _uiState.update {
             it.copy(
                 searchQuery = "",
+                searchSuggestions = emptyList(),
                 searchResults = emptyList(),
                 searchError = null,
                 hasMoreSearch = false,
@@ -338,46 +491,124 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun removeRecentSearch(term: String) {
+        _uiState.update { it.copy(recentSearches = it.recentSearches.filterNot { r -> r == term }) }
+    }
+
+    // ---- Original YouTube Kiosk Category Chips (NO search demos!) ----
+
     fun selectCategory(category: String) {
-        _uiState.update { it.copy(selectedCategory = category) }
-        if (category == "Trending") {
-            activeSearchIsTrending = true
-            searchNextPage = null
-            viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isSearching = true,
-                        searchError = null,
-                        hasMoreSearch = false,
-                        activeSearchQuery = "Trending"
-                    )
-                }
-                val paged = repository.getTrendingPaged(null)
-                if (paged.items.isNotEmpty()) {
-                    searchNextPage = paged.nextPage
-                    _uiState.update {
-                        it.copy(
-                            isSearching = false,
-                            searchResults = paged.items.distinctBy { v -> v.id },
-                            hasMoreSearch = paged.hasNextPage,
-                            searchError = null
-                        )
-                    }
-                } else {
-                    performSearch("trending videos india 2026", showInQueryBox = false)
-                }
+        if (category == "All") {
+            selectedKioskId = null
+            selectedKioskNextPage = null
+            _uiState.update {
+                it.copy(
+                    selectedCategory = "All",
+                    selectedKioskItems = emptyList(),
+                    hasMoreSelectedKiosk = false,
+                    isLoadingKiosk = false,
+                    isLoadingMoreKiosk = false,
+                    kioskError = null
+                )
             }
             return
         }
-        val query = when (category) {
-            "Music" -> "new official music video"
-            "Tech" -> "android kotlin material design 3"
-            "Podcasts" -> "developer podcast interview"
-            "Gaming" -> "gaming highlights 4k"
-            "Cinema" -> "short film 4k cinematic"
-            else -> category
+
+        val kioskId = when (category) {
+            "Trending" -> NewPipeRepository.KIOSK_TRENDING
+            "Music" -> NewPipeRepository.KIOSK_MUSIC
+            "Gaming" -> NewPipeRepository.KIOSK_GAMING
+            "Movies" -> NewPipeRepository.KIOSK_MOVIES
+            "Podcasts" -> NewPipeRepository.KIOSK_PODCASTS
+            "Live" -> NewPipeRepository.KIOSK_LIVE
+            else -> NewPipeRepository.KIOSK_TRENDING
         }
-        performSearch(query, showInQueryBox = false)
+        selectedKioskId = kioskId
+        selectedKioskNextPage = null
+
+        val cachedFeed = _uiState.value.homeFeed
+        val preloaded = when (kioskId) {
+            NewPipeRepository.KIOSK_TRENDING -> (cachedFeed.topVideos + cachedFeed.moreVideos).distinctBy { it.id }
+            NewPipeRepository.KIOSK_MUSIC -> cachedFeed.musicShelf
+            NewPipeRepository.KIOSK_GAMING -> cachedFeed.gamingShelf
+            NewPipeRepository.KIOSK_MOVIES -> cachedFeed.moviesShelf
+            NewPipeRepository.KIOSK_PODCASTS -> cachedFeed.podcastsShelf
+            NewPipeRepository.KIOSK_LIVE -> cachedFeed.liveShelf
+            else -> emptyList()
+        }
+        val preloadedPage = when (kioskId) {
+            NewPipeRepository.KIOSK_TRENDING -> cachedFeed.homeNextPage
+            NewPipeRepository.KIOSK_MUSIC -> cachedFeed.musicNextPage
+            NewPipeRepository.KIOSK_GAMING -> cachedFeed.gamingNextPage
+            NewPipeRepository.KIOSK_MOVIES -> cachedFeed.moviesNextPage
+            NewPipeRepository.KIOSK_PODCASTS -> cachedFeed.podcastsNextPage
+            NewPipeRepository.KIOSK_LIVE -> cachedFeed.liveNextPage
+            else -> null
+        }
+        val preloadedHasMore = when (kioskId) {
+            NewPipeRepository.KIOSK_TRENDING -> cachedFeed.hasMoreHome
+            NewPipeRepository.KIOSK_MUSIC -> cachedFeed.hasMoreMusic
+            NewPipeRepository.KIOSK_GAMING -> cachedFeed.hasMoreGaming
+            NewPipeRepository.KIOSK_MOVIES -> cachedFeed.hasMoreMovies
+            NewPipeRepository.KIOSK_PODCASTS -> cachedFeed.hasMorePodcasts
+            NewPipeRepository.KIOSK_LIVE -> cachedFeed.hasMoreLive
+            else -> false
+        }
+
+        if (preloaded.isNotEmpty()) {
+            selectedKioskNextPage = preloadedPage
+            _uiState.update {
+                it.copy(
+                    selectedCategory = category,
+                    selectedKioskItems = preloaded,
+                    hasMoreSelectedKiosk = preloadedHasMore,
+                    isLoadingKiosk = false,
+                    kioskError = null
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedCategory = category,
+                    isLoadingKiosk = true,
+                    selectedKioskItems = emptyList(),
+                    hasMoreSelectedKiosk = false,
+                    kioskError = null
+                )
+            }
+            val paged = repository.getKioskPaged(kioskId, null)
+            selectedKioskNextPage = paged.nextPage
+            _uiState.update {
+                it.copy(
+                    isLoadingKiosk = false,
+                    selectedKioskItems = paged.items.distinctBy { v -> v.id },
+                    hasMoreSelectedKiosk = paged.hasNextPage,
+                    kioskError = if (paged.items.isEmpty()) "No videos available in $category right now." else null
+                )
+            }
+        }
+    }
+
+    fun loadMoreSelectedKiosk() {
+        val state = _uiState.value
+        val kioskId = selectedKioskId ?: return
+        val next = selectedKioskNextPage ?: return
+        if (state.isLoadingKiosk || state.isLoadingMoreKiosk || !state.hasMoreSelectedKiosk) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreKiosk = true) }
+            val paged = repository.getKioskPaged(kioskId, next)
+            selectedKioskNextPage = paged.nextPage
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMoreKiosk = false,
+                    selectedKioskItems = (current.selectedKioskItems + paged.items).distinctBy { it.id },
+                    hasMoreSelectedKiosk = paged.hasNextPage
+                )
+            }
+        }
     }
 
     fun submitInput(rawInput: String = _uiState.value.searchQuery) {
@@ -398,13 +629,16 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun performSearch(query: String, showInQueryBox: Boolean) {
-        activeSearchIsTrending = false
         searchNextPage = null
+        suggestionJob?.cancel()
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    searchQuery = if (showInQueryBox) query else it.searchQuery,
+            _uiState.update { current ->
+                val updatedRecent = (listOf(query) + current.recentSearches.filterNot { it.equals(query, ignoreCase = true) }).take(15)
+                current.copy(
+                    searchQuery = if (showInQueryBox) query else current.searchQuery,
                     activeSearchQuery = query,
+                    recentSearches = updatedRecent,
+                    searchSuggestions = emptyList(),
                     isSearching = true,
                     hasMoreSearch = false,
                     isLoadingMoreSearch = false,
@@ -443,13 +677,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         if (state.isSearching || state.isLoadingMoreSearch || !state.hasMoreSearch) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMoreSearch = true) }
-            val paged = if (activeSearchIsTrending) {
-                repository.getTrendingPaged(next)
-            } else {
-                repository.searchVideosPaged(state.activeSearchQuery, next).getOrDefault(
-                    com.example.data.repository.PagedFeedResult()
-                )
-            }
+            val paged = repository.searchVideosPaged(state.activeSearchQuery, next)
+                .getOrDefault(PagedFeedResult())
             searchNextPage = paged.nextPage
             _uiState.update { current ->
                 current.copy(
@@ -459,6 +688,145 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
         }
+    }
+
+    // ---- Real YouTube Channel View UI ----
+
+    fun openChannel(item: StreamMetadata) {
+        val url = item.uploaderUrl?.takeIf { it.isNotBlank() } ?: return
+        openChannel(url = url, name = item.uploader, avatarUrl = item.uploaderAvatarUrl)
+    }
+
+    fun openChannel(url: String, name: String, avatarUrl: String? = null) {
+        channelTabHandlers = emptyMap()
+        channelNextPage = null
+        _uiState.update {
+            it.copy(
+                isPlayerExpanded = false,
+                isFullscreen = false,
+                channelOverlay = ChannelOverlayState(
+                    channelUrl = url,
+                    previewName = name,
+                    previewAvatarUrl = avatarUrl,
+                    isLoadingChannel = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            val result = repository.loadChannel(url)
+            result.fold(
+                onSuccess = { loaded ->
+                    if (_uiState.value.channelOverlay?.channelUrl != url) return@fold
+                    channelTabHandlers = loaded.tabHandlers
+                    channelNextPage = loaded.initialFeed.nextPage
+                    _uiState.update { current ->
+                        current.copy(
+                            channelOverlay = current.channelOverlay?.copy(
+                                details = loaded.details,
+                                activeTabId = loaded.initialTabId,
+                                videos = loaded.initialFeed.items,
+                                isLoadingChannel = false,
+                                hasMore = loaded.initialFeed.hasNextPage,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    if (_uiState.value.channelOverlay?.channelUrl != url) return@fold
+                    _uiState.update { current ->
+                        current.copy(
+                            channelOverlay = current.channelOverlay?.copy(
+                                isLoadingChannel = false,
+                                errorMessage = error.message ?: "Could not load channel right now."
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun retryChannel() {
+        val ch = _uiState.value.channelOverlay ?: return
+        openChannel(ch.channelUrl, ch.previewName, ch.previewAvatarUrl)
+    }
+
+    fun selectChannelTab(tabId: String) {
+        val ch = _uiState.value.channelOverlay ?: return
+        val handler = channelTabHandlers[tabId] ?: return
+        if (ch.activeTabId == tabId && ch.videos.isNotEmpty()) return
+        channelNextPage = null
+        viewModelScope.launch {
+            _uiState.update { current ->
+                current.copy(
+                    channelOverlay = current.channelOverlay?.copy(
+                        activeTabId = tabId,
+                        videos = emptyList(),
+                        isLoadingTab = true,
+                        hasMore = false,
+                        errorMessage = null
+                    )
+                )
+            }
+            val paged = repository.fetchChannelTabPage(
+                handler = handler,
+                page = null,
+                fallbackUploader = ch.details?.name ?: ch.previewName,
+                fallbackAvatarUrl = ch.details?.avatarUrl ?: ch.previewAvatarUrl,
+                fallbackChannelUrl = ch.channelUrl,
+                fallbackVerified = ch.details?.isVerified ?: false
+            )
+            channelNextPage = paged.nextPage
+            _uiState.update { current ->
+                if (current.channelOverlay?.activeTabId != tabId) return@update current
+                current.copy(
+                    channelOverlay = current.channelOverlay.copy(
+                        videos = paged.items,
+                        isLoadingTab = false,
+                        hasMore = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun loadMoreChannelVideos() {
+        val ch = _uiState.value.channelOverlay ?: return
+        val handler = channelTabHandlers[ch.activeTabId] ?: return
+        val next = channelNextPage ?: return
+        if (ch.isLoadingChannel || ch.isLoadingTab || ch.isLoadingMore || !ch.hasMore) return
+        viewModelScope.launch {
+            _uiState.update { current ->
+                current.copy(channelOverlay = current.channelOverlay?.copy(isLoadingMore = true))
+            }
+            val paged = repository.fetchChannelTabPage(
+                handler = handler,
+                page = next,
+                fallbackUploader = ch.details?.name ?: ch.previewName,
+                fallbackAvatarUrl = ch.details?.avatarUrl ?: ch.previewAvatarUrl,
+                fallbackChannelUrl = ch.channelUrl,
+                fallbackVerified = ch.details?.isVerified ?: false
+            )
+            channelNextPage = paged.nextPage
+            _uiState.update { current ->
+                val cur = current.channelOverlay ?: return@update current
+                if (cur.activeTabId != ch.activeTabId) return@update current
+                current.copy(
+                    channelOverlay = cur.copy(
+                        videos = (cur.videos + paged.items).distinctBy { it.id },
+                        isLoadingMore = false,
+                        hasMore = paged.hasNextPage
+                    )
+                )
+            }
+        }
+    }
+
+    fun closeChannel() {
+        channelTabHandlers = emptyMap()
+        channelNextPage = null
+        _uiState.update { it.copy(channelOverlay = null) }
     }
 
     fun playFromUrl(

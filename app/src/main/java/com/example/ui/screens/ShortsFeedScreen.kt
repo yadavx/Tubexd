@@ -101,6 +101,7 @@ fun ShortsFeedScreen(
     onDownloadClick: (StreamMetadata) -> Unit,
     onQuickAudioClick: (StreamMetadata) -> Unit,
     onToggleBookmark: (StreamMetadata) -> Unit,
+    onChannelClick: (StreamMetadata) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var autoAdvance by remember { mutableStateOf(true) }
@@ -216,6 +217,7 @@ fun ShortsFeedScreen(
                         onDownloadClick = { onDownloadClick(shortItem) },
                         onQuickAudioClick = { onQuickAudioClick(shortItem) },
                         onToggleBookmark = { onToggleBookmark(shortItem) },
+                        onChannelClick = { onChannelClick(shortItem) },
                         onToggleAutoAdvance = { autoAdvance = !autoAdvance }
                     )
                 }
@@ -301,6 +303,7 @@ private fun ShortPlayerPage(
     onDownloadClick: () -> Unit,
     onQuickAudioClick: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onChannelClick: () -> Unit,
     onToggleAutoAdvance: () -> Unit
 ) {
     val context = LocalContext.current
@@ -549,7 +552,14 @@ private fun ShortPlayerPage(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(
+                            if (!video.uploaderUrl.isNullOrBlank()) {
+                                Modifier.clickable(onClick = onChannelClick)
+                            } else Modifier
+                        )
                 ) {
                     CreatorInitialAvatar(
                         name = video.uploader,
