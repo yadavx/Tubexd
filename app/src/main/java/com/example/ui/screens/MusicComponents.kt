@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +26,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Explicit
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -46,6 +51,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,16 +60,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -792,11 +806,607 @@ private fun SheetActionRow(
     }
 }
 
+/**
+ * Authentic YouTube Music 3-tab bottom panel: UP NEXT | LYRICS | RELATED
+ */
+@Composable
+fun YtMusicBottomTabs(
+    queue: List<StreamMetadata>,
+    currentIndex: Int,
+    autoPlay: Boolean,
+    queueSourceLabel: String,
+    lyricsData: MusicLyricsData,
+    isLoadingLyrics: Boolean,
+    relatedQueue: List<StreamMetadata>,
+    isLoadingRelated: Boolean,
+    isLoadingMoreRelated: Boolean,
+    hasMoreRelated: Boolean,
+    relatedError: String?,
+    currentPositionMs: Long,
+    initialTab: Int = 0,
+    onToggleAutoPlay: () -> Unit,
+    onPlayQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onPlayRelatedItem: (StreamMetadata) -> Unit,
+    onEnqueueNext: (StreamMetadata) -> Unit,
+    onLoadMoreRelated: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabs = remember { listOf("UP NEXT", "LYRICS", "RELATED") }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        SecondaryTabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = Color.Transparent
+        ) {
+            tabs.forEachIndexed { index, title ->
+                val isSelected = selectedTab == index
+                Tab(
+                    selected = isSelected,
+                    onClick = { selectedTab = index },
+                    text = {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    },
+                    modifier = Modifier.testTag("ytmusic_tab_${title.lowercase().replace(' ', '_')}")
+                )
+            }
+        }
+
+        when (selectedTab) {
+            0 -> YtMusicUpNextTab(
+                queue = queue,
+                currentIndex = currentIndex,
+                autoPlay = autoPlay,
+                queueSourceLabel = queueSourceLabel,
+                isLoadingMore = isLoadingMoreRelated,
+                hasMore = hasMoreRelated,
+                onToggleAutoPlay = onToggleAutoPlay,
+                onPlayIndex = onPlayQueueIndex,
+                onMoveItem = onMoveQueueItem,
+                onRemoveItem = onRemoveQueueItem,
+                onLoadMore = onLoadMoreRelated
+            )
+            1 -> YtMusicLyricsTab(
+                lyricsData = lyricsData,
+                isLoadingLyrics = isLoadingLyrics,
+                currentPositionMs = currentPositionMs,
+                onSeekTo = onSeekTo
+            )
+            2 -> YtMusicRelatedTab(
+                relatedQueue = relatedQueue,
+                isLoading = isLoadingRelated,
+                isLoadingMore = isLoadingMoreRelated,
+                hasMore = hasMoreRelated,
+                errorMessage = relatedError,
+                onPlayItem = onPlayRelatedItem,
+                onEnqueueNext = onEnqueueNext,
+                onLoadMore = onLoadMoreRelated
+            )
+        }
+    }
+}
+
+@Composable
+private fun YtMusicUpNextTab(
+    queue: List<StreamMetadata>,
+    currentIndex: Int,
+    autoPlay: Boolean,
+    queueSourceLabel: String,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onToggleAutoPlay: () -> Unit,
+    onPlayIndex: (Int) -> Unit,
+    onMoveItem: (Int, Int) -> Unit,
+    onRemoveItem: (Int) -> Unit,
+    onLoadMore: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val rowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
+
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val latestQueue by rememberUpdatedState(queue)
+    val latestOnMove by rememberUpdatedState(onMoveItem)
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, hasMore, autoPlay, queue.size) {
+        if (shouldLoadMore && hasMore && autoPlay) onLoadMore()
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("up_next_queue_list"),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        item(key = "up_next_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = queueSourceLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Auto-play",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Switch(
+                        checked = autoPlay,
+                        onCheckedChange = { onToggleAutoPlay() },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("queue_autoplay_switch")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        if (queue.isEmpty()) {
+            item(key = "up_next_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Queue is empty. Play a song to fill Up Next.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = queue,
+                key = { _, song -> "upnext_${song.id}_${song.sourceUrl.hashCode()}" }
+            ) { index, song ->
+                val itemKey = "upnext_${song.id}_${song.sourceUrl.hashCode()}"
+                val isPlaying = index == currentIndex
+                val isDragging = draggingKey == itemKey
+                val latestIndex by rememberUpdatedState(index)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer {
+                            if (isDragging) {
+                                translationY = draggingOffsetY
+                                shadowElevation = 12f
+                                scaleX = 1.02f
+                                scaleY = 1.02f
+                            }
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            when {
+                                isDragging -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                isPlaying -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                                else -> Color.Transparent
+                            }
+                        )
+                        .clickable { onPlayIndex(index) }
+                        .padding(start = 2.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                        .testTag("queue_item_$index"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Drag handle for live reordering (48.dp touch target)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .pointerInput(itemKey) {
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        draggingKey = itemKey
+                                        draggingOffsetY = 0f
+                                    },
+                                    onDragEnd = {
+                                        draggingKey = null
+                                        draggingOffsetY = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggingKey = null
+                                        draggingOffsetY = 0f
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        draggingOffsetY += dragAmount
+                                        val curIdx = latestIndex
+                                        val maxIdx = latestQueue.lastIndex
+                                        if (draggingOffsetY > rowHeightPx * 0.7f && curIdx < maxIdx) {
+                                            latestOnMove(curIdx, curIdx + 1)
+                                            draggingOffsetY -= rowHeightPx
+                                        } else if (draggingOffsetY < -rowHeightPx * 0.7f && curIdx > 0) {
+                                            latestOnMove(curIdx, curIdx - 1)
+                                            draggingOffsetY += rowHeightPx
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DragHandle,
+                            contentDescription = "Reorder track",
+                            tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier.size(46.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MusicArtwork(
+                            url = song.thumbnailUrl,
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = "Now playing",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isPlaying) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = song.uploader,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val durText = song.durationLabel ?: FormatUtils.formatDuration(song.durationSec)
+                    if (durText.isNotBlank()) {
+                        Text(
+                            text = durText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+
+                    if (!isPlaying && queue.size > 1) {
+                        IconButton(
+                            onClick = { onRemoveItem(index) },
+                            modifier = Modifier.testTag("queue_remove_$index")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Remove from queue",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isLoadingMore) {
+            item(key = "up_next_loading_more") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtMusicLyricsTab(
+    lyricsData: MusicLyricsData,
+    isLoadingLyrics: Boolean,
+    currentPositionMs: Long,
+    onSeekTo: (Long) -> Unit
+) {
+    when {
+        isLoadingLyrics -> Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    "Loading lyrics...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        lyricsData.hasSynced -> {
+            val listState = rememberLazyListState()
+            val activeIndex = remember(currentPositionMs, lyricsData.syncedLines) {
+                lyricsData.syncedLines.indexOfLast { line ->
+                    currentPositionMs >= line.startMillis
+                }.coerceAtLeast(0)
+            }
+            LaunchedEffect(activeIndex) {
+                if (activeIndex >= 0 && lyricsData.syncedLines.isNotEmpty()) {
+                    listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                itemsIndexed(lyricsData.syncedLines) { index, line ->
+                    val isActive = index == activeIndex
+                    Text(
+                        text = line.text.ifBlank { "♪" },
+                        style = if (isActive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSeekTo(line.startMillis) }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        !lyricsData.plainText.isNullOrBlank() -> {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                item {
+                    Text(
+                        text = lyricsData.plainText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.35f
+                    )
+                }
+            }
+        }
+
+        else -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Rounded.Lyrics,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(38.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Lyrics aren't available for this track.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun YtMusicRelatedTab(
+    relatedQueue: List<StreamMetadata>,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    errorMessage: String?,
+    onPlayItem: (StreamMetadata) -> Unit,
+    onEnqueueNext: (StreamMetadata) -> Unit,
+    onLoadMore: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, hasMore, relatedQueue.size) {
+        if (shouldLoadMore && hasMore) onLoadMore()
+    }
+
+    when {
+        isLoading && relatedQueue.isEmpty() -> Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+        }
+
+        relatedQueue.isEmpty() -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = errorMessage ?: "No related tracks available.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        else -> LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("related_tracks_list"),
+            contentPadding = PaddingValues(vertical = 8.dp)
+        ) {
+            item(key = "related_header") {
+                Text(
+                    text = "Related tracks",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+            items(relatedQueue, key = { "related_${it.id}" }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPlayItem(item) }
+                        .padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MusicArtwork(
+                        url = item.thumbnailUrl,
+                        contentDescription = stringResource(R.string.cd_audio_art),
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val dur = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
+                        val sub = listOfNotNull(item.uploader, dur.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = { onEnqueueNext(item) },
+                        modifier = Modifier.testTag("related_add_next_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Add to Up Next",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            if (isLoadingMore) {
+                item(key = "related_loading_more") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicLyricsAndQueueSheet(
     activeTitle: String,
     activeUploader: String,
+    queue: List<StreamMetadata>,
+    currentQueueIndex: Int,
+    autoPlayNext: Boolean,
+    queueSourceLabel: String,
     lyricsData: MusicLyricsData,
     isLoadingLyrics: Boolean,
     radioQueue: List<StreamMetadata>,
@@ -806,13 +1416,17 @@ fun MusicLyricsAndQueueSheet(
     radioError: String?,
     currentPositionMs: Long,
     initialTab: Int = 0,
+    onToggleAutoPlay: () -> Unit,
+    onPlayQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
     onSeekTo: (Long) -> Unit,
-    onPlayRadioItem: (StreamMetadata, List<StreamMetadata>) -> Unit,
+    onPlayRelatedItem: (StreamMetadata) -> Unit,
+    onEnqueueNext: (StreamMetadata) -> Unit,
     onLoadMoreRadio: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -823,7 +1437,7 @@ fun MusicLyricsAndQueueSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(520.dp)
+                .height(540.dp)
                 .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -844,217 +1458,31 @@ fun MusicLyricsAndQueueSheet(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
-            SecondaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = {
-                        Text(
-                            if (lyricsData.hasSynced) "Synced Lyrics" else "Lyrics",
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
-                        )
-                    },
-                    modifier = Modifier.testTag("sheet_tab_lyrics")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = {
-                        Text(
-                            "Radio Queue (${radioQueue.size})",
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
-                        )
-                    },
-                    modifier = Modifier.testTag("sheet_tab_radio")
-                )
-            }
-
-            if (selectedTab == 0) {
-                when {
-                    isLoadingLyrics -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Loading lyrics...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    lyricsData.hasSynced -> {
-                        val listState = rememberLazyListState()
-                        val activeIndex = remember(currentPositionMs, lyricsData.syncedLines) {
-                            lyricsData.syncedLines.indexOfLast { line ->
-                                currentPositionMs >= line.startMillis
-                            }.coerceAtLeast(0)
-                        }
-                        LaunchedEffect(activeIndex) {
-                            if (activeIndex >= 0 && lyricsData.syncedLines.isNotEmpty()) {
-                                listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-                            }
-                        }
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            itemsIndexed(lyricsData.syncedLines) { index, line ->
-                                val isActive = index == activeIndex
-                                Text(
-                                    text = line.text.ifBlank { "♪" },
-                                    style = if (isActive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isActive) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onSeekTo(line.startMillis) }
-                                        .padding(vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    !lyricsData.plainText.isNullOrBlank() -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(20.dp)
-                        ) {
-                            item {
-                                Text(
-                                    text = lyricsData.plainText,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.35f
-                                )
-                            }
-                        }
-                    }
-
-                    else -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lyrics,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(38.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Lyrics aren't available for this track.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                val queueState = rememberLazyListState()
-                val shouldLoadMore by remember {
-                    derivedStateOf {
-                        val info = queueState.layoutInfo
-                        val total = info.totalItemsCount
-                        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        total > 0 && lastVisible >= total - 3
-                    }
-                }
-                LaunchedEffect(shouldLoadMore, hasMoreRadio, radioQueue.size) {
-                    if (shouldLoadMore && hasMoreRadio) onLoadMoreRadio()
-                }
-                when {
-                    isLoadingRadio && radioQueue.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
-                    }
-
-                    radioQueue.isEmpty() -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = radioError ?: "No related radio tracks available.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    else -> LazyColumn(
-                        state = queueState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp)
-                    ) {
-                        items(radioQueue, key = { "radio_${it.id}" }) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPlayRadioItem(item, radioQueue) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                MusicArtwork(
-                                    url = item.thumbnailUrl,
-                                    contentDescription = stringResource(R.string.cd_audio_art),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val dur = FormatUtils.formatDuration(item.durationSec)
-                                    val sub = listOfNotNull(item.uploader, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
-                                    Text(
-                                        text = sub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play track",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        if (isLoadingMoreRadio) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            YtMusicBottomTabs(
+                queue = queue,
+                currentIndex = currentQueueIndex,
+                autoPlay = autoPlayNext,
+                queueSourceLabel = queueSourceLabel,
+                lyricsData = lyricsData,
+                isLoadingLyrics = isLoadingLyrics,
+                relatedQueue = radioQueue,
+                isLoadingRelated = isLoadingRadio,
+                isLoadingMoreRelated = isLoadingMoreRadio,
+                hasMoreRelated = hasMoreRadio,
+                relatedError = radioError,
+                currentPositionMs = currentPositionMs,
+                initialTab = initialTab,
+                onToggleAutoPlay = onToggleAutoPlay,
+                onPlayQueueIndex = onPlayQueueIndex,
+                onMoveQueueItem = onMoveQueueItem,
+                onRemoveQueueItem = onRemoveQueueItem,
+                onSeekTo = onSeekTo,
+                onPlayRelatedItem = onPlayRelatedItem,
+                onEnqueueNext = onEnqueueNext,
+                onLoadMoreRelated = onLoadMoreRadio,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
+

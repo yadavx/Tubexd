@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">StreamVault</string>
-    <string name="cd_app_logo">StreamVault logo</string>
+    <string name="app_name">Tubexd</string>
+    <string name="cd_app_logo">Tubexd logo</string>
     <string name="cd_search">Search or paste link</string>
     <string name="cd_paste_link">Paste URL from clipboard</string>
     <string name="cd_clear_input">Clear input</string>
@@ -19,7 +19,7 @@
     <string name="cd_video_thumbnail">Video thumbnail</string>
     <string name="cd_audio_art">Audio cover artwork</string>
     <string name="cd_empty_illustration">Empty media vault illustration</string>
-    <string name="cd_hero_banner">StreamVault studio backdrop</string>
+    <string name="cd_hero_banner">Tubexd studio backdrop</string>
     <string name="cd_previous_video">Previous video in queue</string>
     <string name="cd_next_video">Next video in queue</string>
     <string name="cd_auto_next">Toggle auto-scroll to next short</string>

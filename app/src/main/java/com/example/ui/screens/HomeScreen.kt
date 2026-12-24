@@ -75,6 +75,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.HistoryEntity
@@ -184,70 +185,28 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Clean YouTube-style Home Top Bar (Search opens dedicated SearchScreen!)
+        // Minimal Header: Only Tubexd name and Settings icon
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
-                .height(56.dp)
-                .padding(start = 14.dp, end = 4.dp),
+                .height(60.dp)
+                .padding(start = 18.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BrandWordmark()
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = "IN",
-                    style = MaterialTheme.typography.labelSmall,
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            CompactEngineDot(status = engineStatus, onRetry = onRetryEngine)
-            Spacer(modifier = Modifier.weight(1f))
-            IconButton(
-                onClick = {
-                    val pasted = clipboard.getText()?.text.orEmpty()
-                    val url = FormatUtils.extractFirstUrl(pasted)
-                    if (url != null) {
-                        onPasteAndDownloadUrl(url)
-                    } else {
-                        onOpenSearch()
-                    }
-                },
-                modifier = Modifier.testTag("header_paste_link_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Link,
-                    contentDescription = stringResource(R.string.cd_paste_link),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            IconButton(
-                onClick = onOpenSearch,
-                modifier = Modifier.testTag("header_search_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier.testTag("theme_toggle_button")
-            ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    contentDescription = stringResource(R.string.cd_theme_toggle),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
+                    letterSpacing = (-0.5).sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("header_app_name")
+            )
             if (onOpenSettings != null) {
                 IconButton(
                     onClick = onOpenSettings,

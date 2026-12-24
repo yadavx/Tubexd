@@ -2,18 +2,38 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Explore
@@ -45,10 +65,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
@@ -122,31 +149,24 @@ fun StreamVaultApp(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
 
+        val showFloatingBottomBar = !useRail && !uiState.isPlayerExpanded
+        val showMiniPlayer = showFloatingBottomBar &&
+            uiState.activeMedia != null &&
+            uiState.currentDestination != AppDestination.SHORTS
+        val floatingBarClearance = when {
+            showMiniPlayer -> 148.dp
+            showFloatingBottomBar -> 84.dp
+            else -> 0.dp
+        }
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                if (!useRail && !uiState.isPlayerExpanded) {
-                    Column {
-                        if (uiState.currentDestination != AppDestination.SHORTS) {
-                            uiState.activeMedia?.let { active ->
-                                MiniPlayerBar(
-                                    media = active,
-                                    playbackState = playbackState,
-                                    onExpand = viewModel::expandPlayer,
-                                    onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                                    onClose = viewModel::closePlayer
-                                )
-                            }
-                        }
-                        AppBottomNavBar(
-                            current = uiState.currentDestination,
-                            activeDownloadCount = activeDownloadCount,
-                            onSelect = viewModel::selectDestination
-                        )
-                    }
-                }
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = floatingBarClearance)
+                )
             }
         ) { innerPadding ->
             Row(modifier = Modifier.fillMaxSize()) {
@@ -165,7 +185,9 @@ fun StreamVaultApp(
                         .fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding())
                 ) {
-                    val bottomPad = PaddingValues(bottom = innerPadding.calculateBottomPadding())
+                    val bottomPad = PaddingValues(
+                        bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
+                    )
                     when (uiState.currentDestination) {
                         AppDestination.HOME -> HomeScreen(
                             uiState = uiState,
@@ -195,7 +217,7 @@ fun StreamVaultApp(
                             onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
                             onPlayExploreSong = { song, queue -> viewModel.playMusicSong(song, queue) },
                             onStartExploreRadio = viewModel::startRadioFromSong,
-                            onOpenExploreLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 0) },
+                            onOpenExploreLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
                             onOpenExploreAlbum = viewModel::openAlbumFromDiscover,
                             onOpenExplorePlaylist = viewModel::openPlaylistFromDiscover,
                             onOpenExploreArtist = viewModel::openArtistFromDiscover,
@@ -232,7 +254,7 @@ fun StreamVaultApp(
                             onLoadMoreSearch = viewModel::loadMoreMusicSearch,
                             onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
                             onStartRadio = viewModel::startRadioFromSong,
-                            onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 0) },
+                            onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
                             onOpenAlbum = viewModel::openAlbum,
                             onCloseAlbum = viewModel::closeAlbum,
                             onRetryAlbum = viewModel::retryAlbum,
@@ -306,10 +328,42 @@ fun StreamVaultApp(
                             onUpdateEngine = viewModel::updateYtDlpEngine,
                             onRetryInit = viewModel::retryEngineInit,
                             onSaveCookies = viewModel::saveCookiesFromManager,
-                            onClearCookies = viewModel::clearYouTubeCookies
+                            onClearCookies = viewModel::clearYouTubeCookies,
+                            onBack = { viewModel.selectDestination(AppDestination.HOME) }
                         )
                     }
                 }
+            }
+        }
+
+        // Floating Liquid Glass Pill Bottom Bar & Mini Player Overlay
+        if (showFloatingBottomBar) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (showMiniPlayer) {
+                    uiState.activeMedia?.let { active ->
+                        MiniPlayerBar(
+                            media = active,
+                            playbackState = playbackState,
+                            onExpand = viewModel::expandPlayer,
+                            onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                            onClose = viewModel::closePlayer
+                        )
+                    }
+                }
+                AppBottomNavBar(
+                    current = uiState.currentDestination,
+                    isDarkTheme = isDarkTheme,
+                    activeDownloadCount = activeDownloadCount,
+                    onSelect = viewModel::selectDestination
+                )
             }
         }
 
@@ -394,13 +448,26 @@ fun StreamVaultApp(
                     queue = uiState.playbackQueue,
                     currentQueueIndex = uiState.currentQueueIndex,
                     autoPlayNext = uiState.autoPlayNext,
+                    queueSourceLabel = uiState.queueSourceLabel,
+                    lyricsData = uiState.musicState.lyricsData,
+                    isLoadingLyrics = uiState.musicState.isLoadingLyrics,
+                    relatedQueue = uiState.musicState.radioQueue,
+                    isLoadingRelated = uiState.musicState.isLoadingRadio,
+                    isLoadingMoreRelated = uiState.musicState.isLoadingMoreRadio,
+                    hasMoreRelated = uiState.musicState.hasMoreRadio,
+                    relatedError = uiState.musicState.radioError,
                     onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
                     onPlayQueueIndex = viewModel::playQueueIndex,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
+                    onPlayRelatedItem = viewModel::playRelatedWithRadio,
+                    onEnqueueNext = viewModel::enqueueNext,
+                    onLoadMoreRelated = viewModel::loadMoreRadioQueue,
                     onPlayNext = viewModel::playNextInQueue,
                     onPlayPrevious = viewModel::playPreviousInQueue,
                     onChannelClick = { viewModel.openChannel(media) },
-                    onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 0) },
-                    onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 1) }
+                    onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 1) },
+                    onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 0) }
                 )
             }
         }
@@ -467,12 +534,16 @@ fun StreamVaultApp(
                 }
             )
         }
-        // Time-Synced Lyrics & InnerTubeX Radio Queue Bottom Sheet
+        // YT Music UP NEXT / LYRICS / RELATED Bottom Sheet
         if (uiState.musicState.isLyricsQueueSheetOpen) {
             val active = uiState.activeMedia
             MusicLyricsAndQueueSheet(
                 activeTitle = active?.title ?: "Now Playing",
                 activeUploader = active?.uploader ?: "YouTube Music",
+                queue = uiState.playbackQueue,
+                currentQueueIndex = uiState.currentQueueIndex,
+                autoPlayNext = uiState.autoPlayNext,
+                queueSourceLabel = uiState.queueSourceLabel,
                 lyricsData = uiState.musicState.lyricsData,
                 isLoadingLyrics = uiState.musicState.isLoadingLyrics,
                 radioQueue = uiState.musicState.radioQueue,
@@ -482,10 +553,13 @@ fun StreamVaultApp(
                 radioError = uiState.musicState.radioError,
                 currentPositionMs = playbackState.currentPositionMs,
                 initialTab = uiState.musicState.lyricsQueueInitialTab,
+                onToggleAutoPlay = viewModel::toggleAutoPlayNext,
+                onPlayQueueIndex = viewModel::playQueueIndex,
+                onMoveQueueItem = viewModel::moveQueueItem,
+                onRemoveQueueItem = viewModel::removeQueueItem,
                 onSeekTo = viewModel.playerController::seekTo,
-                onPlayRadioItem = { item, queue ->
-                    viewModel.playMetadata(item, queue = queue, preferAudio = true)
-                },
+                onPlayRelatedItem = viewModel::playRelatedWithRadio,
+                onEnqueueNext = viewModel::enqueueNext,
                 onLoadMoreRadio = viewModel::loadMoreRadioQueue,
                 onDismiss = viewModel::closeLyricsQueueSheet
             )
@@ -496,56 +570,194 @@ fun StreamVaultApp(
 @Composable
 private fun AppBottomNavBar(
     current: AppDestination,
+    isDarkTheme: Boolean,
     activeDownloadCount: Int,
     onSelect: (AppDestination) -> Unit
 ) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 4.dp
-    ) {
-        val bottomDestinations = listOf(
+    val bottomDestinations = remember {
+        listOf(
             AppDestination.HOME,
             AppDestination.SHORTS,
             AppDestination.MUSIC,
             AppDestination.DOWNLOADS,
             AppDestination.LIBRARY
         )
-        bottomDestinations.forEach { dest ->
-            val selected = current == dest
-            val icon = when (dest) {
-                AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
-                AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
-                AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
-                AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
-                AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-            }
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(dest) },
-                icon = {
-                    if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
-                        BadgedBox(
-                            badge = {
-                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                                    Text(activeDownloadCount.toString(), color = Color.White)
-                                }
-                            }
-                        ) {
-                            Icon(imageVector = icon, contentDescription = dest.label)
-                        }
-                    } else {
-                        Icon(imageVector = icon, contentDescription = dest.label)
-                    }
-                },
-                label = { Text(dest.label, style = MaterialTheme.typography.labelMedium) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.testTag("nav_tab_${dest.name.lowercase()}")
+    }
+    val selectedIndex = bottomDestinations.indexOf(current).coerceAtLeast(0)
+    val isShowingBottomTab = current in bottomDestinations
+
+    val glassBase = Brush.verticalGradient(
+        colors = if (isDarkTheme) {
+            listOf(
+                Color(0xFF232530).copy(alpha = 0.72f),
+                Color(0xFF101118).copy(alpha = 0.80f)
             )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.78f),
+                Color(0xFFECEFF6).copy(alpha = 0.68f)
+            )
+        }
+    )
+    val glassSheen = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.62f),
+            0.42f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.28f)
+        )
+    )
+    val glassRim = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.White.copy(alpha = if (isDarkTheme) 0.36f else 0.92f),
+            0.5f to Color.White.copy(alpha = if (isDarkTheme) 0.09f else 0.35f),
+            1f to Color.White.copy(alpha = if (isDarkTheme) 0.20f else 0.65f)
+        )
+    )
+    val activeLensFill = Brush.verticalGradient(
+        colors = if (isDarkTheme) {
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.10f)
+            )
+        } else {
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.55f)
+            )
+        }
+    )
+    val activeLensRim = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (isDarkTheme) 0.35f else 0.90f),
+            MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.28f else 0.22f)
+        )
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .height(64.dp)
+            .shadow(
+                elevation = 18.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDarkTheme) 0.45f else 0.18f),
+                spotColor = Color.Black.copy(alpha = if (isDarkTheme) 0.55f else 0.24f)
+            )
+            .clip(CircleShape)
+            .background(glassBase)
+            .background(glassSheen)
+            .border(BorderStroke(1.dp, glassRim), CircleShape)
+            .padding(5.dp)
+    ) {
+        val tabWidth = maxWidth / bottomDestinations.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = tabWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "liquid_glass_indicator"
+        )
+
+        // Sliding liquid glass capsule indicator
+        if (isShowingBottomTab) {
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(activeLensFill)
+                    .border(BorderStroke(0.8.dp, activeLensRim), CircleShape)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            bottomDestinations.forEach { dest ->
+                val selected = current == dest
+                val icon = when (dest) {
+                    AppDestination.HOME -> if (selected) Icons.Rounded.Explore else Icons.Outlined.Explore
+                    AppDestination.SHORTS -> if (selected) Icons.Rounded.Whatshot else Icons.Outlined.Whatshot
+                    AppDestination.MUSIC -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                    AppDestination.DOWNLOADS -> if (selected) Icons.Rounded.DownloadForOffline else Icons.Outlined.DownloadForOffline
+                    AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
+                    AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                }
+                val tint by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                    },
+                    label = "liquid_nav_tint"
+                )
+                val shortLabel = when (dest) {
+                    AppDestination.DOWNLOADS -> "Saves"
+                    else -> dest.label
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelect(dest) }
+                        )
+                        .testTag("nav_tab_${dest.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (dest == AppDestination.DOWNLOADS && activeDownloadCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                        Text(
+                                            text = activeDownloadCount.toString(),
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = dest.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = dest.label,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = shortLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
+                }
+            }
         }
     }
 }

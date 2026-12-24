@@ -92,6 +92,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.StreamMetadata
+import com.example.data.repository.MusicLyricsData
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.ChannelAvatar
 import com.example.util.FormatUtils
@@ -119,8 +120,21 @@ fun PlayerOverlay(
     queue: List<StreamMetadata> = emptyList(),
     currentQueueIndex: Int = -1,
     autoPlayNext: Boolean = true,
+    queueSourceLabel: String = "Playing from Radio",
+    lyricsData: MusicLyricsData = MusicLyricsData(),
+    isLoadingLyrics: Boolean = false,
+    relatedQueue: List<StreamMetadata> = emptyList(),
+    isLoadingRelated: Boolean = false,
+    isLoadingMoreRelated: Boolean = false,
+    hasMoreRelated: Boolean = false,
+    relatedError: String? = null,
     onToggleAutoPlayNext: () -> Unit = {},
     onPlayQueueIndex: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveQueueItem: (Int) -> Unit = {},
+    onPlayRelatedItem: (StreamMetadata) -> Unit = {},
+    onEnqueueNext: (StreamMetadata) -> Unit = {},
+    onLoadMoreRelated: () -> Unit = {},
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
     onChannelClick: (() -> Unit)? = null,
@@ -192,15 +206,26 @@ fun PlayerOverlay(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_audio_disc),
-                        contentDescription = stringResource(R.string.cd_audio_art),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(144.dp)
-                            .rotate(if (playbackState.isPlaying) discRotation else 0f)
-                            .clip(CircleShape)
-                    )
+                    if (!media.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = media.thumbnailUrl,
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(156.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_audio_disc),
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(144.dp)
+                                .rotate(if (playbackState.isPlaying) discRotation else 0f)
+                                .clip(CircleShape)
+                        )
+                    }
                 }
             } else {
                 AndroidView(
@@ -485,8 +510,102 @@ fun PlayerOverlay(
             }
         }
 
-        // Slim YouTube-style Watch Details & Up Next List
-        if (!isFullscreen) {
+        // Authentic YT Music 3-tab bottom panel for audio/music playback
+        if (!isFullscreen && media.isAudioOnly) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (!playbackState.errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = playbackState.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = media.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = media.uploader,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleBookmark,
+                        modifier = Modifier.testTag("player_audio_bookmark_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = stringResource(R.string.cd_bookmark),
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (media.localFilePath.isNullOrBlank()) {
+                        IconButton(
+                            onClick = onDownloadClick,
+                            modifier = Modifier.testTag("player_audio_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = stringResource(R.string.cd_download_media),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                YtMusicBottomTabs(
+                    queue = queue,
+                    currentIndex = currentQueueIndex,
+                    autoPlay = autoPlayNext,
+                    queueSourceLabel = queueSourceLabel,
+                    lyricsData = lyricsData,
+                    isLoadingLyrics = isLoadingLyrics,
+                    relatedQueue = relatedQueue,
+                    isLoadingRelated = isLoadingRelated,
+                    isLoadingMoreRelated = isLoadingMoreRelated,
+                    hasMoreRelated = hasMoreRelated,
+                    relatedError = relatedError,
+                    currentPositionMs = playbackState.currentPositionMs,
+                    initialTab = 0,
+                    onToggleAutoPlay = onToggleAutoPlayNext,
+                    onPlayQueueIndex = onPlayQueueIndex,
+                    onMoveQueueItem = onMoveQueueItem,
+                    onRemoveQueueItem = onRemoveQueueItem,
+                    onSeekTo = onSeekTo,
+                    onPlayRelatedItem = onPlayRelatedItem,
+                    onEnqueueNext = onEnqueueNext,
+                    onLoadMoreRelated = onLoadMoreRelated,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else if (!isFullscreen) {
+            // Slim YouTube-style Watch Details & Up Next List for video playback
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)

@@ -23,6 +23,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "StreamVault"
+rootProject.name = "Tubexd"
 
 include(":app")

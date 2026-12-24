@@ -5,8 +5,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,8 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -67,39 +72,14 @@ import com.example.util.FormatUtils
 
 @Composable
 fun BrandWordmark(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(R.string.cd_app_logo),
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-    }
+    Text(
+        text = stringResource(R.string.app_name),
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -572,33 +552,94 @@ fun MiniPlayerBar(
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.currentPositionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-    Surface(
+    val glassBase = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color(0xFF262834).copy(alpha = 0.78f),
+                Color(0xFF14161E).copy(alpha = 0.86f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.84f),
+                Color(0xFFF0F2F8).copy(alpha = 0.76f)
+            )
+        }
+    )
+    val glassSheen = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.55f),
+            0.45f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (isDark) 0.05f else 0.25f)
+        )
+    )
+    val glassRim = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.90f),
+            0.5f to Color.White.copy(alpha = if (isDark) 0.08f else 0.32f),
+            1f to Color.White.copy(alpha = if (isDark) 0.18f else 0.60f)
+        )
+    )
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .widthIn(max = 480.dp)
+            .shadow(
+                elevation = 14.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.22f)
+            )
+            .clip(CircleShape)
+            .background(glassBase)
+            .background(glassSheen)
+            .border(BorderStroke(1.dp, glassRim), CircleShape)
             .clickable(onClick = onExpand)
-            .testTag("mini_player_bar"),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        shape = RoundedCornerShape(18.dp)
+            .testTag("mini_player_bar")
     ) {
-        Column {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle bottom progress strip clipped cleanly inside the pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = if (isDark) 0.08f else 0.25f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.5.dp)
+                        .background(
+                            if (media.isAudioOnly) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = if (isDark) 0.20f else 0.65f),
+                            shape = CircleShape
+                        )
                 ) {
-                    if (media.isAudioOnly) {
+                    if (media.isAudioOnly && media.thumbnailUrl.isNullOrBlank()) {
                         Image(
                             painter = painterResource(id = R.drawable.img_audio_disc),
                             contentDescription = stringResource(R.string.cd_audio_art),
@@ -621,18 +662,18 @@ fun MiniPlayerBar(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = media.title,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (media.isAudioOnly) "MP3 Audio · ${media.uploader}" else media.uploader,
+                        text = if (media.isAudioOnly) "Audio · ${media.uploader}" else media.uploader,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -645,7 +686,7 @@ fun MiniPlayerBar(
                 ) {
                     if (playbackState.isBuffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -668,14 +709,6 @@ fun MiniPlayerBar(
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = if (media.isAudioOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-            )
         }
     }
 }
