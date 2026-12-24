@@ -26,16 +26,10 @@ data class PlayerPlaybackState(
 
 class ExoPlayerController(context: Context) {
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            true
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .build()
+    val exoPlayer: ExoPlayer = MediaPlaybackFactory.buildFastExoPlayer(
+        context = context.applicationContext,
+        audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE
+    )
 
     private val _state = MutableStateFlow(PlayerPlaybackState())
     val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()

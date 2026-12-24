@@ -83,6 +83,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.StreamMetadata
+import com.example.player.MediaPlaybackFactory
 import com.example.ui.components.CreatorInitialAvatar
 import com.example.util.FormatUtils
 import kotlinx.coroutines.delay
@@ -320,16 +321,10 @@ private fun ShortPlayerPage(
 
     val exoPlayer = remember(video.id, isActive) {
         if (isActive) {
-            ExoPlayer.Builder(context.applicationContext)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                        .build(),
-                    true
-                )
-                .setHandleAudioBecomingNoisy(true)
-                .build()
+            MediaPlaybackFactory.buildFastExoPlayer(
+                context = context.applicationContext,
+                audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE
+            )
         } else {
             null
         }
