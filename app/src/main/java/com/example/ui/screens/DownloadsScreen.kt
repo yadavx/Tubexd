@@ -105,7 +105,8 @@ private sealed interface SavedMediaEntry {
         override val stableKey: String = "db_${entity.processId}"
         override val filePath: String = entity.filePath.orEmpty()
         override val title: String = entity.title
-        override val isAudio: Boolean = entity.formatType == FormatType.AUDIO_MP3.name
+        override val isAudio: Boolean =
+            entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
         override val sizeBytes: Long = entity.fileSizeBytes
         override val savedAtMs: Long = entity.completedAt ?: entity.createdAt
     }
@@ -163,7 +164,7 @@ fun DownloadsScreen(
             when (filter) {
                 DownloadFilter.ALL, DownloadFilter.ACTIVE -> true
                 DownloadFilter.VIDEOS -> item.formatType == FormatType.VIDEO_MP4.name
-                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name
+                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name || item.formatType == FormatType.AUDIO_M4A.name
             }
         }
     }
@@ -177,7 +178,7 @@ fun DownloadsScreen(
             when (filter) {
                 DownloadFilter.ALL -> true
                 DownloadFilter.VIDEOS -> item.formatType == FormatType.VIDEO_MP4.name
-                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name
+                DownloadFilter.AUDIO -> item.formatType == FormatType.AUDIO_MP3.name || item.formatType == FormatType.AUDIO_M4A.name
                 DownloadFilter.ACTIVE -> false
             }
         }
@@ -367,7 +368,11 @@ fun DownloadsScreen(
                         is SavedMediaEntry.Tracked -> CompletedMediaCard(
                             title = entry.title,
                             subtitle = "${entry.entity.qualityLabel} · ${FormatUtils.formatBytes(entry.sizeBytes)} · ${FormatUtils.formatRelativeTime(entry.savedAtMs)}",
-                            badge = if (entry.isAudio) "MP3" else "MP4",
+                            badge = when (entry.entity.formatType) {
+                                FormatType.AUDIO_M4A.name -> "M4A"
+                                FormatType.AUDIO_MP3.name -> "MP3"
+                                else -> "MP4"
+                            },
                             isAudio = entry.isAudio,
                             thumbnailUrl = entry.entity.thumbnailUrl,
                             onPlay = { onPlayOffline(entry.entity) },
@@ -657,7 +662,7 @@ private fun ActiveDownloadCard(
     entity: DownloadEntity,
     onCancel: () -> Unit
 ) {
-    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name
+    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
     val accent = if (isAudio) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
     val animatedProgress by animateFloatAsState(
         targetValue = (entity.progressPercent / 100f).coerceIn(0f, 1f),
@@ -677,7 +682,11 @@ private fun ActiveDownloadCard(
                 MediaThumbnailBox(
                     thumbnailUrl = entity.thumbnailUrl,
                     isAudio = isAudio,
-                    badge = if (isAudio) "MP3" else "MP4",
+                    badge = when (entity.formatType) {
+                        FormatType.AUDIO_M4A.name -> "M4A"
+                        FormatType.AUDIO_MP3.name -> "MP3"
+                        else -> "MP4"
+                    },
                     accent = accent
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -898,7 +907,7 @@ private fun FailedDownloadCard(
     onRetry: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name
+    val isAudio = entity.formatType == FormatType.AUDIO_MP3.name || entity.formatType == FormatType.AUDIO_M4A.name
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -909,7 +918,11 @@ private fun FailedDownloadCard(
                 MediaThumbnailBox(
                     thumbnailUrl = entity.thumbnailUrl,
                     isAudio = isAudio,
-                    badge = if (isAudio) "MP3" else "MP4",
+                    badge = when (entity.formatType) {
+                        FormatType.AUDIO_M4A.name -> "M4A"
+                        FormatType.AUDIO_MP3.name -> "MP3"
+                        else -> "MP4"
+                    },
                     accent = MaterialTheme.colorScheme.error
                 )
                 Spacer(modifier = Modifier.width(12.dp))

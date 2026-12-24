@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explicit
 import androidx.compose.material.icons.rounded.Lyrics
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -71,7 +76,9 @@ import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
+import com.metrolist.innertubex.pages.BrowseLink
 import com.metrolist.innertubex.pages.PlaylistItem
+import com.metrolist.innertubex.pages.Section
 import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
 
@@ -191,6 +198,337 @@ fun MusicSongRow(
 }
 
 @Composable
+fun MusicChartSongRow(
+    song: SongItem,
+    rank: Int,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
+            .testTag("music_chart_song_${rank}_${song.id}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(26.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        MusicArtwork(
+            url = song.thumbnail,
+            contentDescription = stringResource(R.string.cd_audio_art),
+            modifier = Modifier.size(50.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (song.explicit) {
+                    Icon(
+                        imageVector = Icons.Rounded.Explicit,
+                        contentDescription = "Explicit",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .padding(end = 3.dp)
+                    )
+                }
+                val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+                val dur = song.durationSeconds?.let { FormatUtils.formatDuration(it.toLong()) }.orEmpty()
+                val sub = listOfNotNull(artistText, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        IconButton(
+            onClick = onMoreClick,
+            modifier = Modifier.testTag("music_chart_more_${song.id}")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.cd_more_options),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun MusicSectionBlock(
+    section: Section,
+    onItemClick: (YTItem, List<SongItem>) -> Unit,
+    onSongMore: (SongItem) -> Unit,
+    onOpenBrowseLink: ((BrowseLink) -> Unit)? = null,
+    onPlayAllSongs: ((List<SongItem>) -> Unit)? = null,
+    showRankNumbers: Boolean = false,
+    subtitleLabel: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val songs = remember(section.items) { section.items.filterIsInstance<SongItem>() }
+    val allSongs = songs.size == section.items.size && songs.isNotEmpty()
+    val allLinks = section.items.isNotEmpty() && section.items.all { it is BrowseLink }
+    val isQuickPicksStyle = allSongs && !showRankNumbers && songs.size >= 4 && (
+        section.title?.contains("Quick", ignoreCase = true) == true ||
+            section.title?.contains("Start radio", ignoreCase = true) == true ||
+            section.title?.contains("Speed", ignoreCase = true) == true ||
+            section.title?.contains("Listen again", ignoreCase = true) == true ||
+            section.title?.contains("Songs", ignoreCase = true) == true ||
+            songs.size >= 6
+        )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 6.dp)
+    ) {
+        if (!section.title.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (!subtitleLabel.isNullOrBlank()) {
+                        Text(
+                            text = subtitleLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = section.title!!,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                when {
+                    allSongs && onPlayAllSongs != null -> {
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onPlayAllSongs(songs) }
+                                .testTag("music_play_all_${section.title.orEmpty().lowercase().replace(" ", "_")}"),
+                            color = Color.Transparent
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = "Play all",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    section.more != null && onOpenBrowseLink != null -> {
+                        val moreLink = section.more!!
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onOpenBrowseLink(moreLink) }
+                                .testTag("music_more_${section.title.orEmpty().lowercase().replace(" ", "_")}"),
+                            color = Color.Transparent
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = moreLink.title.ifBlank { "More" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        when {
+            allLinks -> {
+                val links = remember(section.items) { section.items.filterIsInstance<BrowseLink>() }
+                MusicMoodTileGrid(
+                    links = links,
+                    onLinkClick = { link ->
+                        onOpenBrowseLink?.invoke(link) ?: onItemClick(link, emptyList())
+                    }
+                )
+            }
+
+            showRankNumbers && allSongs -> {
+                songs.take(10).forEachIndexed { idx, song ->
+                    MusicChartSongRow(
+                        song = song,
+                        rank = idx + 1,
+                        onClick = { onItemClick(song, songs) },
+                        onMoreClick = { onSongMore(song) }
+                    )
+                }
+            }
+
+            isQuickPicksStyle -> {
+                MusicQuickPicksColumnShelf(
+                    songs = songs,
+                    onSongClick = { song -> onItemClick(song, songs) },
+                    onSongMore = onSongMore
+                )
+            }
+
+            allSongs -> {
+                songs.take(8).forEach { song ->
+                    MusicSongRow(
+                        song = song,
+                        onClick = { onItemClick(song, songs) },
+                        onMoreClick = { onSongMore(song) }
+                    )
+                }
+            }
+
+            else -> {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(
+                        items = section.items,
+                        key = { idx, item -> "card_${section.title.orEmpty()}_${idx}_${item.id}" }
+                    ) { _, item ->
+                        MusicShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item, songs) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MusicQuickPicksColumnShelf(
+    songs: List<SongItem>,
+    onSongClick: (SongItem) -> Unit,
+    onSongMore: (SongItem) -> Unit
+) {
+    val columns = remember(songs) { songs.chunked(4) }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        itemsIndexed(columns, key = { idx, _ -> "qp_col_$idx" }) { _, columnSongs ->
+            Column(modifier = Modifier.width(324.dp)) {
+                columnSongs.forEach { song ->
+                    MusicSongRow(
+                        song = song,
+                        onClick = { onSongClick(song) },
+                        onMoreClick = { onSongMore(song) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MusicMoodTileGrid(
+    links: List<BrowseLink>,
+    onLinkClick: (BrowseLink) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rows = remember(links) { links.chunked(2) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { link ->
+                    val stripeColor = link.color?.let { Color(it.toInt()) } ?: MaterialTheme.colorScheme.primary
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onLinkClick(link) }
+                            .testTag("music_mood_tile_${link.title.lowercase().replace(" ", "_")}"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(6.dp)
+                                    .height(52.dp)
+                                    .background(stripeColor)
+                            )
+                            Text(
+                                text = link.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun MusicShelfCard(
     item: YTItem,
     onClick: () -> Unit,
@@ -206,7 +544,7 @@ fun MusicShelfCard(
     }
     Column(
         modifier = modifier
-            .width(142.dp)
+            .width(if (isArtist) 136.dp else 150.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(4.dp)
@@ -226,7 +564,7 @@ fun MusicShelfCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
         )
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.bodyMedium,
@@ -359,7 +697,8 @@ fun MusicSongActionsSheet(
     onOpenAlbum: (() -> Unit)?,
     onOpenArtist: (() -> Unit)?,
     onDownloadMp3: () -> Unit,
-    onDownloadMp4: () -> Unit
+    onDownloadMp4: () -> Unit,
+    onDownloadM4a: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -416,6 +755,9 @@ fun MusicSongActionsSheet(
             }
             if (onOpenArtist != null) {
                 SheetActionRow(Icons.Rounded.Person, "Go to artist", onClick = onOpenArtist)
+            }
+            if (onDownloadM4a != null) {
+                SheetActionRow(Icons.Rounded.Bolt, "Download M4A (Fast)", MaterialTheme.colorScheme.tertiary, onClick = onDownloadM4a)
             }
             SheetActionRow(Icons.Rounded.MusicNote, "Download MP3 audio", MaterialTheme.colorScheme.tertiary, onClick = onDownloadMp3)
             SheetActionRow(Icons.Rounded.Download, "Download MP4 video", onClick = onDownloadMp4)

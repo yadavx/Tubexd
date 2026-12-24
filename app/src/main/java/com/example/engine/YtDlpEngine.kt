@@ -10,6 +10,7 @@ import com.example.data.model.LocalMediaFile
 import com.example.data.model.ProgressSnapshot
 import com.example.data.model.StreamMetadata
 import com.example.data.model.VideoQualityPreset
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -30,6 +31,9 @@ class YtDlpEngine(private val context: Context) {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var aria2Initialized = false
+
     suspend fun initialize() = withContext(Dispatchers.IO) {
         if (initialized) return@withContext
         _status.value = EngineStatus.Initializing
@@ -42,15 +46,26 @@ class YtDlpEngine(private val context: Context) {
             } catch (e: YoutubeDLException) {
                 Log.e(TAG, "FFmpeg init failed", e)
             }
+            var aria2Ready = false
+            try {
+                Aria2c.getInstance().init(context)
+                aria2Ready = true
+            } catch (e: YoutubeDLException) {
+                Log.e(TAG, "Aria2c init failed — will fall back to -N 4 fragments", e)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Aria2c unexpected init error — will fall back to -N 4 fragments", t)
+            }
+            aria2Initialized = aria2Ready
             val version = runCatching {
                 YoutubeDL.getInstance().version(context)
             }.getOrNull().orEmpty().ifBlank { "bundled" }
             initialized = true
             _status.value = EngineStatus.Ready(
                 ytDlpVersion = version,
-                ffmpegReady = ffmpegReady
+                ffmpegReady = ffmpegReady,
+                aria2Ready = aria2Ready
             )
-            Log.d(TAG, "YoutubeDL initialized ($version), ffmpegReady=$ffmpegReady")
+            Log.d(TAG, "YoutubeDL initialized ($version), ffmpegReady=$ffmpegReady, aria2Ready=$aria2Ready")
         } catch (e: YoutubeDLException) {
             Log.e(TAG, "YoutubeDL init failed", e)
             _status.value = EngineStatus.Error(
@@ -145,9 +160,13 @@ class YtDlpEngine(private val context: Context) {
     }
 
     /**
-     * Resolves direct playable stream URL + metadata via youtubedl-android getInfo().
+     * Resolves direct playable stream URL + metadata via youtubedl-android getInfo()
+     * with fast socket timeout and warning suppression.
      */
-    suspend fun fetchStreamInfo(videoUrl: String): Result<StreamMetadata> =
+    suspend fun fetchStreamInfo(
+        videoUrl: String,
+        preferAudio: Boolean = false
+    ): Result<StreamMetadata> =
         withContext(Dispatchers.IO) {
             runCatching {
                 if (!ensureInitialized()) {
@@ -155,8 +174,17 @@ class YtDlpEngine(private val context: Context) {
                 }
                 val request = YoutubeDLRequest(videoUrl).apply {
                     applyCookiesIfAvailable(this)
-                    addOption("-f", "best[ext=mp4]/best")
+                    addOption(
+                        "-f",
+                        if (preferAudio) {
+                            "bestaudio[ext=m4a]/best[ext=mp4]/best"
+                        } else {
+                            "best[ext=mp4]/best"
+                        }
+                    )
                     addOption("--no-playlist")
+                    addOption("--no-warnings")
+                    addOption("--socket-timeout", "10")
                 }
                 val streamInfo = YoutubeDL.getInstance().getInfo(request)
                 val directPlayUrl = streamInfo.url
@@ -173,10 +201,42 @@ class YtDlpEngine(private val context: Context) {
                     durationSec = streamInfo.duration.toLong().coerceAtLeast(0L),
                     viewCount = streamInfo.viewCount?.toLongOrNull() ?: 0L,
                     description = streamInfo.description.orEmpty(),
+                    isAudioOnly = preferAudio,
                     extractor = streamInfo.extractor
                 )
             }
         }
+
+    /**
+     * Fast direct stream URL resolver for instant audio/video playback.
+     */
+    suspend fun fetchFastStreamUrl(
+        videoUrl: String,
+        preferAudio: Boolean = true
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!ensureInitialized()) {
+                throw IllegalStateException("Media engine is not ready yet.")
+            }
+            val request = YoutubeDLRequest(videoUrl).apply {
+                applyCookiesIfAvailable(this)
+                addOption(
+                    "-f",
+                    if (preferAudio) {
+                        "bestaudio[ext=m4a]/best[ext=mp4]/best"
+                    } else {
+                        "best[ext=mp4]/best"
+                    }
+                )
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+                addOption("--socket-timeout", "10")
+            }
+            YoutubeDL.getInstance().getInfo(request).url
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("No fast playable stream URL returned.")
+        }
+    }
 
     /**
      * Performs real YouTube search via yt-dlp ytsearch flat-playlist JSON dump.
@@ -236,42 +296,79 @@ class YtDlpEngine(private val context: Context) {
         }
 
     /**
-     * Downloads video (MP4) using the user's yt-dlp template + live progress callbacks.
+     * Fast downloader supporting "mp4", "mp3", and "m4a" with either
+     * multi-connection Aria2c (libaria2c.so) or 4 concurrent fragments (-N 4).
      */
-    suspend fun downloadVideo(
+    suspend fun downloadFast(
         videoUrl: String,
+        downloadDir: File = getDownloadDirectory(),
+        mode: String, // "mp4", "mp3", "m4a"
+        useAria2: Boolean,
         processId: String,
-        qualityPreset: VideoQualityPreset,
+        videoQualitySelector: String = VideoQualityPreset.BEST.formatSelector,
+        audioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
+        embedThumbnail: Boolean = true,
         onProgress: (ProgressSnapshot) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             if (!ensureInitialized()) {
                 throw IllegalStateException("Media engine is not ready yet.")
             }
-            val downloadDir = getDownloadDirectory()
+            if (!downloadDir.exists()) downloadDir.mkdirs()
             val beforeSnapshot = snapshotFiles(downloadDir)
             val marker = "__SV_FILE__:"
+            val effectiveAria2 = useAria2 && aria2Initialized
 
             val request = YoutubeDLRequest(videoUrl).apply {
                 applyCookiesIfAvailable(this)
-                addOption("-f", qualityPreset.formatSelector)
-                addOption("--merge-output-format", "mp4")
-                addOption("--no-mtime")
+                when (mode.lowercase()) {
+                    "mp3" -> {
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", audioQuality.ytDlpValue)
+                        if (embedThumbnail) {
+                            addOption("--embed-thumbnail")
+                        }
+                        addOption("--add-metadata")
+                    }
+
+                    "m4a" -> {
+                        addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                        addOption("--add-metadata")
+                    }
+
+                    else -> {
+                        addOption("-f", videoQualitySelector)
+                        addOption("--merge-output-format", "mp4")
+                    }
+                }
+                if (effectiveAria2) {
+                    addOption("--downloader", "libaria2c.so")
+                } else {
+                    addOption("-N", "4") // 4 concurrent fragments (avoids YouTube throttling)
+                }
                 addOption("--no-playlist")
+                addOption("--no-mtime")
                 addOption("--print", "after_move:${marker}%(filepath)s")
                 addOption("-o", "${downloadDir.absolutePath}/%(title).120s.%(ext)s")
+            }
+
+            val defaultLine = when (mode.lowercase()) {
+                "mp3" -> if (effectiveAria2) "Extracting MP3 (Aria2c)..." else "Extracting MP3 (4x)..."
+                "m4a" -> if (effectiveAria2) "Downloading M4A (Aria2c)..." else "Downloading M4A (4x)..."
+                else -> if (effectiveAria2) "Downloading MP4 (Aria2c)..." else "Downloading MP4 (4x)..."
             }
 
             val response = YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
                 val safeProgress = progress.coerceIn(0f, 100f)
                 val rawLine = line.orEmpty()
                 val (speed, totalSize) = parseTelemetry(rawLine)
-                Log.d("DL", "Progress: $safeProgress% | ETA: ${etaInSeconds}s | $rawLine")
+                Log.d("DL_FAST", "[$mode | aria2=$effectiveAria2] $safeProgress% | ETA: ${etaInSeconds}s")
                 onProgress(
                     ProgressSnapshot(
                         progressPercent = safeProgress,
                         etaSeconds = etaInSeconds,
-                        statusLine = rawLine.ifBlank { "Downloading MP4..." },
+                        statusLine = rawLine.ifBlank { defaultLine },
                         speedLabel = speed,
                         totalSizeLabel = totalSize
                     )
@@ -291,65 +388,58 @@ class YtDlpEngine(private val context: Context) {
     }
 
     /**
-     * Extracts audio as MP3 with optional embedded thumbnail using yt-dlp + FFmpeg.
+     * Downloads video (MP4) using downloadFast with Aria2c or -N 4 fragments.
+     */
+    suspend fun downloadVideo(
+        videoUrl: String,
+        processId: String,
+        qualityPreset: VideoQualityPreset,
+        useAria2: Boolean = true,
+        onProgress: (ProgressSnapshot) -> Unit
+    ): Result<File> = downloadFast(
+        videoUrl = videoUrl,
+        mode = "mp4",
+        useAria2 = useAria2,
+        processId = processId,
+        videoQualitySelector = qualityPreset.formatSelector,
+        onProgress = onProgress
+    )
+
+    /**
+     * Extracts audio as MP3 with optional embedded thumbnail using downloadFast.
      */
     suspend fun downloadAudioMp3(
         videoUrl: String,
         processId: String,
         qualityPreset: AudioQualityPreset,
         embedThumbnail: Boolean,
+        useAria2: Boolean = true,
         onProgress: (ProgressSnapshot) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (!ensureInitialized()) {
-                throw IllegalStateException("Media engine is not ready yet.")
-            }
-            val downloadDir = getDownloadDirectory()
-            val beforeSnapshot = snapshotFiles(downloadDir)
-            val marker = "__SV_FILE__:"
+    ): Result<File> = downloadFast(
+        videoUrl = videoUrl,
+        mode = "mp3",
+        useAria2 = useAria2,
+        processId = processId,
+        audioQuality = qualityPreset,
+        embedThumbnail = embedThumbnail,
+        onProgress = onProgress
+    )
 
-            val request = YoutubeDLRequest(videoUrl).apply {
-                applyCookiesIfAvailable(this)
-                addOption("-x")
-                addOption("--audio-format", "mp3")
-                addOption("--audio-quality", qualityPreset.ytDlpValue)
-                if (embedThumbnail) {
-                    addOption("--embed-thumbnail")
-                }
-                addOption("--add-metadata")
-                addOption("--no-mtime")
-                addOption("--no-playlist")
-                addOption("--print", "after_move:${marker}%(filepath)s")
-                addOption("-o", "${downloadDir.absolutePath}/%(title).120s.%(ext)s")
-            }
-
-            val response = YoutubeDL.getInstance().execute(request, processId) { progress, eta, line ->
-                val safeProgress = progress.coerceIn(0f, 100f)
-                val rawLine = line.orEmpty()
-                val (speed, totalSize) = parseTelemetry(rawLine)
-                Log.d("DL_AUDIO", "$safeProgress% ($eta s)")
-                onProgress(
-                    ProgressSnapshot(
-                        progressPercent = safeProgress,
-                        etaSeconds = eta,
-                        statusLine = rawLine.ifBlank { "Extracting MP3 audio..." },
-                        speedLabel = speed,
-                        totalSizeLabel = totalSize
-                    )
-                )
-            }
-
-            val outputFile = resolveDownloadedFile(
-                stdout = response.out.orEmpty(),
-                marker = marker,
-                downloadDir = downloadDir,
-                beforeSnapshot = beforeSnapshot
-            ) ?: throw IllegalStateException("MP3 extraction completed but file could not be located.")
-
-            notifyMediaScanner(outputFile)
-            outputFile
-        }
-    }
+    /**
+     * Fast direct M4A audio download without MP3 re-encoding overhead.
+     */
+    suspend fun downloadAudioM4a(
+        videoUrl: String,
+        processId: String,
+        useAria2: Boolean = true,
+        onProgress: (ProgressSnapshot) -> Unit
+    ): Result<File> = downloadFast(
+        videoUrl = videoUrl,
+        mode = "m4a",
+        useAria2 = useAria2,
+        processId = processId,
+        onProgress = onProgress
+    )
 
     fun cancelDownload(processId: String): Boolean {
         return runCatching {
@@ -366,8 +456,13 @@ class YtDlpEngine(private val context: Context) {
             val version = runCatching { YoutubeDL.getInstance().version(context) }.getOrNull().orEmpty()
             val current = _status.value
             val ffmpegReady = if (current is EngineStatus.Ready) current.ffmpegReady else true
+            val aria2Ready = if (current is EngineStatus.Ready) current.aria2Ready else aria2Initialized
             if (version.isNotBlank()) {
-                _status.value = EngineStatus.Ready(ytDlpVersion = version, ffmpegReady = ffmpegReady)
+                _status.value = EngineStatus.Ready(
+                    ytDlpVersion = version,
+                    ffmpegReady = ffmpegReady,
+                    aria2Ready = aria2Ready
+                )
             }
             when (status) {
                 YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp to $version"

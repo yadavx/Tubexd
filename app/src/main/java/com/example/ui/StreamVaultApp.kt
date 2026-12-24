@@ -102,6 +102,7 @@ fun StreamVaultApp(
     val ms = uiState.musicState
     val hasMusicSubOverlay = uiState.currentDestination == AppDestination.MUSIC && (
         ms.isSearchOpen ||
+            ms.isLoadingBrowse || ms.activeBrowsePage != null || ms.browseError != null ||
             ms.isLoadingAlbum || ms.activeAlbumPage != null || ms.albumError != null ||
             ms.isLoadingPlaylist || ms.activePlaylistPage != null || ms.playlistError != null ||
             ms.isLoadingArtist || ms.activeArtistPage != null || ms.artistError != null
@@ -191,7 +192,14 @@ fun StreamVaultApp(
                             onLoadMoreLive = viewModel::loadMoreLiveShelf,
                             onRetryEngine = viewModel::retryEngineInit,
                             onToggleTheme = viewModel::cycleThemeQuick,
-                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
+                            onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                            onPlayExploreSong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                            onStartExploreRadio = viewModel::startRadioFromSong,
+                            onOpenExploreLyrics = { song -> viewModel.openLyricsForSong(song, initialTab = 0) },
+                            onOpenExploreAlbum = viewModel::openAlbumFromDiscover,
+                            onOpenExplorePlaylist = viewModel::openPlaylistFromDiscover,
+                            onOpenExploreArtist = viewModel::openArtistFromDiscover,
+                            onOpenExploreBrowseLink = viewModel::openBrowseLinkFromDiscover
                         )
 
                         AppDestination.SHORTS -> ShortsFeedScreen(
@@ -235,9 +243,16 @@ fun StreamVaultApp(
                             onOpenArtist = viewModel::openArtist,
                             onCloseArtist = viewModel::closeArtist,
                             onRetryArtist = viewModel::retryArtist,
+                            onSelectSubTab = viewModel::selectMusicSubTab,
+                            onRefreshCharts = { viewModel.loadMusicCharts(forceRefresh = true) },
+                            onRefreshMoods = { viewModel.loadMusicMoods(forceRefresh = true) },
+                            onOpenBrowseLink = viewModel::openMusicBrowseLink,
+                            onCloseBrowsePage = viewModel::closeMusicBrowsePage,
+                            onRetryBrowsePage = viewModel::retryMusicBrowsePage,
+                            onShuffleSongs = viewModel::shuffleMusicSongs,
                             onDownloadMedia = { meta, format ->
-                                if (format == FormatType.AUDIO_MP3) {
-                                    viewModel.quickDownload(meta, FormatType.AUDIO_MP3)
+                                if (format.isAudio) {
+                                    viewModel.quickDownload(meta, format)
                                 } else {
                                     viewModel.openDownloadSheet(meta)
                                 }
@@ -287,6 +302,7 @@ fun StreamVaultApp(
                             onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                             onSelectAudioQuality = viewModel::setDefaultAudioQuality,
                             onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
+                            onToggleAria2c = viewModel::setUseAria2c,
                             onUpdateEngine = viewModel::updateYtDlpEngine,
                             onRetryInit = viewModel::retryEngineInit,
                             onSaveCookies = viewModel::saveCookiesFromManager,
@@ -439,13 +455,14 @@ fun StreamVaultApp(
                 preferences = preferences,
                 displayDownloadPath = uiState.displayDownloadPath,
                 onDismiss = viewModel::dismissDownloadSheet,
-                onStartDownload = { format, videoQ, audioQ, embedThumb ->
+                onStartDownload = { format, videoQ, audioQ, embedThumb, useAria2c ->
                     viewModel.startDownload(
                         metadata = target,
                         formatType = format,
                         videoQuality = videoQ,
                         audioQuality = audioQ,
-                        embedThumbnail = embedThumb
+                        embedThumbnail = embedThumb,
+                        useAria2c = useAria2c
                     )
                 }
             )
@@ -467,7 +484,7 @@ fun StreamVaultApp(
                 initialTab = uiState.musicState.lyricsQueueInitialTab,
                 onSeekTo = viewModel.playerController::seekTo,
                 onPlayRadioItem = { item, queue ->
-                    viewModel.playMetadata(item, queue = queue)
+                    viewModel.playMetadata(item, queue = queue, preferAudio = true)
                 },
                 onLoadMoreRadio = viewModel::loadMoreRadioQueue,
                 onDismiss = viewModel::closeLyricsQueueSheet

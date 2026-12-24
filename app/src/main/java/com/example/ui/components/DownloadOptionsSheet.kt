@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Videocam
@@ -67,13 +68,14 @@ fun DownloadOptionsSheet(
     preferences: AppPreferences,
     displayDownloadPath: String,
     onDismiss: () -> Unit,
-    onStartDownload: (FormatType, VideoQualityPreset, AudioQualityPreset, Boolean) -> Unit
+    onStartDownload: (FormatType, VideoQualityPreset, AudioQualityPreset, Boolean, Boolean) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var formatType by remember(target.id) { mutableStateOf(FormatType.VIDEO_MP4) }
     var videoQuality by remember(target.id) { mutableStateOf(preferences.defaultVideoQuality) }
     var audioQuality by remember(target.id) { mutableStateOf(preferences.defaultAudioQuality) }
     var embedThumbnail by remember(target.id) { mutableStateOf(preferences.embedThumbnail) }
+    var useAria2c by remember(target.id) { mutableStateOf(preferences.useAria2c) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -169,7 +171,7 @@ fun DownloadOptionsSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FormatChoiceCard(
                     label = "Video",
@@ -191,11 +193,22 @@ fun DownloadOptionsSheet(
                         .weight(1f)
                         .testTag("format_choice_audio")
                 )
+                FormatChoiceCard(
+                    label = "Fast",
+                    badge = "M4A",
+                    icon = Icons.Rounded.Bolt,
+                    selected = formatType == FormatType.AUDIO_M4A,
+                    onClick = { formatType = FormatType.AUDIO_M4A },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("format_choice_m4a")
+                )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            if (formatType == FormatType.VIDEO_MP4) {
+            when (formatType) {
+                FormatType.VIDEO_MP4 -> {
                 Text(
                     text = "Video Resolution",
                     style = MaterialTheme.typography.labelLarge,
@@ -219,7 +232,8 @@ fun DownloadOptionsSheet(
                         )
                     }
                 }
-            } else {
+                }
+                FormatType.AUDIO_MP3 -> {
                 Text(
                     text = "MP3 Audio Quality (FFmpeg)",
                     style = MaterialTheme.typography.labelLarge,
@@ -274,18 +288,59 @@ fun DownloadOptionsSheet(
                         )
                     )
                 }
+                }
+                FormatType.AUDIO_M4A -> {
+                    Text(
+                        text = "Direct M4A Audio (No Re-Encoding)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Saves the native bestaudio[ext=m4a] stream immediately without waiting for FFmpeg MP3 conversion.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Aria2c Turbo Mode",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (useAria2c) "Multi-connection libaria2c.so booster" else "Fallback to 4 concurrent fragments (-N 4)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = useAria2c,
+                    onCheckedChange = { useAria2c = it },
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("download_aria2c_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Saving to $displayDownloadPath",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Button(
-                onClick = { onStartDownload(formatType, videoQuality, audioQuality, embedThumbnail) },
+                onClick = { onStartDownload(formatType, videoQuality, audioQuality, embedThumbnail, useAria2c) },
                 enabled = !isResolving,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -293,12 +348,12 @@ fun DownloadOptionsSheet(
                     .testTag("start_download_button"),
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (formatType == FormatType.AUDIO_MP3) {
+                    containerColor = if (formatType.isAudio) {
                         MaterialTheme.colorScheme.tertiary
                     } else {
                         MaterialTheme.colorScheme.primary
                     },
-                    contentColor = if (formatType == FormatType.AUDIO_MP3) {
+                    contentColor = if (formatType.isAudio) {
                         MaterialTheme.colorScheme.onTertiary
                     } else {
                         MaterialTheme.colorScheme.onPrimary
@@ -308,10 +363,10 @@ fun DownloadOptionsSheet(
                 Icon(imageVector = Icons.Rounded.Download, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (formatType == FormatType.AUDIO_MP3) {
-                        "Extract MP3 (${audioQuality.bitrateBadge})"
-                    } else {
-                        "Download MP4 (${videoQuality.badge})"
+                    text = when (formatType) {
+                        FormatType.AUDIO_MP3 -> "Extract MP3 (${audioQuality.bitrateBadge})"
+                        FormatType.AUDIO_M4A -> "Download M4A (Fast)"
+                        FormatType.VIDEO_MP4 -> "Download MP4 (${videoQuality.badge})"
                     },
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -330,13 +385,13 @@ private fun FormatChoiceCard(
     modifier: Modifier = Modifier
 ) {
     val containerColor = if (selected) {
-        if (badge == "MP3") MaterialTheme.colorScheme.tertiaryContainer
+        if (badge == "MP3" || badge == "M4A") MaterialTheme.colorScheme.tertiaryContainer
         else MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (selected) {
-        if (badge == "MP3") MaterialTheme.colorScheme.onTertiaryContainer
+        if (badge == "MP3" || badge == "M4A") MaterialTheme.colorScheme.onTertiaryContainer
         else MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -351,12 +406,12 @@ private fun FormatChoiceCard(
         shape = RoundedCornerShape(18.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = contentColor)
-            Spacer(modifier = Modifier.width(8.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Column {
                 Text(
                     text = label,

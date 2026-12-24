@@ -23,6 +23,7 @@ class PreferencesRepository(private val context: Context) {
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
+        val USE_ARIA2C = booleanPreferencesKey("use_aria2c")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -36,7 +37,8 @@ class PreferencesRepository(private val context: Context) {
             defaultAudioQuality = runCatching {
                 AudioQualityPreset.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQualityPreset.BEST.name)
             }.getOrDefault(AudioQualityPreset.BEST),
-            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true
+            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true,
+            useAria2c = prefs[Keys.USE_ARIA2C] ?: true
         )
     }
 
@@ -54,5 +56,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEmbedThumbnail(embed: Boolean) {
         context.dataStore.edit { it[Keys.EMBED_THUMBNAIL] = embed }
+    }
+
+    suspend fun setUseAria2c(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.USE_ARIA2C] = enabled }
     }
 }

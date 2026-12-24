@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +80,7 @@ import com.example.R
 import com.example.data.local.HistoryEntity
 import com.example.data.model.EngineStatus
 import com.example.data.model.StreamMetadata
+import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.ui.StreamVaultUiState
 import com.example.ui.components.BrandWordmark
 import com.example.ui.components.ChannelAvatar
@@ -86,6 +88,12 @@ import com.example.ui.components.CompactEngineDot
 import com.example.ui.components.VideoResultCard
 import com.example.ui.components.VideoSkeletonCard
 import com.example.util.FormatUtils
+import com.metrolist.innertubex.pages.AlbumItem
+import com.metrolist.innertubex.pages.ArtistItem
+import com.metrolist.innertubex.pages.BrowseLink
+import com.metrolist.innertubex.pages.PlaylistItem
+import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.YTItem
 
 // Official YouTube original kiosk categories ONLY (no demo search queries!)
 private val OriginalYouTubeCategories = listOf(
@@ -126,14 +134,33 @@ fun HomeScreen(
     onRetryEngine: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
+    onPlayExploreSong: (SongItem, List<SongItem>) -> Unit = { _, _ -> },
+    onStartExploreRadio: (SongItem) -> Unit = {},
+    onOpenExploreLyrics: (SongItem) -> Unit = {},
+    onOpenExploreAlbum: (String) -> Unit = {},
+    onOpenExplorePlaylist: (String) -> Unit = {},
+    onOpenExploreArtist: (String) -> Unit = {},
+    onOpenExploreBrowseLink: (BrowseLink) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val feedListState = rememberLazyListState()
     var activeActionItem by remember { mutableStateOf<StreamMetadata?>(null) }
+    var activeExploreSong by remember { mutableStateOf<SongItem?>(null) }
 
     val isAllSelected = uiState.selectedCategory == "All"
+
+    val handleExploreItemClick: (YTItem, List<SongItem>) -> Unit = { item, siblingSongs ->
+        when (item) {
+            is SongItem -> onPlayExploreSong(item, siblingSongs)
+            is AlbumItem -> onOpenExploreAlbum(item.id)
+            is PlaylistItem -> onOpenExplorePlaylist(item.playlistId ?: item.id)
+            is ArtistItem -> onOpenExploreArtist(item.id)
+            is BrowseLink -> onOpenExploreBrowseLink(item)
+            else -> Unit
+        }
+    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -167,6 +194,19 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrandWordmark()
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Text(
+                    text = "IN",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
             CompactEngineDot(status = engineStatus, onRetry = onRetryEngine)
             Spacer(modifier = Modifier.weight(1f))
@@ -380,14 +420,14 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else if (uiState.isLoadingHomeFeed && uiState.homeFeed.isEmpty) {
+            } else if (uiState.isLoadingHomeFeed && uiState.homeFeed.isEmpty && uiState.exploreSections.isEmpty()) {
                 items(3) { VideoSkeletonCard() }
-            } else if (!uiState.homeFeed.isEmpty) {
+            } else if (!uiState.homeFeed.isEmpty || uiState.exploreSections.isNotEmpty() || uiState.exploreChartsSections.isNotEmpty()) {
                 val combinedTrendingQueue = (uiState.homeFeed.topVideos + uiState.homeFeed.moreVideos)
                     .distinctBy { it.id }
 
-                // 1) Official YouTube Trending top videos
-                items(items = uiState.homeFeed.topVideos, key = { "top_${it.id}" }) { item ->
+                // 1) Official YouTube Trending top videos (clean edge-to-edge YouTube style)
+                items(items = uiState.homeFeed.topVideos.take(4), key = { "top_${it.id}" }) { item ->
                     VideoResultCard(
                         item = item,
                         onPlay = { onPlayVideo(item, combinedTrendingQueue) },
@@ -398,7 +438,65 @@ fun HomeScreen(
                     )
                 }
 
-                // 2) Official YouTube Music Shelf (with "See all" -> full vertical Music videos feed!)
+                // 2) Real InnerTubeX India Original Home Shelves (Quick Picks, Featured, Artists, Albums, Playlists)
+                if (uiState.exploreSections.isNotEmpty()) {
+                    itemsIndexed(
+                        items = uiState.exploreSections.take(5),
+                        key = { idx, s -> "explore_in_${idx}_${s.title.orEmpty()}" }
+                    ) { _, section ->
+                        MusicSectionBlock(
+                            section = section,
+                            subtitleLabel = "India • Original",
+                            onItemClick = handleExploreItemClick,
+                            onSongMore = { activeExploreSong = it },
+                            onOpenBrowseLink = onOpenExploreBrowseLink,
+                            onPlayAllSongs = { songs ->
+                                songs.firstOrNull()?.let { onPlayExploreSong(it, songs) }
+                            }
+                        )
+                    }
+                } else if (uiState.isLoadingExplore) {
+                    item(key = "explore_loading") {
+                        FeedLoadingFooter("Loading India Explore shelves...")
+                    }
+                }
+
+                // 3) Real InnerTubeX India Top Charts (Top Songs, Music Videos, Top Artists)
+                if (uiState.exploreChartsSections.isNotEmpty()) {
+                    itemsIndexed(
+                        items = uiState.exploreChartsSections.take(3),
+                        key = { idx, s -> "charts_in_${idx}_${s.title.orEmpty()}" }
+                    ) { _, section ->
+                        val isSongChart = section.items.isNotEmpty() && section.items.all { it is SongItem }
+                        MusicSectionBlock(
+                            section = section,
+                            subtitleLabel = "Top Charts • India",
+                            showRankNumbers = isSongChart,
+                            onItemClick = handleExploreItemClick,
+                            onSongMore = { activeExploreSong = it },
+                            onOpenBrowseLink = onOpenExploreBrowseLink,
+                            onPlayAllSongs = { songs ->
+                                songs.firstOrNull()?.let { onPlayExploreSong(it, songs) }
+                            }
+                        )
+                    }
+                }
+
+                // Remaining top videos after India shelves
+                if (uiState.homeFeed.topVideos.size > 4) {
+                    items(items = uiState.homeFeed.topVideos.drop(4), key = { "top_rest_${it.id}" }) { item ->
+                        VideoResultCard(
+                            item = item,
+                            onPlay = { onPlayVideo(item, combinedTrendingQueue) },
+                            onMoreClick = { activeActionItem = item },
+                            onChannelClick = if (!item.uploaderUrl.isNullOrBlank()) {
+                                { onChannelClick(item) }
+                            } else null
+                        )
+                    }
+                }
+
+                // 4) Official YouTube Music Shelf (with "See all" -> full vertical Music videos feed!)
                 if (uiState.homeFeed.musicShelf.isNotEmpty()) {
                     item(key = "music_shelf") {
                         OriginalKioskShelf(
@@ -658,6 +756,48 @@ fun HomeScreen(
                     putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.sourceUrl}")
                 }
                 context.startActivity(Intent.createChooser(intent, "Share link"))
+            }
+        )
+    }
+
+    // Actions Sheet for songs tapped from InnerTubeX India Explore shelves
+    activeExploreSong?.let { song ->
+        val albumId = song.album?.id?.takeIf { it.isNotBlank() }
+        val artistId = song.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+        MusicSongActionsSheet(
+            song = song,
+            onDismiss = { activeExploreSong = null },
+            onPlay = {
+                activeExploreSong = null
+                onPlayExploreSong(song, listOf(song))
+            },
+            onStartRadio = {
+                activeExploreSong = null
+                onStartExploreRadio(song)
+            },
+            onOpenLyrics = {
+                activeExploreSong = null
+                onOpenExploreLyrics(song)
+            },
+            onOpenAlbum = albumId?.let { id ->
+                {
+                    activeExploreSong = null
+                    onOpenExploreAlbum(id)
+                }
+            },
+            onOpenArtist = artistId?.let { id ->
+                {
+                    activeExploreSong = null
+                    onOpenExploreArtist(id)
+                }
+            },
+            onDownloadMp3 = {
+                activeExploreSong = null
+                onQuickAudioDownload(song.toStreamMetadata())
+            },
+            onDownloadMp4 = {
+                activeExploreSong = null
+                onOpenDownloadSheet(song.toStreamMetadata())
             }
         )
     }

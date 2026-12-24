@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.util.Log
 import com.example.data.model.StreamMetadata
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.AlbumPage
 import com.metrolist.innertubex.pages.ArtistItem
@@ -21,9 +22,12 @@ import com.metrolist.innertubex.pages.WatchQueue
 import com.metrolist.innertubex.pages.YTItem
 import com.metrolist.innertubex.pages.albumPage
 import com.metrolist.innertubex.pages.artistPage
+import com.metrolist.innertubex.pages.browsePage
+import com.metrolist.innertubex.pages.charts
 import com.metrolist.innertubex.pages.home
 import com.metrolist.innertubex.pages.lyrics
 import com.metrolist.innertubex.pages.lyricsForVideo
+import com.metrolist.innertubex.pages.moodsAndGenres
 import com.metrolist.innertubex.pages.moreItems
 import com.metrolist.innertubex.pages.moreQueue
 import com.metrolist.innertubex.pages.moreSearchResults
@@ -51,7 +55,10 @@ class YtMusicRepository : Closeable {
     private val httpClient = HttpClient(OkHttp) {
         expectSuccess = false
     }
-    private val ytMusic = InnerTube(httpClient = httpClient)
+    private val ytMusic = InnerTube(httpClient = httpClient).apply {
+        locale = YouTubeLocale(gl = INDIA_COUNTRY_CODE, hl = DEFAULT_LANGUAGE)
+        regionOverrideActive = true
+    }
 
     override fun close() {
         try {
@@ -61,7 +68,7 @@ class YtMusicRepository : Closeable {
         }
     }
 
-    // 1. All YouTube Music Home Shelves (Quick Picks, Trending, Recommended Albums/Playlists)
+    // 1. All YouTube Music Home Shelves (India localized: Quick Picks, Trending, Recommended Albums/Playlists)
     suspend fun getHome(params: String? = null): Result<BrowsePage> = withContext(Dispatchers.IO) {
         runCatching {
             ytMusic.home(params)
@@ -74,6 +81,42 @@ class YtMusicRepository : Closeable {
                 ytMusic.moreSections(continuation)
             }.onFailure { Log.w(TAG, "getMoreHomeSections failed", it) }
         }
+
+    // India Charts (Top Songs, Top Music Videos, Top Artists, Trending)
+    suspend fun getCharts(countryCode: String = INDIA_COUNTRY_CODE): Result<BrowsePage> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.charts(countryCode)
+            }.onFailure { Log.w(TAG, "getCharts($countryCode) failed", it) }
+        }
+
+    // Moods & Genres colored tiles
+    suspend fun getMoodsAndGenres(): Result<BrowsePage> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.moodsAndGenres()
+            }.onFailure { Log.w(TAG, "getMoodsAndGenres failed", it) }
+        }
+
+    // Generic browse page (used for section.more links, mood/genre tiles, FEmusic_explore, etc.)
+    suspend fun browsePage(browseId: String, params: String? = null): Result<BrowsePage> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ytMusic.browsePage(browseId = browseId, params = params, setLogin = false)
+            }.onFailure { Log.w(TAG, "browsePage($browseId) failed", it) }
+        }
+
+    // Explore shelves (New releases, charts, moods/genres) with charts fallback
+    suspend fun getExplore(): Result<BrowsePage> = withContext(Dispatchers.IO) {
+        runCatching {
+            val explore = ytMusic.browsePage(browseId = "FEmusic_explore", params = null, setLogin = false)
+            if (explore.sections.any { it.items.isNotEmpty() }) {
+                explore
+            } else {
+                ytMusic.charts(INDIA_COUNTRY_CODE)
+            }
+        }.onFailure { Log.w(TAG, "getExplore failed", it) }
+    }
 
     // 2. Filtered Search (Songs, Videos, Albums, Artists, Playlists) + Pagination
     suspend fun search(query: String, filter: SearchFilter): Result<com.metrolist.innertubex.pages.SearchPage> =
@@ -152,6 +195,8 @@ class YtMusicRepository : Closeable {
 
     companion object {
         private const val TAG = "YtMusicRepository"
+        const val INDIA_COUNTRY_CODE = "IN"
+        const val DEFAULT_LANGUAGE = "en"
 
         fun extractVideoId(urlOrId: String): String {
             return when {
@@ -176,10 +221,14 @@ class YtMusicRepository : Closeable {
                 )
         }
 
-        fun SongItem.toStreamMetadata(): StreamMetadata {
-            val artistNames = artists.mapNotNull { it.name.takeIf { n -> n.isNotBlank() } }
+        fun SongItem.artistNamesText(): String {
+            return artists.mapNotNull { it.name.takeIf { n -> n.isNotBlank() } }
                 .joinToString(", ")
                 .ifBlank { "YouTube Music" }
+        }
+
+        fun SongItem.toStreamMetadata(): StreamMetadata {
+            val artistNames = artistNamesText()
             val albumLabel = album?.name?.takeIf { it.isNotBlank() }
             val meta = listOfNotNull(artistNames, albumLabel).joinToString(" • ")
             return StreamMetadata(

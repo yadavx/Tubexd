@@ -75,29 +75,31 @@ class MediaRepository(
 
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
 
+    suspend fun setUseAria2c(enabled: Boolean) = preferencesRepository.setUseAria2c(enabled)
+
     private val streamUrlCache = ConcurrentHashMap<String, String>()
 
-    suspend fun resolveStream(url: String): Result<StreamMetadata> {
-        val result = engine.fetchStreamInfo(url)
+    suspend fun resolveStream(url: String, preferAudio: Boolean = false): Result<StreamMetadata> {
+        val cacheKey = if (preferAudio) "audio:$url" else "video:$url"
+        val result = engine.fetchStreamInfo(url, preferAudio = preferAudio)
         result.getOrNull()?.let { info ->
             info.directPlayUrl?.takeIf { it.isNotBlank() }?.let { direct ->
-                streamUrlCache[info.sourceUrl] = direct
-                streamUrlCache[url] = direct
+                val infoKey = if (preferAudio) "audio:${info.sourceUrl}" else "video:${info.sourceUrl}"
+                streamUrlCache[infoKey] = direct
+                streamUrlCache[cacheKey] = direct
             }
             recordWatchHistory(info)
         }
         return result
     }
 
-    suspend fun resolveDirectStreamUrl(url: String): Result<String> {
-        streamUrlCache[url]?.let { cached ->
+    suspend fun resolveDirectStreamUrl(url: String, preferAudio: Boolean = false): Result<String> {
+        val cacheKey = if (preferAudio) "audio:$url" else "video:$url"
+        streamUrlCache[cacheKey]?.let { cached ->
             return Result.success(cached)
         }
-        return engine.fetchStreamInfo(url).mapCatching { info ->
-            val direct = info.directPlayUrl ?: throw IllegalStateException("No playable stream URL")
-            streamUrlCache[url] = direct
-            streamUrlCache[info.sourceUrl] = direct
-            direct
+        return engine.fetchFastStreamUrl(url, preferAudio = preferAudio).onSuccess { direct ->
+            streamUrlCache[cacheKey] = direct
         }
     }
 
@@ -225,12 +227,14 @@ class MediaRepository(
     suspend fun clearHistory() = historyDao.clearUnbookmarkedHistory()
 
     fun enqueueDownload(config: DownloadRequestConfig): String {
-        val prefix = if (config.formatType == FormatType.AUDIO_MP3) "audio" else "download"
+        val prefix = if (config.formatType.isAudio) "audio" else "download"
         val processId = "${prefix}_${UUID.randomUUID().toString().take(8)}"
         val qualityLabel = when (config.formatType) {
             FormatType.VIDEO_MP4 -> config.videoQuality.badge
             FormatType.AUDIO_MP3 -> "MP3 ${config.audioQuality.bitrateBadge}"
+            FormatType.AUDIO_M4A -> "M4A Fast"
         }
+        val accelLabel = if (config.useAria2c) "Aria2c" else "4x"
 
         val job = scope.launch {
             downloadDao.upsert(
@@ -246,10 +250,10 @@ class MediaRepository(
                     durationSec = config.metadata.durationSec,
                     progressPercent = 0f,
                     etaSeconds = -1L,
-                    statusLine = if (config.formatType == FormatType.AUDIO_MP3) {
-                        "Preparing MP3 extraction..."
-                    } else {
-                        "Starting MP4 download..."
+                    statusLine = when (config.formatType) {
+                        FormatType.AUDIO_MP3 -> "Preparing MP3 ($accelLabel)..."
+                        FormatType.AUDIO_M4A -> "Starting fast M4A ($accelLabel)..."
+                        FormatType.VIDEO_MP4 -> "Starting MP4 ($accelLabel)..."
                     },
                     status = DownloadStatus.DOWNLOADING.name
                 )
@@ -286,6 +290,7 @@ class MediaRepository(
                         videoUrl = config.metadata.sourceUrl,
                         processId = processId,
                         qualityPreset = config.videoQuality,
+                        useAria2 = config.useAria2c,
                         onProgress = onProgress
                     )
 
@@ -294,6 +299,14 @@ class MediaRepository(
                         processId = processId,
                         qualityPreset = config.audioQuality,
                         embedThumbnail = config.embedThumbnail,
+                        useAria2 = config.useAria2c,
+                        onProgress = onProgress
+                    )
+
+                    FormatType.AUDIO_M4A -> engine.downloadAudioM4a(
+                        videoUrl = config.metadata.sourceUrl,
+                        processId = processId,
+                        useAria2 = config.useAria2c,
                         onProgress = onProgress
                     )
                 }

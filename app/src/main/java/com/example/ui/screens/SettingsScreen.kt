@@ -83,6 +83,7 @@ fun SettingsScreen(
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
     onSelectAudioQuality: (AudioQualityPreset) -> Unit,
     onToggleEmbedThumbnail: (Boolean) -> Unit,
+    onToggleAria2c: (Boolean) -> Unit = {},
     onUpdateEngine: () -> Unit,
     onRetryInit: () -> Unit,
     onSaveCookies: () -> Unit,
@@ -122,8 +123,8 @@ fun SettingsScreen(
                     accentColor = MaterialTheme.colorScheme.primary
                 ) {
                     val (statusText, statusColor) = when (engineStatus) {
-                        is EngineStatus.Initializing -> "Initializing yt-dlp & FFmpeg..." to StatusWarningAmber
-                        is EngineStatus.Ready -> "yt-dlp ${engineStatus.ytDlpVersion} · FFmpeg ${if (engineStatus.ffmpegReady) "Ready" else "Unavailable"}" to StatusReadyGreen
+                        is EngineStatus.Initializing -> "Initializing yt-dlp, FFmpeg & Aria2c..." to StatusWarningAmber
+                        is EngineStatus.Ready -> "yt-dlp ${engineStatus.ytDlpVersion} · FFmpeg ${if (engineStatus.ffmpegReady) "Ready" else "Off"} · Aria2c ${if (engineStatus.aria2Ready) "Ready" else "4x Fallback"}" to StatusReadyGreen
                         is EngineStatus.Error -> engineStatus.message to StatusErrorRed
                     }
                     Text(
@@ -131,6 +132,32 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = statusColor
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Aria2c Turbo Downloads",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Uses libaria2c.so multi-connection boost (falls back to -N 4)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.useAria2c,
+                            onCheckedChange = onToggleAria2c,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("aria2c_toggle_switch")
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {

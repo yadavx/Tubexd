@@ -2,7 +2,10 @@ package com.example.data.model
 
 enum class FormatType {
     VIDEO_MP4,
-    AUDIO_MP3
+    AUDIO_MP3,
+    AUDIO_M4A;
+
+    val isAudio: Boolean get() = this == AUDIO_MP3 || this == AUDIO_M4A
 }
 
 enum class DownloadStatus {
@@ -56,7 +59,11 @@ enum class AudioQualityPreset(val label: String, val bitrateBadge: String, val y
 
 sealed interface EngineStatus {
     data object Initializing : EngineStatus
-    data class Ready(val ytDlpVersion: String, val ffmpegReady: Boolean) : EngineStatus
+    data class Ready(
+        val ytDlpVersion: String,
+        val ffmpegReady: Boolean,
+        val aria2Ready: Boolean = false
+    ) : EngineStatus
     data class Error(val message: String) : EngineStatus
 }
 
@@ -86,7 +93,8 @@ data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
     val defaultAudioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
-    val embedThumbnail: Boolean = true
+    val embedThumbnail: Boolean = true,
+    val useAria2c: Boolean = true
 )
 
 data class DownloadRequestConfig(
@@ -94,7 +102,8 @@ data class DownloadRequestConfig(
     val formatType: FormatType,
     val videoQuality: VideoQualityPreset = VideoQualityPreset.BEST,
     val audioQuality: AudioQualityPreset = AudioQualityPreset.BEST,
-    val embedThumbnail: Boolean = true
+    val embedThumbnail: Boolean = true,
+    val useAria2c: Boolean = true
 )
 
 data class ProgressSnapshot(

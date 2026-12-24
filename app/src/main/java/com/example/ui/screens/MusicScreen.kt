@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,9 +56,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +70,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
@@ -72,9 +79,9 @@ import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.ui.MusicUiState
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
+import com.metrolist.innertubex.pages.BrowseLink
 import com.metrolist.innertubex.pages.PlaylistItem
 import com.metrolist.innertubex.pages.SearchFilter
-import com.metrolist.innertubex.pages.Section
 import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
 
@@ -113,22 +120,31 @@ fun MusicScreen(
     onOpenArtist: (String) -> Unit,
     onCloseArtist: () -> Unit,
     onRetryArtist: () -> Unit,
+    onSelectSubTab: (Int) -> Unit = {},
+    onRefreshCharts: () -> Unit = {},
+    onRefreshMoods: () -> Unit = {},
+    onOpenBrowseLink: (BrowseLink) -> Unit = {},
+    onCloseBrowsePage: () -> Unit = {},
+    onRetryBrowsePage: () -> Unit = {},
+    onShuffleSongs: (List<SongItem>) -> Unit = {},
     onDownloadMedia: (StreamMetadata, FormatType) -> Unit,
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var sheetSong by remember { mutableStateOf<SongItem?>(null) }
 
-    // Ordered BackHandler: Album / Playlist / Artist -> Music Search
+    // Ordered BackHandler: Browse / Album / Playlist / Artist -> Music Search
+    val showingBrowse = musicState.isLoadingBrowse || musicState.activeBrowsePage != null || musicState.browseError != null
     val showingAlbum = musicState.isLoadingAlbum || musicState.activeAlbumPage != null || musicState.albumError != null
     val showingPlaylist = musicState.isLoadingPlaylist || musicState.activePlaylistPage != null || musicState.playlistError != null
     val showingArtist = musicState.isLoadingArtist || musicState.activeArtistPage != null || musicState.artistError != null
 
-    BackHandler(enabled = showingAlbum || showingPlaylist || showingArtist || musicState.isSearchOpen) {
+    BackHandler(enabled = showingBrowse || showingAlbum || showingPlaylist || showingArtist || musicState.isSearchOpen) {
         when {
             showingAlbum -> onCloseAlbum()
             showingPlaylist -> onClosePlaylist()
             showingArtist -> onCloseArtist()
+            showingBrowse -> onCloseBrowsePage()
             musicState.isSearchOpen -> onCloseSearch()
         }
     }
@@ -139,6 +155,7 @@ fun MusicScreen(
             is AlbumItem -> onOpenAlbum(item.id)
             is PlaylistItem -> onOpenPlaylist(item.playlistId ?: item.id)
             is ArtistItem -> onOpenArtist(item.id)
+            is BrowseLink -> onOpenBrowseLink(item)
             else -> Unit
         }
     }
@@ -175,6 +192,25 @@ fun MusicScreen(
                 onBack = onCloseArtist,
                 onRetry = onRetryArtist,
                 onItemClick = openItem,
+                onPlayAll = { songs ->
+                    songs.firstOrNull()?.let { onPlaySong(it, songs) }
+                },
+                onShuffle = onShuffleSongs,
+                onStartRadio = onStartRadio,
+                onOpenBrowseLink = onOpenBrowseLink,
+                onSongMore = { sheetSong = it }
+            )
+
+            showingBrowse -> MusicBrowseView(
+                state = musicState,
+                bottomContentPadding = bottomContentPadding,
+                onBack = onCloseBrowsePage,
+                onRetry = onRetryBrowsePage,
+                onItemClick = openItem,
+                onOpenBrowseLink = onOpenBrowseLink,
+                onPlayAll = { songs ->
+                    songs.firstOrNull()?.let { onPlaySong(it, songs) }
+                },
                 onSongMore = { sheetSong = it }
             )
 
@@ -194,11 +230,22 @@ fun MusicScreen(
             else -> MusicHomeView(
                 state = musicState,
                 bottomContentPadding = bottomContentPadding,
-                onRefresh = onRefreshHome,
+                onRefresh = {
+                    when (musicState.musicSubTab) {
+                        1 -> onRefreshCharts()
+                        2 -> onRefreshMoods()
+                        else -> onRefreshHome()
+                    }
+                },
                 onLoadMore = onLoadMoreHome,
+                onSelectSubTab = onSelectSubTab,
                 onSelectChip = onSelectChip,
                 onOpenSearch = onOpenSearch,
                 onOpenSettings = onOpenSettings,
+                onOpenBrowseLink = onOpenBrowseLink,
+                onPlayAll = { songs ->
+                    songs.firstOrNull()?.let { onPlaySong(it, songs) }
+                },
                 onItemClick = openItem,
                 onSongMore = { sheetSong = it }
             )
@@ -235,6 +282,10 @@ fun MusicScreen(
                     onOpenArtist(id)
                 }
             },
+            onDownloadM4a = {
+                sheetSong = null
+                onDownloadMedia(song.toStreamMetadata(), FormatType.AUDIO_M4A)
+            },
             onDownloadMp3 = {
                 sheetSong = null
                 onDownloadMedia(song.toStreamMetadata(), FormatType.AUDIO_MP3)
@@ -253,9 +304,12 @@ private fun MusicHomeView(
     bottomContentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onSelectSubTab: (Int) -> Unit,
     onSelectChip: (String?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: (() -> Unit)?,
+    onOpenBrowseLink: (BrowseLink) -> Unit,
+    onPlayAll: (List<SongItem>) -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
@@ -268,15 +322,17 @@ private fun MusicHomeView(
             total > 0 && lastVisible >= total - 2
         }
     }
-    LaunchedEffect(shouldLoadMore, state.hasMoreHome, state.sections.size) {
-        if (shouldLoadMore && state.hasMoreHome) onLoadMore()
+    LaunchedEffect(shouldLoadMore, state.musicSubTab, state.hasMoreHome, state.sections.size) {
+        if (state.musicSubTab == 0 && shouldLoadMore && state.hasMoreHome) onLoadMore()
     }
+
+    val subTabs = remember { listOf("Home", "Charts", "Moods") }
 
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Music Top Bar
+        // Authentic YouTube Music Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -285,27 +341,50 @@ private fun MusicHomeView(
                 .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // YT Music circular red badge + white inner ring
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    .clip(CircleShape)
+                    .background(Color(0xFFFF0033)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White,
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.5.dp, Color.White),
                     modifier = Modifier.size(18.dp)
-                )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "YT Music",
+                text = "Music",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Text(
+                    text = "IN",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
             Spacer(modifier = Modifier.weight(1f))
             IconButton(
                 onClick = onRefresh,
@@ -341,17 +420,44 @@ private fun MusicHomeView(
             }
         }
 
-        // Mood / Genre Browse Chips from InnerTubeX
-        if (state.chips.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        // Sub-tabs (Home | Charts | Moods) + YT Music Mood Filter Chips
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
+                val selected = state.musicSubTab == idx
+                Surface(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectSubTab(idx) }
+                        .testTag("music_subtab_${label.lowercase()}"),
+                    color = Color.Transparent
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
                 items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
                     val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
+                    val chipAccent = chip.color?.let { Color(it.toInt()) }
                     Surface(
                         modifier = Modifier
                             .height(48.dp)
@@ -362,14 +468,21 @@ private fun MusicHomeView(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Surface(
-                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceContainer,
+                                color = when {
+                                    selected -> MaterialTheme.colorScheme.primary
+                                    chipAccent != null -> chipAccent.copy(alpha = 0.16f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                border = if (!selected && chipAccent != null) {
+                                    BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
+                                } else null,
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
                                     text = chip.title,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 )
                             }
@@ -381,128 +494,104 @@ private fun MusicHomeView(
 
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        when {
-            state.isLoadingHome && state.sections.isEmpty() -> Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("Loading YouTube Music shelves...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = state.homeError,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Button(
-                        onClick = onRefresh,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.height(48.dp)
-                    ) { Text("Retry") }
-                }
-            }
-
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
-            ) {
-                itemsIndexed(
-                    items = state.sections,
-                    key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
-                ) { _, section ->
-                    MusicSectionBlock(
-                        section = section,
-                        onItemClick = onItemClick,
-                        onSongMore = onSongMore
-                    )
-                }
-                if (state.isLoadingMoreHome) {
-                    item(key = "music_loading_more") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        when (state.musicSubTab) {
+            1 -> {
+                // India Charts Tab (Top Songs ranked, Music Videos, Top Artists)
+                when {
+                    state.isLoadingCharts && state.chartsSections.isEmpty() -> CenteredLoaderWithText("Loading India Charts...")
+                    !state.chartsError.isNullOrBlank() && state.chartsSections.isEmpty() -> CenteredError(state.chartsError, onRefresh)
+                    else -> LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                    ) {
+                        itemsIndexed(
+                            items = state.chartsSections,
+                            key = { idx, s -> "charts_tab_${idx}_${s.title.orEmpty()}" }
+                        ) { _, section ->
+                            val isSongChart = section.items.isNotEmpty() && section.items.all { it is SongItem }
+                            MusicSectionBlock(
+                                section = section,
+                                subtitleLabel = "India Top Charts",
+                                showRankNumbers = isSongChart,
+                                onItemClick = onItemClick,
+                                onSongMore = onSongMore,
+                                onOpenBrowseLink = onOpenBrowseLink,
+                                onPlayAllSongs = onPlayAll
+                            )
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun MusicSectionBlock(
-    section: Section,
-    onItemClick: (YTItem, List<SongItem>) -> Unit,
-    onSongMore: (SongItem) -> Unit
-) {
-    val songs = section.items.filterIsInstance<SongItem>()
-    val allSongs = songs.size == section.items.size && songs.isNotEmpty()
-    val useVerticalList = allSongs && (
-        section.title?.contains("Quick", ignoreCase = true) == true ||
-            section.title?.contains("Trending", ignoreCase = true) == true ||
-            songs.size <= 5
-        )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 6.dp)
-    ) {
-        if (!section.title.isNullOrBlank()) {
-            Text(
-                text = section.title!!,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-            )
-        }
-        if (useVerticalList) {
-            songs.take(8).forEach { song ->
-                MusicSongRow(
-                    song = song,
-                    onClick = { onItemClick(song, songs) },
-                    onMoreClick = { onSongMore(song) }
-                )
+            2 -> {
+                // Moods & Genres Tab (2-column colored stripe grid)
+                when {
+                    state.isLoadingMoods && state.moodsSections.isEmpty() -> CenteredLoaderWithText("Loading Moods & Genres...")
+                    !state.moodsError.isNullOrBlank() && state.moodsSections.isEmpty() -> CenteredError(state.moodsError, onRefresh)
+                    else -> LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                    ) {
+                        itemsIndexed(
+                            items = state.moodsSections,
+                            key = { idx, s -> "moods_tab_${idx}_${s.title.orEmpty()}" }
+                        ) { _, section ->
+                            MusicSectionBlock(
+                                section = section,
+                                onItemClick = onItemClick,
+                                onSongMore = onSongMore,
+                                onOpenBrowseLink = onOpenBrowseLink,
+                                onPlayAllSongs = onPlayAll
+                            )
+                        }
+                    }
+                }
             }
-        } else {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(
-                    items = section.items,
-                    key = { idx, item -> "card_${idx}_${item.id}" }
-                ) { _, item ->
-                    MusicShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item, songs) }
-                    )
+
+            else -> {
+                // Authentic YT Music Home Shelves (India)
+                when {
+                    state.isLoadingHome && state.sections.isEmpty() -> CenteredLoaderWithText("Loading YouTube Music India shelves...")
+                    !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> CenteredError(state.homeError, onRefresh)
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                    ) {
+                        itemsIndexed(
+                            items = state.sections,
+                            key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
+                        ) { _, section ->
+                            MusicSectionBlock(
+                                section = section,
+                                onItemClick = onItemClick,
+                                onSongMore = onSongMore,
+                                onOpenBrowseLink = onOpenBrowseLink,
+                                onPlayAllSongs = onPlayAll
+                            )
+                        }
+                        if (state.isLoadingMoreHome) {
+                            item(key = "music_loading_more") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 18.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -976,70 +1065,253 @@ private fun MusicArtistView(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
+    onPlayAll: (List<SongItem>) -> Unit,
+    onShuffle: (List<SongItem>) -> Unit,
+    onStartRadio: (SongItem) -> Unit,
+    onOpenBrowseLink: (BrowseLink) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val page = state.activeArtistPage
+    var bioExpanded by remember(page?.artist?.id) { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        SubPageTopBar(title = "Artist", onBack = onBack)
         when {
-            state.isLoadingArtist -> CenteredLoader()
-            page == null -> CenteredError(state.artistError ?: "Could not load artist.", onRetry)
+            state.isLoadingArtist -> {
+                SubPageTopBar(title = "Artist", onBack = onBack)
+                CenteredLoader()
+            }
+
+            page == null -> {
+                SubPageTopBar(title = "Artist", onBack = onBack)
+                CenteredError(state.artistError ?: "Could not load artist.", onRetry)
+            }
+
+            else -> {
+                val allArtistSongs = remember(page.sections) {
+                    page.sections.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
+                }
+                val bgColor = MaterialTheme.colorScheme.background
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
+                ) {
+                    item(key = "artist_hero") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bgColor)
+                        ) {
+                            // Full-bleed blurred hero artwork backdrop
+                            if (!page.artist.thumbnail.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = page.artist.thumbnail,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(310.dp)
+                                        .blur(26.dp)
+                                )
+                            }
+                            // Gradient scrim blending hero smoothly into surface
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(310.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                bgColor.copy(alpha = 0.28f),
+                                                bgColor.copy(alpha = 0.72f),
+                                                bgColor
+                                            )
+                                        )
+                                    )
+                            )
+
+                            // Floating back button
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.36f),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 10.dp, top = 8.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.testTag("music_artist_back")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.cd_back),
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+
+                            // Circular Artist Logo + Name + Subscriber count + Bio + Actions
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 48.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.20f)),
+                                    modifier = Modifier.size(136.dp)
+                                ) {
+                                    MusicArtwork(
+                                        url = page.artist.thumbnail,
+                                        contentDescription = stringResource(R.string.cd_artist_avatar),
+                                        isCircular = true,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = page.artist.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (!page.subscriberCountText.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                    ) {
+                                        Text(
+                                            text = page.subscriberCountText!!,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (allArtistSongs.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Button(
+                                            onClick = { onPlayAll(allArtistSongs) },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.onBackground,
+                                                contentColor = MaterialTheme.colorScheme.background
+                                            ),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("artist_play_button")
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Play", fontWeight = FontWeight.SemiBold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onShuffle(allArtistSongs) },
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("artist_shuffle_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Shuffle")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onStartRadio(allArtistSongs.first()) },
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("artist_radio_button")
+                                        ) {
+                                            Icon(Icons.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Radio")
+                                        }
+                                    }
+                                }
+                                if (!page.description.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = page.description!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = if (bioExpanded) Int.MAX_VALUE else 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { bioExpanded = !bioExpanded }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    }
+                    itemsIndexed(page.sections, key = { idx, s -> "art_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
+                        MusicSectionBlock(
+                            section = section,
+                            onItemClick = onItemClick,
+                            onSongMore = onSongMore,
+                            onOpenBrowseLink = onOpenBrowseLink,
+                            onPlayAllSongs = onPlayAll
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicBrowseView(
+    state: MusicUiState,
+    bottomContentPadding: PaddingValues,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onItemClick: (YTItem, List<SongItem>) -> Unit,
+    onOpenBrowseLink: (BrowseLink) -> Unit,
+    onPlayAll: (List<SongItem>) -> Unit,
+    onSongMore: (SongItem) -> Unit
+) {
+    val page = state.activeBrowsePage
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        SubPageTopBar(
+            title = state.activeBrowseTitle ?: "Explore",
+            onBack = onBack
+        )
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        when {
+            state.isLoadingBrowse -> CenteredLoader()
+            page == null -> CenteredError(state.browseError ?: "Could not load page.", onRetry)
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
             ) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        MusicArtwork(
-                            url = page.artist.thumbnail,
-                            contentDescription = stringResource(R.string.cd_artist_avatar),
-                            isCircular = true,
-                            modifier = Modifier.size(132.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = page.artist.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        if (!page.subscriberCountText.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = page.subscriberCountText!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (!page.description.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = page.description!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                    HorizontalDivider(modifier = Modifier.padding(top = 6.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                }
-                itemsIndexed(page.sections, key = { idx, s -> "art_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
+                itemsIndexed(page.sections, key = { idx, s -> "br_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
                     MusicSectionBlock(
                         section = section,
                         onItemClick = onItemClick,
-                        onSongMore = onSongMore
+                        onSongMore = onSongMore,
+                        onOpenBrowseLink = onOpenBrowseLink,
+                        onPlayAllSongs = onPlayAll
                     )
                 }
             }
@@ -1068,6 +1340,8 @@ private fun SubPageTopBar(title: String, onBack: () -> Unit) {
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground
         )
     }
@@ -1077,6 +1351,21 @@ private fun SubPageTopBar(title: String, onBack: () -> Unit) {
 private fun CenteredLoader() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun CenteredLoaderWithText(label: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

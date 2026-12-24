@@ -31,4 +31,6 @@
     <string name="cd_album_art">Album cover artwork</string>
     <string name="cd_artist_avatar">Artist avatar</string>
     <string name="cd_refresh">Refresh</string>
+    <string name="cd_shuffle">Shuffle songs</string>
+    <string name="cd_more_options">More options</string>
 </resources>
