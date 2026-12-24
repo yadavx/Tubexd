@@ -73,7 +73,10 @@ data class StreamMetadata(
     val description: String = "",
     val isAudioOnly: Boolean = false,
     val fileSizeLabel: String? = null,
-    val extractor: String? = null
+    val extractor: String? = null,
+    val metaText: String? = null,
+    val durationLabel: String? = null,
+    val isLive: Boolean = false
 )
 
 data class AppPreferences(

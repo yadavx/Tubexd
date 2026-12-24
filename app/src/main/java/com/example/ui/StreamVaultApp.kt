@@ -149,6 +149,7 @@ fun StreamVaultApp(
                             onToggleBookmark = viewModel::toggleBookmark,
                             onPasteAndDownloadUrl = viewModel::openDownloadSheetForUrl,
                             onPlayHistory = viewModel::playHistoryItem,
+                            onRefreshFeed = { viewModel.loadHomeFeed(forceRefresh = true) },
                             onRetryEngine = viewModel::retryEngineInit,
                             onToggleTheme = viewModel::cycleThemeQuick
                         )
@@ -189,13 +190,16 @@ fun StreamVaultApp(
                             engineStatus = engineStatus,
                             isUpdatingEngine = uiState.isUpdatingEngine,
                             displayDownloadPath = uiState.displayDownloadPath,
+                            savedCookieCount = uiState.savedCookieCount,
                             bottomContentPadding = bottomPad,
                             onSelectTheme = viewModel::setThemeMode,
                             onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                             onSelectAudioQuality = viewModel::setDefaultAudioQuality,
                             onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
                             onUpdateEngine = viewModel::updateYtDlpEngine,
-                            onRetryInit = viewModel::retryEngineInit
+                            onRetryInit = viewModel::retryEngineInit,
+                            onSaveCookies = viewModel::saveCookiesFromManager,
+                            onClearCookies = viewModel::clearYouTubeCookies
                         )
                     }
                 }

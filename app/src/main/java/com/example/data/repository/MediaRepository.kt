@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong
 class MediaRepository(
     private val database: AppDatabase,
     private val engine: YtDlpEngine,
+    private val newPipeRepository: NewPipeRepository,
     private val preferencesRepository: PreferencesRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -80,8 +81,17 @@ class MediaRepository(
         return result
     }
 
-    suspend fun searchVideos(query: String): Result<List<StreamMetadata>> =
-        engine.searchVideos(query)
+    suspend fun buildHomeFeed(): HomeFeedData = newPipeRepository.buildHomeFeed()
+
+    suspend fun getTrending(): List<StreamMetadata> = newPipeRepository.getTrending()
+
+    suspend fun searchVideos(query: String): Result<List<StreamMetadata>> {
+        val fastResults = newPipeRepository.searchVideos(query)
+        if (fastResults.isNotEmpty()) {
+            return Result.success(fastResults)
+        }
+        return engine.searchVideos(query)
+    }
 
     suspend fun recordWatchHistory(metadata: StreamMetadata) {
         val existing = historyDao.getByUrl(metadata.sourceUrl)

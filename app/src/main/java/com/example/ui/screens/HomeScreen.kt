@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -116,6 +117,7 @@ fun HomeScreen(
     onToggleBookmark: (StreamMetadata) -> Unit,
     onPasteAndDownloadUrl: (String) -> Unit,
     onPlayHistory: (HistoryEntity) -> Unit,
+    onRefreshFeed: () -> Unit,
     onRetryEngine: () -> Unit,
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
@@ -442,8 +444,8 @@ fun HomeScreen(
                 }
             }
 
-            // Shimmering YouTube-style loading skeletons
-            if (uiState.isSearching) {
+                // Shimmering YouTube-style loading skeletons
+            if (uiState.isSearching || (uiState.isLoadingHomeFeed && uiState.homeFeed.isEmpty && uiState.searchResults.isEmpty())) {
                 items(3) {
                     VideoSkeletonCard()
                 }
@@ -455,6 +457,45 @@ fun HomeScreen(
                         onPlay = { onPlayVideo(item) },
                         onMoreClick = { activeActionItem = item }
                     )
+                }
+            } else if (!uiState.homeFeed.isEmpty) {
+                // NewPipeExtractor Live Home Feed: Top Trending + Music Shelf + Full Feed
+                items(items = uiState.homeFeed.topVideos, key = { "top_${it.id}" }) { item ->
+                    VideoResultCard(
+                        item = item,
+                        onPlay = { onPlayVideo(item) },
+                        onMoreClick = { activeActionItem = item }
+                    )
+                }
+
+                if (uiState.homeFeed.musicShelf.isNotEmpty()) {
+                    item(key = "music_shelf") {
+                        MusicShelfSection(
+                            items = uiState.homeFeed.musicShelf,
+                            onPlay = onPlayVideo,
+                            onMoreClick = { activeActionItem = it },
+                            onSeeAllMusic = { onSelectCategory("Music") }
+                        )
+                    }
+                }
+
+                if (uiState.homeFeed.moreVideos.isNotEmpty()) {
+                    item(key = "more_header") {
+                        Text(
+                            text = "Trending Now",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                    items(items = uiState.homeFeed.moreVideos, key = { "more_${it.id}" }) { item ->
+                        VideoResultCard(
+                            item = item,
+                            onPlay = { onPlayVideo(item) },
+                            onMoreClick = { activeActionItem = item }
+                        )
+                    }
                 }
             } else if (recentHistory.isNotEmpty()) {
                 // Clean Resume Feed (YouTube Home vibe)
@@ -576,6 +617,17 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Button(
+                                onClick = onRefreshFeed,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Refresh Feed", style = MaterialTheme.typography.labelLarge)
+                            }
                             listOf("Trending", "Music", "Tech", "Podcasts").forEach { topic ->
                                 Button(
                                     onClick = { onSelectCategory(topic) },
@@ -758,6 +810,160 @@ private fun QuickActionRow(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun MusicShelfSection(
+    items: List<StreamMetadata>,
+    onPlay: (StreamMetadata) -> Unit,
+    onMoreClick: (StreamMetadata) -> Unit,
+    onSeeAllMusic: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Music",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onSeeAllMusic),
+                color = Color.Transparent
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
+                    Text(
+                        text = "See all",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(items = items, key = { "music_${it.id}" }) { track ->
+                Column(
+                    modifier = Modifier
+                        .width(200.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPlay(track) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        if (!track.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = track.thumbnailUrl,
+                                contentDescription = stringResource(R.string.cd_video_thumbnail),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_audio_disc),
+                                contentDescription = stringResource(R.string.cd_audio_art),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        val dur = track.durationLabel ?: FormatUtils.formatDuration(track.durationSec)
+                        if (dur.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp),
+                                color = if (track.isLive) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.78f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = dur,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = track.uploader,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMoreClick(track) },
+                            modifier = Modifier.testTag("music_shelf_more_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
         )
     }
 }

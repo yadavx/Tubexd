@@ -154,6 +154,7 @@ class YtDlpEngine(private val context: Context) {
                     throw IllegalStateException("Media engine is not ready yet.")
                 }
                 val request = YoutubeDLRequest(videoUrl).apply {
+                    applyCookiesIfAvailable(this)
                     addOption("-f", "best[ext=mp4]/best")
                     addOption("--no-playlist")
                 }
@@ -188,6 +189,7 @@ class YtDlpEngine(private val context: Context) {
                 }
                 val cleanQuery = query.trim()
                 val request = YoutubeDLRequest("ytsearch$limit:$cleanQuery").apply {
+                    applyCookiesIfAvailable(this)
                     addOption("--flat-playlist")
                     addOption("--dump-json")
                     addOption("--no-warnings")
@@ -251,6 +253,7 @@ class YtDlpEngine(private val context: Context) {
             val marker = "__SV_FILE__:"
 
             val request = YoutubeDLRequest(videoUrl).apply {
+                applyCookiesIfAvailable(this)
                 addOption("-f", qualityPreset.formatSelector)
                 addOption("--merge-output-format", "mp4")
                 addOption("--no-mtime")
@@ -306,6 +309,7 @@ class YtDlpEngine(private val context: Context) {
             val marker = "__SV_FILE__:"
 
             val request = YoutubeDLRequest(videoUrl).apply {
+                applyCookiesIfAvailable(this)
                 addOption("-x")
                 addOption("--audio-format", "mp3")
                 addOption("--audio-quality", qualityPreset.ytDlpValue)
@@ -410,6 +414,14 @@ class YtDlpEngine(private val context: Context) {
             ?.filter { !beforeSnapshot.contains("${it.absolutePath}:${it.lastModified()}") }
             ?.sortedByDescending { it.lastModified() }
         return candidates?.firstOrNull()
+    }
+
+    private fun applyCookiesIfAvailable(request: YoutubeDLRequest) {
+        val cookieFile = YouTubeCookieManager.getExistingCookieFile(context)
+        if (cookieFile != null) {
+            request.addOption("--cookies", cookieFile.absolutePath)
+            Log.d(TAG, "Attached cookies.txt to yt-dlp request")
+        }
     }
 
     private fun parseTelemetry(line: String): Pair<String, String> {

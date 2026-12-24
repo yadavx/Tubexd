@@ -205,18 +205,22 @@ fun VideoResultCard(
                 )
             }
 
-            // Duration badge (bottom-right, classic YouTube style)
-            val durationLabel = FormatUtils.formatDuration(item.durationSec)
-            if (durationLabel.isNotBlank()) {
+            // Duration / LIVE badge (bottom-right, classic YouTube style)
+            val durationText = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
+            if (durationText.isNotBlank()) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
-                    color = Color.Black.copy(alpha = 0.80f),
+                    color = if (item.isLive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        Color.Black.copy(alpha = 0.80f)
+                    },
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = durationLabel,
+                        text = durationText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
@@ -266,7 +270,7 @@ fun VideoResultCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                val meta = subtitleOverride ?: buildString {
+                val meta = subtitleOverride ?: item.metaText ?: buildString {
                     append(item.uploader)
                     val views = FormatUtils.formatViewCount(item.viewCount)
                     if (views.isNotBlank()) {

@@ -16,6 +16,8 @@ import com.example.data.model.LocalMediaFile
 import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
+import com.example.data.repository.HomeFeedData
+import com.example.engine.YouTubeCookieManager
 import com.example.player.ExoPlayerController
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
@@ -51,7 +53,9 @@ data class StreamVaultUiState(
     val searchQuery: String = "",
     val selectedCategory: String = "Trending",
     val isSearching: Boolean = false,
+    val isLoadingHomeFeed: Boolean = false,
     val isResolvingStream: Boolean = false,
+    val homeFeed: HomeFeedData = HomeFeedData(),
     val searchResults: List<StreamMetadata> = emptyList(),
     val searchError: String? = null,
     val downloadFilter: DownloadFilter = DownloadFilter.ALL,
@@ -64,7 +68,8 @@ data class StreamVaultUiState(
     val isScanningDirectory: Boolean = false,
     val diskFiles: List<LocalMediaFile> = emptyList(),
     val bookmarkedUrls: Set<String> = emptySet(),
-    val displayDownloadPath: String = "Downloads/MyYTApp"
+    val displayDownloadPath: String = "Downloads/MyYTApp",
+    val savedCookieCount: Int = 0
 )
 
 class StreamVaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,7 +79,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     val playerController = ExoPlayerController(application)
 
     private val _uiState = MutableStateFlow(
-        StreamVaultUiState(displayDownloadPath = repository.getDisplayDownloadPath())
+        StreamVaultUiState(
+            displayDownloadPath = repository.getDisplayDownloadPath(),
+            savedCookieCount = YouTubeCookieManager.getCookieCount(application)
+        )
     )
     val uiState: StateFlow<StreamVaultUiState> = _uiState.asStateFlow()
 
@@ -136,6 +144,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 refreshMyYtAppDirectory()
             }
         }
+        loadHomeFeed()
+    }
+
+    fun loadHomeFeed(forceRefresh: Boolean = false) {
+        if (!forceRefresh && !_uiState.value.homeFeed.isEmpty) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingHomeFeed = true) }
+            val feed = repository.buildHomeFeed()
+            _uiState.update {
+                it.copy(
+                    isLoadingHomeFeed = false,
+                    homeFeed = feed
+                )
+            }
+        }
     }
 
     fun refreshMyYtAppDirectory() {
@@ -177,8 +200,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun selectCategory(category: String) {
         _uiState.update { it.copy(selectedCategory = category) }
+        if (category == "Trending") {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isSearching = true, searchError = null) }
+                val trending = repository.getTrending()
+                if (trending.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(isSearching = false, searchResults = trending, searchError = null)
+                    }
+                } else {
+                    performSearch("trending videos india 2026", showInQueryBox = false)
+                }
+            }
+            return
+        }
         val query = when (category) {
-            "Trending" -> "trending music tech videos 2026"
             "Music" -> "new official music video"
             "Tech" -> "android kotlin material design 3"
             "Podcasts" -> "developer podcast interview"
@@ -561,6 +597,23 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun retryEngineInit() {
         viewModelScope.launch { repository.initEngine() }
+    }
+
+    fun saveCookiesFromManager() {
+        val file = YouTubeCookieManager.saveCookiesToFile(getApplication())
+        val count = YouTubeCookieManager.getCookieCount(getApplication())
+        _uiState.update { it.copy(savedCookieCount = count) }
+        if (file != null && count > 0) {
+            _events.tryEmit("Saved $count YouTube cookies for yt-dlp")
+        } else {
+            _events.tryEmit("No YouTube cookies found yet — sign in first.")
+        }
+    }
+
+    fun clearYouTubeCookies() {
+        YouTubeCookieManager.clearCookies(getApplication())
+        _uiState.update { it.copy(savedCookieCount = 0) }
+        _events.tryEmit("Cleared saved YouTube cookies")
     }
 
     fun updateYtDlpEngine() {

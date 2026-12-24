@@ -19,9 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cookie
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -30,18 +35,32 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import android.annotation.SuppressLint
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.example.data.model.AppPreferences
 import com.example.data.model.AudioQualityPreset
 import com.example.data.model.EngineStatus
@@ -58,6 +77,7 @@ fun SettingsScreen(
     engineStatus: EngineStatus,
     isUpdatingEngine: Boolean,
     displayDownloadPath: String,
+    savedCookieCount: Int,
     bottomContentPadding: PaddingValues,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
@@ -65,8 +85,11 @@ fun SettingsScreen(
     onToggleEmbedThumbnail: (Boolean) -> Unit,
     onUpdateEngine: () -> Unit,
     onRetryInit: () -> Unit,
+    onSaveCookies: () -> Unit,
+    onClearCookies: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showCookieWebView by remember { mutableStateOf(false) }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -137,6 +160,75 @@ fun SettingsScreen(
                             Text(
                                 if (engineStatus is EngineStatus.Error) "Retry Engine Init" else "Update yt-dlp Engine"
                             )
+                        }
+                    }
+                }
+            }
+
+            // YouTube Cookies (cookies.txt for yt-dlp)
+            item {
+                SettingsSectionCard(
+                    title = "YouTube Cookies (cookies.txt)",
+                    icon = Icons.Rounded.Cookie,
+                    accentColor = MaterialTheme.colorScheme.tertiary
+                ) {
+                    Text(
+                        text = if (savedCookieCount > 0) {
+                            "Active · $savedCookieCount cookies saved privately"
+                        } else {
+                            "Not configured · Optional sign-in helps with restricted videos"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (savedCookieCount > 0) StatusReadyGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Exported in Netscape format to app-private storage and attached automatically via --cookies.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showCookieWebView = true },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("open_cookie_signin_button")
+                        ) {
+                            Icon(Icons.Rounded.Login, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (savedCookieCount > 0) "Manage" else "Sign in")
+                        }
+                        IconButton(
+                            onClick = onSaveCookies,
+                            modifier = Modifier.testTag("refresh_cookies_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh cookies.txt",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (savedCookieCount > 0) {
+                            IconButton(
+                                onClick = onClearCookies,
+                                modifier = Modifier.testTag("clear_cookies_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Clear saved cookies",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -266,6 +358,100 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+
+    if (showCookieWebView) {
+        YouTubeCookieSignInDialog(
+            onDismiss = { showCookieWebView = false },
+            onSaveAndClose = {
+                onSaveCookies()
+                showCookieWebView = false
+            }
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeCookieSignInDialog(
+    onDismiss: () -> Unit,
+    onSaveAndClose: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close sign-in",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Text(
+                        text = "YouTube Sign-In",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = onSaveAndClose,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("save_cookies_done_button")
+                    ) {
+                        Text("Save Cookies")
+                    }
+                }
+
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            val cookieManager = CookieManager.getInstance()
+                            cookieManager.setAcceptCookie(true)
+                            cookieManager.setAcceptThirdPartyCookies(this, true)
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val uri = request?.url ?: return true
+                                    if (!uri.scheme.equals("https", ignoreCase = true)) return true
+                                    val host = uri.host?.lowercase().orEmpty()
+                                    val allowedDomains = listOf(
+                                        "youtube.com",
+                                        "youtu.be",
+                                        "google.com",
+                                        "googleapis.com",
+                                        "gstatic.com"
+                                    )
+                                    val allowed = allowedDomains.any { domain ->
+                                        host == domain || host.endsWith(".$domain")
+                                    }
+                                    return !allowed
+                                }
+                            }
+                            loadUrl("https://m.youtube.com")
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
