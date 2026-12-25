@@ -1555,14 +1555,15 @@ private fun YtMusicLyricsTab(
         }
 
         lyricsData.hasSynced -> {
+            val syncedLines = lyricsData.activeSyncedLines
             val listState = rememberLazyListState()
-            val activeIndex = remember(currentPositionMs, lyricsData.syncedLines) {
-                lyricsData.syncedLines.indexOfLast { line ->
+            val activeIndex = remember(currentPositionMs, syncedLines) {
+                syncedLines.indexOfLast { line ->
                     currentPositionMs >= line.startMillis
                 }.coerceAtLeast(0)
             }
             LaunchedEffect(activeIndex) {
-                if (activeIndex >= 0 && lyricsData.syncedLines.isNotEmpty()) {
+                if (activeIndex >= 0 && syncedLines.isNotEmpty()) {
                     listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
                 }
             }
@@ -1573,7 +1574,7 @@ private fun YtMusicLyricsTab(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 itemsIndexed(
-                    items = lyricsData.syncedLines,
+                    items = syncedLines,
                     key = { idx, line -> "lyr_${idx}_${line.startMillis}" }
                 ) { index, line ->
                     val isActive = index == activeIndex

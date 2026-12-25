@@ -12,7 +12,6 @@
     <string name="cd_forward_10">Forward 10 seconds</string>
     <string name="cd_bookmark">Toggle bookmark</string>
     <string name="cd_download_media">Download media</string>
-    <string name="cd_share">Share</string>
     <string name="cd_delete">Delete</string>
     <string name="cd_cancel_download">Cancel download</string>
     <string name="cd_theme_toggle">Switch theme</string>

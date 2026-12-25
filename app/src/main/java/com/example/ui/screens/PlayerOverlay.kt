@@ -1,9 +1,9 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -14,8 +14,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -68,7 +72,6 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -322,14 +325,6 @@ private fun SpotifyNowPlayingScreen(
         label = "play_morph_corner"
     )
 
-    val shareSong = {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "${media.title} — ${media.uploader}\n${media.sourceUrl}")
-        }
-        context.startActivity(Intent.createChooser(intent, "Share song"))
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -407,94 +402,6 @@ private fun SpotifyNowPlayingScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            // Grouped 3-part pill bar: Download | Share | Queue
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val startShape = RoundedCornerShape(
-                                    topStart = 24.dp,
-                                    bottomStart = 24.dp,
-                                    topEnd = 8.dp,
-                                    bottomEnd = 8.dp
-                                )
-                                val midShape = RoundedCornerShape(8.dp)
-                                val endShape = RoundedCornerShape(
-                                    topStart = 8.dp,
-                                    bottomStart = 8.dp,
-                                    topEnd = 24.dp,
-                                    bottomEnd = 24.dp
-                                )
-
-                                Surface(
-                                    shape = startShape,
-                                    color = surfaceColor,
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (media.localFilePath.isNullOrBlank()) {
-                                            DirectSongDownloadButton(
-                                                metadata = media.copy(isAudioOnly = true),
-                                                idleTint = onBgColor,
-                                                completedTint = tertiaryColor,
-                                                modifier = Modifier.testTag("player_audio_download_button")
-                                            )
-                                        } else {
-                                            IconButton(
-                                                onClick = onDownloadClick,
-                                                modifier = Modifier.testTag("player_audio_download_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = AppIcons.Download,
-                                                    contentDescription = "Offline file",
-                                                    tint = tertiaryColor,
-                                                    modifier = Modifier.size(21.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Surface(
-                                    shape = midShape,
-                                    color = surfaceColor,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(midShape)
-                                        .clickable(onClick = shareSong)
-                                        .testTag("player_share_button")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = "Share song",
-                                            tint = onBgColor,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = endShape,
-                                    color = surfaceColor,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(endShape)
-                                        .clickable {
-                                            panelTab = 0
-                                            showPanel = true
-                                        }
-                                        .testTag("spotify_open_queue_top")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.QueueMusic,
-                                            contentDescription = "Open Up Next queue",
-                                            tint = onBgColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
 
                         // Centered square cover artwork cleanly below the top bar
@@ -542,6 +449,79 @@ private fun SpotifyNowPlayingScreen(
                                             strokeWidth = 3.dp,
                                             modifier = Modifier.size(44.dp)
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Compact auto-highlighted synced lyrics preview right below artwork (hidden when no lyrics)
+                        val syncedPreviewLines = lyricsData.activeSyncedLines
+                        AnimatedVisibility(
+                            visible = syncedPreviewLines.isNotEmpty(),
+                            enter = fadeIn(tween(260)) + expandVertically(tween(260)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                        ) {
+                            val activeLyricIndex = remember(playbackState.currentPositionMs, syncedPreviewLines) {
+                                syncedPreviewLines.indexOfLast { line ->
+                                    playbackState.currentPositionMs >= line.startMillis
+                                }.coerceAtLeast(0)
+                            }
+                            val currentLineText = syncedPreviewLines.getOrNull(activeLyricIndex)?.text.orEmpty()
+                            val nextLineText = syncedPreviewLines.getOrNull(activeLyricIndex + 1)?.text.orEmpty()
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = surfaceColor.copy(alpha = 0.54f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        panelTab = 1
+                                        showPanel = true
+                                    }
+                                    .testTag("player_mini_lyrics_strip")
+                            ) {
+                                AnimatedContent(
+                                    targetState = activeLyricIndex to currentLineText,
+                                    transitionSpec = {
+                                        (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 2 })
+                                            .togetherWith(
+                                                fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 }
+                                            )
+                                    },
+                                    label = "mini_lyrics_line_transition"
+                                ) { (_, activeText) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = activeText,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                lineHeight = 18.sp
+                                            ),
+                                            color = primaryColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (nextLineText.isNotBlank()) {
+                                            Text(
+                                                text = nextLineText,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 15.sp
+                                                ),
+                                                color = onBgColor.copy(alpha = 0.48f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -608,12 +588,13 @@ private fun SpotifyNowPlayingScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val lyricsShape = RoundedCornerShape(
+                                val startShape = RoundedCornerShape(
                                     topStart = 24.dp,
                                     bottomStart = 24.dp,
                                     topEnd = 8.dp,
                                     bottomEnd = 8.dp
                                 )
+                                val midShape = RoundedCornerShape(8.dp)
                                 val moreShape = RoundedCornerShape(
                                     topStart = 8.dp,
                                     bottomStart = 8.dp,
@@ -621,11 +602,39 @@ private fun SpotifyNowPlayingScreen(
                                     bottomEnd = 24.dp
                                 )
                                 Surface(
-                                    shape = lyricsShape,
+                                    shape = startShape,
+                                    color = surfaceColor,
+                                    modifier = Modifier.size(width = 48.dp, height = 48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (media.localFilePath.isNullOrBlank()) {
+                                            DirectSongDownloadButton(
+                                                metadata = media.copy(isAudioOnly = true),
+                                                idleTint = onBgColor,
+                                                completedTint = tertiaryColor,
+                                                modifier = Modifier.testTag("player_audio_download_button")
+                                            )
+                                        } else {
+                                            IconButton(
+                                                onClick = onDownloadClick,
+                                                modifier = Modifier.testTag("player_audio_download_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Download,
+                                                    contentDescription = "Offline file",
+                                                    tint = tertiaryColor,
+                                                    modifier = Modifier.size(21.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = midShape,
                                     color = surfaceColor,
                                     modifier = Modifier
-                                        .size(width = 52.dp, height = 48.dp)
-                                        .clip(lyricsShape)
+                                        .size(width = 48.dp, height = 48.dp)
+                                        .clip(midShape)
                                         .clickable {
                                             panelTab = 1
                                             showPanel = true
@@ -825,7 +834,7 @@ private fun SpotifyNowPlayingScreen(
 
                         Spacer(modifier = Modifier.height(22.dp))
 
-                        // Bottom Floating Pill Capsule: Shuffle | Repeat | Like
+                        // Bottom Floating Pill Capsule: Shuffle | Repeat | Like | Next Up
                         Surface(
                             shape = CircleShape,
                             color = surfaceColor,
@@ -883,13 +892,28 @@ private fun SpotifyNowPlayingScreen(
                                     icon = if (isBookmarked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = stringResource(R.string.cd_bookmark),
                                     isActive = isBookmarked,
-                                    shape = endSegShape,
+                                    shape = midSegShape,
                                     activeBg = tertiaryColor,
                                     activeTint = onTertiaryColor,
                                     inactiveBg = surfaceVariantColor,
                                     inactiveTint = onBgColor,
                                     onClick = onToggleBookmark,
                                     modifier = Modifier.testTag("player_audio_bookmark_button")
+                                )
+                                SegmentedPillAction(
+                                    icon = Icons.Rounded.QueueMusic,
+                                    contentDescription = "Open Up Next queue",
+                                    isActive = false,
+                                    shape = endSegShape,
+                                    activeBg = tertiaryColor,
+                                    activeTint = onTertiaryColor,
+                                    inactiveBg = surfaceVariantColor,
+                                    inactiveTint = onBgColor,
+                                    onClick = {
+                                        panelTab = 0
+                                        showPanel = true
+                                    },
+                                    modifier = Modifier.testTag("spotify_open_queue_bottom")
                                 )
                             }
                         }
@@ -1046,15 +1070,6 @@ private fun SpotifyNowPlayingScreen(
                     showMoreSheet = false
                     panelTab = 1
                     showPanel = true
-                }
-            )
-            add(
-                Triple(
-                    Icons.Rounded.Share,
-                    "Share song"
-                ) {
-                    showMoreSheet = false
-                    shareSong()
                 }
             )
             if (onChannelClick != null && media.uploader.isNotBlank()) {

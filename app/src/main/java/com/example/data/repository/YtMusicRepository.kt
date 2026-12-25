@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.example.data.model.StreamMetadata
 import com.example.engine.InnerTubeAuth
+import com.example.engine.LrcLibClient
+import com.example.engine.LrcLine
 import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtMusicRadio
 import com.metrolist.innertubex.InnerTube
@@ -48,10 +50,17 @@ import kotlinx.coroutines.withContext
 
 data class MusicLyricsData(
     val plainText: String? = null,
-    val syncedLines: List<LyricLine> = emptyList()
+    val syncedLines: List<LyricLine> = emptyList(),
+    val lrcLines: List<LrcLine> = emptyList()
 ) {
-    val hasSynced: Boolean get() = syncedLines.isNotEmpty()
-    val hasAny: Boolean get() = syncedLines.isNotEmpty() || !plainText.isNullOrBlank()
+    val activeSyncedLines: List<LrcLine>
+        get() = if (lrcLines.isNotEmpty()) {
+            lrcLines
+        } else {
+            syncedLines.map { LrcLine(startMillis = it.startMillis, text = it.text) }
+        }
+    val hasSynced: Boolean get() = lrcLines.isNotEmpty() || syncedLines.isNotEmpty()
+    val hasAny: Boolean get() = hasSynced || !plainText.isNullOrBlank()
 }
 
 class YtMusicRepository(
@@ -221,21 +230,47 @@ class YtMusicRepository(
             }.onFailure { Log.w(TAG, "getMoreQueue failed", it) }
         }
 
-    // 6. Lyrics & Time-Synced Lyrics
-    suspend fun getLyrics(videoId: String, lyricsBrowseId: String? = null): MusicLyricsData =
+    // 6. Lyrics & Time-Synced Lyrics (LRCLIB primary + YouTube Music fallback)
+    suspend fun getLyrics(
+        videoId: String,
+        lyricsBrowseId: String? = null,
+        trackTitle: String = "",
+        artistName: String = "",
+        durationMs: Long = 0L
+    ): MusicLyricsData =
         withContext(Dispatchers.IO) {
+            val lrcResult = if (trackTitle.isNotBlank()) {
+                runCatching {
+                    LrcLibClient.fetchLyrics(
+                        trackTitle = trackTitle,
+                        artistName = artistName,
+                        durationMs = durationMs
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
+
+            if (lrcResult?.hasSynced == true) {
+                return@withContext MusicLyricsData(
+                    plainText = lrcResult.plainLyrics,
+                    lrcLines = lrcResult.syncedLines
+                )
+            }
+
             val synced = runCatching {
                 ytMusic.syncedLyricsForVideo(videoId)?.lines.orEmpty()
             }.getOrDefault(emptyList())
 
-            val plain = runCatching {
+            val plain = lrcResult?.plainLyrics?.takeIf { it.isNotBlank() } ?: runCatching {
                 val viaBrowse = lyricsBrowseId?.takeIf { it.isNotBlank() }?.let { ytMusic.lyrics(it)?.text }
                 viaBrowse ?: ytMusic.lyricsForVideo(videoId)?.text
             }.getOrNull()
 
             MusicLyricsData(
                 plainText = plain,
-                syncedLines = synced
+                syncedLines = synced,
+                lrcLines = lrcResult?.syncedLines.orEmpty()
             )
         }
 

@@ -2438,6 +2438,26 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             }
             if (needLyrics) {
                 updateMusic { it.copy(isLoadingLyrics = true, lyricsVideoId = videoId, lyricsData = MusicLyricsData()) }
+                val activeSnapshot = _uiState.value.activeMedia
+                val isCurrentTrack = activeSnapshot != null &&
+                    YtMusicRepository.extractVideoId(activeSnapshot.sourceUrl.ifBlank { activeSnapshot.id }) == videoId
+                val trackTitle = if (isCurrentTrack) activeSnapshot?.title.orEmpty() else ""
+                val trackArtist = if (isCurrentTrack) activeSnapshot?.uploader.orEmpty() else ""
+                val trackDurationMs = if (isCurrentTrack) (activeSnapshot?.durationSec ?: 0L) * 1000L else 0L
+                val initialBrowseId = activeLyricsBrowseId
+                viewModelScope.launch {
+                    val lyrics = ytMusicRepository.getLyrics(
+                        videoId = videoId,
+                        lyricsBrowseId = initialBrowseId,
+                        trackTitle = trackTitle,
+                        artistName = trackArtist,
+                        durationMs = trackDurationMs
+                    )
+                    updateMusic { current ->
+                        if (current.lyricsVideoId != videoId) current
+                        else current.copy(lyricsData = lyrics, isLoadingLyrics = false)
+                    }
+                }
             }
 
             var browseIdForLyrics = activeLyricsBrowseId
@@ -2603,11 +2623,20 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
 
-            if (needLyrics) {
-                val lyrics = ytMusicRepository.getLyrics(videoId = videoId, lyricsBrowseId = browseIdForLyrics)
-                updateMusic { current ->
-                    if (current.lyricsVideoId != videoId) current
-                    else current.copy(lyricsData = lyrics, isLoadingLyrics = false)
+            // Retry plain YT Music lyrics if radio call returned a browseId and lyrics are still empty
+            if (needLyrics && !browseIdForLyrics.isNullOrBlank()) {
+                val cur = _uiState.value.musicState
+                if (cur.lyricsVideoId == videoId && !cur.lyricsData.hasAny && !cur.isLoadingLyrics) {
+                    val ytFallback = ytMusicRepository.getLyrics(
+                        videoId = videoId,
+                        lyricsBrowseId = browseIdForLyrics
+                    )
+                    if (ytFallback.hasAny) {
+                        updateMusic { current ->
+                            if (current.lyricsVideoId != videoId || current.lyricsData.hasAny) current
+                            else current.copy(lyricsData = ytFallback, isLoadingLyrics = false)
+                        }
+                    }
                 }
             }
         }

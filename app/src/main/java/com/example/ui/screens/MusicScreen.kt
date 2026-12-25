@@ -384,11 +384,6 @@ private fun MusicHomeView(
         animationSpec = tween(durationMillis = 220),
         label = "home_header_height"
     )
-    val iconOuterSize by animateDpAsState(
-        targetValue = if (isHeaderCollapsed) 26.dp else 30.dp,
-        animationSpec = tween(durationMillis = 220),
-        label = "home_icon_size"
-    )
     val headerTopInset = 116.dp
 
     val primaryGlow = MaterialTheme.colorScheme.primary
@@ -650,40 +645,20 @@ private fun MusicHomeView(
                     .padding(start = 16.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(iconOuterSize)
-                        .shadow(elevation = 6.dp, shape = CircleShape, ambientColor = primaryGlow.copy(alpha = 0.45f))
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary),
-                        modifier = Modifier.size(iconOuterSize * 0.62f)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(iconOuterSize * 0.38f)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Music",
+                    text = "AS MUSIC",
                     fontFamily = BrandFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = titleSizeSp.sp,
-                    letterSpacing = (-0.7).sp,
-                    color = MaterialTheme.colorScheme.onBackground
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .testTag("home_app_title")
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 AnimatedVisibility(
                     visible = !isHeaderCollapsed && onOpenSettings != null,
                     enter = fadeIn(tween(180)),
@@ -853,7 +828,7 @@ private fun HeaderProfileGreetingChip(
         shadowElevation = 3.dp,
         modifier = modifier
             .height(48.dp)
-            .widthIn(max = 176.dp)
+            .widthIn(max = 148.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag("music_profile_button")
