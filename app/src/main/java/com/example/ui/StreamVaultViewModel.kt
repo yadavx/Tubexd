@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.MyApp
 import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
+import com.example.data.local.MusicHomeCache
+import com.example.data.local.UserPlaylist
+import com.example.data.local.UserPlaylistsStore
 import com.example.data.model.AppPreferences
 import com.example.data.model.ChannelDetails
 import com.example.data.model.DownloadRequestConfig
@@ -23,6 +26,9 @@ import com.example.data.repository.PagedFeedResult
 import com.example.data.repository.YtMusicRepository
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.engine.YouTubeCookieManager
+import com.example.player.EqPreset
+import com.example.player.EqualizerController
+import com.example.player.EqualizerState
 import com.example.player.ExoPlayerController
 import com.example.player.MediaPlaybackBridge
 import com.example.player.PlayerPlaybackState
@@ -199,7 +205,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private val app = application as MyApp
     private val repository = app.mediaRepository
     private val ytMusicRepository = app.ytMusicRepository
+    private val userPlaylistsStore = UserPlaylistsStore(application)
+    private val equalizerController = EqualizerController(application)
     val playerController = ExoPlayerController(application)
+
+    val userPlaylists: StateFlow<List<UserPlaylist>> = userPlaylistsStore.playlists
+    val equalizerState: StateFlow<EqualizerState> = equalizerController.state
 
     private val _uiState = MutableStateFlow(StreamVaultUiState())
     val uiState: StateFlow<StreamVaultUiState> = _uiState.asStateFlow()
@@ -259,12 +270,20 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         MediaPlaybackBridge.onSeekTo = { pos -> playerController.seekTo(pos) }
         MediaPlaybackBridge.onStop = { closePlayer() }
 
+        // Attach hardware/software Equalizer as soon as ExoPlayer acquires an audio session
+        playerController.exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId > 0) equalizerController.attachToSession(audioSessionId)
+            }
+        })
         viewModelScope.launch {
             var lastSyncKey = ""
             var lastSyncTimeMs = 0L
             while (true) {
                 val media = _uiState.value.activeMedia
                 if (media != null) {
+                    val sid = playerController.exoPlayer.audioSessionId
+                    if (sid > 0) equalizerController.attachToSession(sid)
                     playerController.syncProgress()
                     val pState = playerController.state.value
                     val key = "${media.sourceUrl}|${pState.isPlaying}|${pState.isBuffering}|${_uiState.value.queueSourceLabel}"
@@ -364,8 +383,23 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
         }
+        // Hydrate cached Music Home immediately so the app opens with zero loading flash
+        val cachedHome = MusicHomeCache.load(application)
+        if (cachedHome != null) {
+            _uiState.update { state ->
+                state.copy(
+                    exploreSections = cachedHome.sections,
+                    musicState = state.musicState.copy(
+                        chips = if (cachedHome.chips.isNotEmpty()) cachedHome.chips else state.musicState.chips,
+                        sections = cachedHome.sections,
+                        isLoadingHome = false,
+                        homeError = null
+                    )
+                )
+            }
+        }
         loadHomeFeed()
-        loadMusicHome()
+        loadMusicHome(silentRefresh = cachedHome != null)
     }
 
     private val http403RetriedUrls = mutableSetOf<String>()
@@ -444,8 +478,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     val nextCharts = chartSections ?: state.exploreChartsSections
                     val ms = state.musicState
                     val syncedMusic = if (homePage != null && (forceRefresh || ms.sections.isEmpty())) {
+                        val nextChips = if (homePage.chips.isNotEmpty()) homePage.chips else ms.chips
+                        if (nextExplore.isNotEmpty()) {
+                            MusicHomeCache.save(getApplication(), nextChips, nextExplore)
+                        }
                         ms.copy(
-                            chips = if (homePage.chips.isNotEmpty()) homePage.chips else ms.chips,
+                            chips = nextChips,
                             sections = nextExplore,
                             hasMoreHome = homePage.continuation != null,
                             isLoadingHome = false,
@@ -638,7 +676,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectLibraryTab(tab: Int) {
-        val clamped = tab.coerceIn(0, 2)
+        val clamped = tab.coerceIn(0, 3)
         _uiState.update { it.copy(librarySelectedTab = clamped) }
         if (clamped == 0) {
             refreshMyYtAppDirectory()
@@ -977,6 +1015,116 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 isAudioOnly = true
             )
         )
+    }
+
+    fun openArtistByName(artistName: String) {
+        val clean = artistName.trim()
+        if (clean.isBlank() || clean.equals("YouTube Music", ignoreCase = true)) {
+            viewModelScope.launch { _events.emit("Artist profile not available") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                currentDestination = AppDestination.HOME,
+                isPlayerExpanded = false,
+                isFullscreen = false,
+                isSearchScreenOpen = false,
+                channelOverlay = null
+            )
+        }
+        loadMusicHome(silentRefresh = _uiState.value.musicState.sections.isNotEmpty())
+        updateMusic {
+            it.copy(
+                isLoadingArtist = true,
+                activeArtistPage = null,
+                artistError = null,
+                activeAlbumPage = null,
+                activePlaylistPage = null
+            )
+        }
+        viewModelScope.launch {
+            val found = ytMusicRepository.search(clean, SearchFilter.ARTISTS)
+                .getOrNull()
+                ?.items
+                ?.filterIsInstance<com.metrolist.innertubex.pages.ArtistItem>()
+                ?.firstOrNull()
+            if (found != null && found.id.isNotBlank()) {
+                openArtist(found.id)
+            } else {
+                updateMusic {
+                    it.copy(
+                        isLoadingArtist = false,
+                        artistError = "Could not find $clean on YouTube Music."
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Local User Playlists ----
+
+    fun createPlaylist(name: String, initialSong: StreamMetadata? = null) {
+        val created = userPlaylistsStore.createPlaylist(name, initialSong)
+        viewModelScope.launch {
+            _events.emit(
+                if (initialSong != null) "Saved to \"${created.name}\""
+                else "Created playlist \"${created.name}\""
+            )
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        userPlaylistsStore.renamePlaylist(playlistId, newName)
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        userPlaylistsStore.deletePlaylist(playlistId)
+        viewModelScope.launch { _events.emit("Playlist deleted") }
+    }
+
+    fun addSongToPlaylist(playlistId: String, song: StreamMetadata) {
+        val added = userPlaylistsStore.addSongToPlaylist(playlistId, song)
+        val plName = userPlaylists.value.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+        viewModelScope.launch {
+            _events.emit(if (added) "Added to \"$plName\"" else "Already in \"$plName\"")
+        }
+    }
+
+    fun removeSongFromPlaylist(playlistId: String, songId: String) {
+        userPlaylistsStore.removeSongFromPlaylist(playlistId, songId)
+    }
+
+    fun playUserPlaylist(playlist: UserPlaylist, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (playlist.songs.isEmpty()) return
+        val ordered = if (shuffle) playlist.songs.shuffled() else playlist.songs
+        val idx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val target = ordered[idx].copy(isAudioOnly = true)
+        _uiState.update {
+            it.copy(
+                queueSourceLabel = "Playing from ${playlist.name}",
+                isPlayerExpanded = true,
+                isShuffleEnabled = shuffle
+            )
+        }
+        playMetadata(target, startPositionMs = 0L, queue = ordered.map { it.copy(isAudioOnly = true) }, preferAudio = true)
+        val videoId = YtMusicRepository.extractVideoId(target.sourceUrl.ifBlank { target.id })
+        if (videoId.isNotBlank()) {
+            loadRadioAndLyrics(videoId = videoId, replacePlaybackQueue = false, appendToPlaybackQueue = false)
+        }
+    }
+
+    // ---- Equalizer ----
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        equalizerController.setEnabled(enabled)
+    }
+
+    fun applyEqualizerPreset(preset: EqPreset) {
+        equalizerController.applyPreset(preset)
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Short, levelMb: Short) {
+        equalizerController.setBandLevel(bandIndex, levelMb)
     }
 
     private fun extractYtChannelId(url: String): String? {
@@ -1751,31 +1899,42 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(musicState = transform(it.musicState)) }
     }
 
-    fun loadMusicHome(params: String? = _uiState.value.musicState.selectedChipParams, forceRefresh: Boolean = false) {
+    fun loadMusicHome(
+        params: String? = _uiState.value.musicState.selectedChipParams,
+        forceRefresh: Boolean = false,
+        silentRefresh: Boolean = false
+    ) {
         val ms = _uiState.value.musicState
         if (ms.isLoadingHome) return
-        if (!forceRefresh && ms.sections.isNotEmpty() && params == ms.selectedChipParams) return
+        if (!forceRefresh && !silentRefresh && ms.sections.isNotEmpty() && params == ms.selectedChipParams) return
         musicHomeContinuation = null
         viewModelScope.launch {
-            updateMusic {
-                it.copy(
-                    selectedChipParams = params,
-                    isLoadingHome = true,
-                    homeError = null,
-                    sections = if (forceRefresh || params != it.selectedChipParams) emptyList() else it.sections
-                )
+            if (!silentRefresh) {
+                updateMusic {
+                    it.copy(
+                        selectedChipParams = params,
+                        isLoadingHome = true,
+                        homeError = null,
+                        sections = if (forceRefresh || params != it.selectedChipParams) emptyList() else it.sections
+                    )
+                }
             }
             val result = ytMusicRepository.getHome(params)
             result.fold(
                 onSuccess = { page ->
                     musicHomeContinuation = page.continuation
+                    val filteredSections = page.sections.filter { s -> s.items.isNotEmpty() }
+                    val nextChips = if (page.chips.isNotEmpty()) page.chips else _uiState.value.musicState.chips
+                    if (params == null && filteredSections.isNotEmpty()) {
+                        MusicHomeCache.save(getApplication(), nextChips, filteredSections)
+                    }
                     updateMusic { current ->
                         current.copy(
                             chips = if (page.chips.isNotEmpty()) page.chips else current.chips,
-                            sections = page.sections.filter { s -> s.items.isNotEmpty() },
+                            sections = if (filteredSections.isNotEmpty() || !silentRefresh) filteredSections else current.sections,
                             isLoadingHome = false,
                             hasMoreHome = page.continuation != null,
-                            homeError = if (page.sections.isEmpty()) "No YouTube Music shelves returned." else null
+                            homeError = if (filteredSections.isEmpty() && current.sections.isEmpty()) "No YouTube Music shelves returned." else null
                         )
                     }
                 },
@@ -1784,7 +1943,9 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                         it.copy(
                             isLoadingHome = false,
                             hasMoreHome = false,
-                            homeError = err.message ?: "Unable to load YouTube Music right now."
+                            homeError = if (it.sections.isEmpty()) {
+                                err.message ?: "Unable to load YouTube Music right now."
+                            } else null
                         )
                     }
                 }
@@ -2683,6 +2844,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         MediaPlaybackBridge.onSeekTo = null
         MediaPlaybackBridge.onStop = null
         MediaPlaybackBridge.stop(getApplication())
+        equalizerController.release()
         playerController.release()
     }
 }

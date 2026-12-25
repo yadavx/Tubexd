@@ -51,8 +51,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.Favorite
@@ -61,6 +64,8 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
@@ -75,6 +80,9 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -134,15 +142,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.UserPlaylist
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
+import com.example.player.ActiveAudioOutput
+import com.example.player.AudioOutputKind
+import com.example.player.EqPreset
+import com.example.player.EqualizerState
 import com.example.player.PlayerPlaybackState
+import com.example.player.observeActiveAudioOutput
+import com.example.player.openSystemAudioOutputSwitcher
+import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.DirectSongDownloadButton
+import com.example.ui.components.EqualizerSheet
 import com.example.ui.theme.DefaultCoverPalette
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalCoverPalette
@@ -192,8 +210,16 @@ fun PlayerOverlay(
     onPlayNext: () -> Unit = {},
     onPlayPrevious: () -> Unit = {},
     onChannelClick: (() -> Unit)? = null,
+    onOpenArtistByName: ((String) -> Unit)? = null,
     onOpenLyrics: (() -> Unit)? = null,
     onOpenRadio: (() -> Unit)? = null,
+    playlists: List<UserPlaylist> = emptyList(),
+    onAddSongToPlaylist: (String, StreamMetadata) -> Unit = { _, _ -> },
+    onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit = { _, _ -> },
+    equalizerState: EqualizerState = EqualizerState(),
+    onToggleEqEnabled: (Boolean) -> Unit = {},
+    onSelectEqPreset: (EqPreset) -> Unit = {},
+    onEqBandLevelChange: (Short, Short) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     SpotifyNowPlayingScreen(
@@ -226,12 +252,20 @@ fun PlayerOverlay(
         onDownloadClick = onDownloadClick,
         onQuickAudioClick = onQuickAudioClick,
         onChannelClick = onChannelClick,
+        onOpenArtistByName = onOpenArtistByName,
         onPlayQueueIndex = onPlayQueueIndex,
         onMoveQueueItem = onMoveQueueItem,
         onRemoveQueueItem = onRemoveQueueItem,
         onPlayRelatedItem = onPlayRelatedItem,
         onEnqueueNext = onEnqueueNext,
         onLoadMoreRelated = onLoadMoreRelated,
+        playlists = playlists,
+        onAddSongToPlaylist = onAddSongToPlaylist,
+        onCreatePlaylistWithSong = onCreatePlaylistWithSong,
+        equalizerState = equalizerState,
+        onToggleEqEnabled = onToggleEqEnabled,
+        onSelectEqPreset = onSelectEqPreset,
+        onEqBandLevelChange = onEqBandLevelChange,
         modifier = modifier
     )
 }
@@ -268,12 +302,20 @@ private fun SpotifyNowPlayingScreen(
     onDownloadClick: () -> Unit,
     onQuickAudioClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
+    onOpenArtistByName: ((String) -> Unit)?,
     onPlayQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     onPlayRelatedItem: (StreamMetadata) -> Unit,
     onEnqueueNext: (StreamMetadata) -> Unit,
     onLoadMoreRelated: () -> Unit,
+    playlists: List<UserPlaylist>,
+    onAddSongToPlaylist: (String, StreamMetadata) -> Unit,
+    onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit,
+    equalizerState: EqualizerState,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onSelectEqPreset: (EqPreset) -> Unit,
+    onEqBandLevelChange: (Short, Short) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -281,6 +323,15 @@ private fun SpotifyNowPlayingScreen(
     var showPanel by remember { mutableStateOf(false) }
     var panelTab by remember { mutableIntStateOf(0) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showSongInfoSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
+    var playlistPickerTarget by remember { mutableStateOf<StreamMetadata?>(null) }
+
+    val activeOutput by remember(context) {
+        observeActiveAudioOutput(context)
+    }.collectAsStateWithLifecycle(
+        initialValue = ActiveAudioOutput("Phone speaker", AudioOutputKind.SPEAKER)
+    )
 
     LaunchedEffect(Unit) {
         focusManager.clearFocus(force = true)
@@ -288,6 +339,9 @@ private fun SpotifyNowPlayingScreen(
 
     BackHandler {
         when {
+            playlistPickerTarget != null -> playlistPickerTarget = null
+            showEqualizerSheet -> showEqualizerSheet = false
+            showSongInfoSheet -> showSongInfoSheet = false
             showMoreSheet -> showMoreSheet = false
             showPanel -> showPanel = false
             else -> onMinimize()
@@ -404,21 +458,20 @@ private fun SpotifyNowPlayingScreen(
                             )
                         }
 
-                        // Centered square cover artwork cleanly below the top bar
+                        // Full-size centered square cover artwork cleanly below the top bar
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .padding(top = 18.dp, bottom = 14.dp),
+                                .padding(top = 6.dp, bottom = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            val artSize = minOf(maxWidth, maxHeight).coerceAtLeast(160.dp)
+                            val artSize = minOf(maxWidth, maxHeight).coerceAtLeast(180.dp)
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 10.dp)
                                     .size(artSize)
                                     .scale(artScale)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(surfaceVariantColor),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -454,7 +507,7 @@ private fun SpotifyNowPlayingScreen(
                             }
                         }
 
-                        // Compact auto-highlighted synced lyrics preview right below artwork (hidden when no lyrics)
+                        // Plain small floating synced lyrics right below artwork (no pill background, hidden when no lyrics)
                         val syncedPreviewLines = lyricsData.activeSyncedLines
                         AnimatedVisibility(
                             visible = syncedPreviewLines.isNotEmpty(),
@@ -469,18 +522,16 @@ private fun SpotifyNowPlayingScreen(
                             val currentLineText = syncedPreviewLines.getOrNull(activeLyricIndex)?.text.orEmpty()
                             val nextLineText = syncedPreviewLines.getOrNull(activeLyricIndex + 1)?.text.orEmpty()
 
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = surfaceColor.copy(alpha = 0.54f),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                                    .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         panelTab = 1
                                         showPanel = true
                                     }
-                                    .testTag("player_mini_lyrics_strip")
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("player_mini_lyrics_strip"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 AnimatedContent(
                                     targetState = activeLyricIndex to currentLineText,
@@ -493,20 +544,19 @@ private fun SpotifyNowPlayingScreen(
                                     label = "mini_lyrics_line_transition"
                                 ) { (_, activeText) ->
                                     Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
                                     ) {
                                         Text(
                                             text = activeText,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                            style = MaterialTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
-                                                lineHeight = 18.sp
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 17.sp
                                             ),
                                             color = primaryColor,
+                                            textAlign = TextAlign.Center,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -514,10 +564,11 @@ private fun SpotifyNowPlayingScreen(
                                             Text(
                                                 text = nextLineText,
                                                 style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontSize = 12.sp,
-                                                    lineHeight = 15.sp
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 14.sp
                                                 ),
                                                 color = onBgColor.copy(alpha = 0.48f),
+                                                textAlign = TextAlign.Center,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -704,14 +755,7 @@ private fun SpotifyNowPlayingScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Timestamps + Center Audio Format Pill
-                        val formatLabel = if (!media.localFilePath.isNullOrBlank()) {
-                            "OFFLINE · M4A"
-                        } else if (media.isAudioOnly) {
-                            "M4A · AUDIO"
-                        } else {
-                            "MP4 · HD"
-                        }
+                        // Timestamps + Connected Audio Output Device + Equalizer Button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -724,29 +768,84 @@ private fun SpotifyNowPlayingScreen(
                                 ),
                                 color = onBgColor.copy(alpha = 0.86f)
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = surfaceColor.copy(alpha = 0.68f)
+                            val outputIcon = when (activeOutput.kind) {
+                                AudioOutputKind.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+                                AudioOutputKind.WIRED_HEADPHONES -> Icons.Rounded.Headphones
+                                AudioOutputKind.USB_AUDIO -> Icons.Rounded.Usb
+                                AudioOutputKind.SPEAKER -> Icons.Rounded.Speaker
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { openSystemAudioOutputSwitcher(context) }
+                                        .testTag("player_device_output_button"),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = null,
-                                        tint = onBgColor.copy(alpha = 0.78f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = formatLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 0.3.sp
-                                        ),
-                                        color = onBgColor.copy(alpha = 0.82f)
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = surfaceColor.copy(alpha = 0.72f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = outputIcon,
+                                                contentDescription = "Audio output device",
+                                                tint = if (activeOutput.kind != AudioOutputKind.SPEAKER) primaryColor else onBgColor.copy(alpha = 0.80f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = activeOutput.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                color = onBgColor.copy(alpha = 0.86f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 110.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { showEqualizerSheet = true }
+                                        .testTag("player_equalizer_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (equalizerState.enabled) primaryColor else surfaceColor.copy(alpha = 0.72f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = "Open Equalizer",
+                                                tint = if (equalizerState.enabled) onPrimaryColor else onBgColor.copy(alpha = 0.82f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "EQ",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = if (equalizerState.enabled) onPrimaryColor else onBgColor.copy(alpha = 0.82f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             Text(
@@ -758,7 +857,7 @@ private fun SpotifyNowPlayingScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         // Large Playback Controls Row matching Pixel Music reference
                         BoxWithConstraints(
@@ -919,130 +1018,103 @@ private fun SpotifyNowPlayingScreen(
                         }
                     }
                 } else {
-                    // Expanded Up Next & Lyrics Panel themed strictly with cover palette
+                    // Expanded Queue & Lyrics Panel matching reference UI
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(surfaceVariantColor)
-                                    .clickable { showPanel = false }
+                            IconButton(
+                                onClick = { showPanel = false },
+                                modifier = Modifier.testTag("spotify_close_panel")
                             ) {
-                                if (!media.thumbnailUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = media.thumbnailUrl,
-                                        contentDescription = stringResource(R.string.cd_audio_art),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { showPanel = false }
-                            ) {
-                                Text(
-                                    text = media.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = onBgColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = media.uploader,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = mutedInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = primaryColor,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onTogglePlayPause)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(surfaceColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
-                                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = stringResource(R.string.cd_play_pause),
-                                        tint = onPrimaryColor,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = surfaceColor,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { showPanel = false }
-                                    .testTag("spotify_close_panel")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = "Back to Now Playing",
                                         tint = onBgColor,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Queue",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = onBgColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = onToggleShuffle,
+                                modifier = Modifier.testTag("queue_header_shuffle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "Shuffle queue",
+                                    tint = if (isShuffleEnabled) primaryColor else mutedInk,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onCycleRepeatMode,
+                                modifier = Modifier.testTag("queue_header_repeat")
+                            ) {
+                                Icon(
+                                    imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                    contentDescription = "Repeat mode",
+                                    tint = if (repeatMode != RepeatMode.OFF) primaryColor else mutedInk,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
 
-                        Surface(
+                        YtMusicBottomTabs(
+                            queue = queue,
+                            currentIndex = currentQueueIndex,
+                            autoPlay = autoPlayNext,
+                            queueSourceLabel = queueSourceLabel,
+                            lyricsData = lyricsData,
+                            isLoadingLyrics = isLoadingLyrics,
+                            relatedQueue = relatedQueue,
+                            isLoadingRelated = isLoadingRelated,
+                            isLoadingMoreRelated = isLoadingMoreRelated,
+                            hasMoreRelated = hasMoreRelated,
+                            relatedError = relatedError,
+                            currentPositionMs = playbackState.currentPositionMs,
+                            initialTab = panelTab,
+                            accentColor = primaryColor,
+                            onAccentColor = onPrimaryColor,
+                            onSurfaceColor = onBgColor,
+                            mutedTextColor = mutedInk,
+                            surfaceCardColor = palette.surfaceContainerHigh,
+                            activeCardColor = palette.primaryContainer,
+                            activeTextColor = palette.onPrimaryContainer,
+                            draggingCardColor = palette.secondaryContainer,
+                            dividerColor = palette.outlineVariant,
+                            onToggleAutoPlay = onToggleAutoPlayNext,
+                            onPlayQueueIndex = onPlayQueueIndex,
+                            onMoveQueueItem = onMoveQueueItem,
+                            onRemoveQueueItem = onRemoveQueueItem,
+                            onSeekTo = onSeekTo,
+                            onPlayRelatedItem = onPlayRelatedItem,
+                            onEnqueueNext = onEnqueueNext,
+                            onLoadMoreRelated = onLoadMoreRelated,
+                            onAddToPlaylist = { song -> playlistPickerTarget = song },
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
-                            color = palette.surfaceContainerLow,
-                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                        ) {
-                            YtMusicBottomTabs(
-                                queue = queue,
-                                currentIndex = currentQueueIndex,
-                                autoPlay = autoPlayNext,
-                                queueSourceLabel = queueSourceLabel,
-                                lyricsData = lyricsData,
-                                isLoadingLyrics = isLoadingLyrics,
-                                relatedQueue = relatedQueue,
-                                isLoadingRelated = isLoadingRelated,
-                                isLoadingMoreRelated = isLoadingMoreRelated,
-                                hasMoreRelated = hasMoreRelated,
-                                relatedError = relatedError,
-                                currentPositionMs = playbackState.currentPositionMs,
-                                initialTab = panelTab,
-                                accentColor = primaryColor,
-                                onAccentColor = onPrimaryColor,
-                                onSurfaceColor = onBgColor,
-                                mutedTextColor = mutedInk,
-                                surfaceCardColor = palette.surfaceContainerHigh,
-                                activeCardColor = palette.primaryContainer,
-                                activeTextColor = palette.onPrimaryContainer,
-                                draggingCardColor = palette.secondaryContainer,
-                                dividerColor = palette.outlineVariant,
-                                onToggleAutoPlay = onToggleAutoPlayNext,
-                                onPlayQueueIndex = onPlayQueueIndex,
-                                onMoveQueueItem = onMoveQueueItem,
-                                onRemoveQueueItem = onRemoveQueueItem,
-                                onSeekTo = onSeekTo,
-                                onPlayRelatedItem = onPlayRelatedItem,
-                                onEnqueueNext = onEnqueueNext,
-                                onLoadMoreRelated = onLoadMoreRelated,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                                .fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -1064,12 +1136,39 @@ private fun SpotifyNowPlayingScreen(
             )
             add(
                 Triple(
+                    Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    "Save to playlist"
+                ) {
+                    showMoreSheet = false
+                    playlistPickerTarget = media
+                }
+            )
+            add(
+                Triple(
                     Icons.Rounded.Lyrics,
                     "Synced lyrics"
                 ) {
                     showMoreSheet = false
                     panelTab = 1
                     showPanel = true
+                }
+            )
+            add(
+                Triple(
+                    Icons.Rounded.Tune,
+                    "Equalizer"
+                ) {
+                    showMoreSheet = false
+                    showEqualizerSheet = true
+                }
+            )
+            add(
+                Triple(
+                    Icons.Rounded.Info,
+                    "Song Info"
+                ) {
+                    showMoreSheet = false
+                    showSongInfoSheet = true
                 }
             )
             if (onChannelClick != null && media.uploader.isNotBlank()) {
@@ -1170,6 +1269,194 @@ private fun SpotifyNowPlayingScreen(
             }
         }
     }
+
+    if (showSongInfoSheet) {
+        val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val artistList = remember(media.uploader) { parseArtistNames(media.uploader) }
+        ModalBottomSheet(
+            onDismissRequest = { showSongInfoSheet = false },
+            sheetState = infoSheetState,
+            containerColor = palette.surfaceContainerLow,
+            contentColor = onBgColor,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Song Info",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = onBgColor,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MusicArtwork(
+                            url = media.thumbnailUrl,
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            maskShape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(58.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = media.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = onBgColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val metaBits = listOfNotNull(
+                                FormatUtils.formatMillis(playbackState.durationMs).takeIf { playbackState.durationMs > 0L },
+                                if (!media.localFilePath.isNullOrBlank()) "Offline M4A" else "M4A Audio"
+                            ).joinToString(" · ")
+                            Text(
+                                text = metaBits,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedInk
+                            )
+                        }
+                    }
+                }
+
+                if (artistList.isNotEmpty()) {
+                    Text(
+                        text = if (artistList.size == 1) "Artist" else "Artists (${artistList.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = mutedInk,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    // Start-to-end M3 Expressive grouped rounding; tap opens artist profile
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        artistList.forEachIndexed { idx, artistName ->
+                            val rowShape = expressiveSheetRowShape(idx, artistList.size)
+                            Surface(
+                                shape = rowShape,
+                                color = palette.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .clickable {
+                                        showSongInfoSheet = false
+                                        if (onOpenArtistByName != null) {
+                                            onOpenArtistByName(artistName)
+                                        } else {
+                                            onChannelClick?.invoke()
+                                        }
+                                    }
+                                    .testTag("song_info_artist_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = null,
+                                            tint = palette.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = artistName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = onBgColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Tap to view profile",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = mutedInk
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Open $artistName profile",
+                                        tint = mutedInk,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEqualizerSheet) {
+        EqualizerSheet(
+            eqState = equalizerState,
+            containerColor = palette.surfaceContainerLow,
+            cardColor = palette.surfaceContainerHigh,
+            onSurfaceColor = onBgColor,
+            mutedTextColor = mutedInk,
+            accentColor = primaryColor,
+            onAccentColor = onPrimaryColor,
+            onToggleEnabled = onToggleEqEnabled,
+            onSelectPreset = onSelectEqPreset,
+            onBandLevelChange = onEqBandLevelChange,
+            onDismiss = { showEqualizerSheet = false }
+        )
+    }
+
+    playlistPickerTarget?.let { song ->
+        AddToPlaylistSheet(
+            song = song,
+            playlists = playlists,
+            containerColor = palette.surfaceContainerLow,
+            cardColor = palette.surfaceContainerHigh,
+            onSurfaceColor = onBgColor,
+            mutedTextColor = mutedInk,
+            accentColor = primaryColor,
+            onAccentColor = onPrimaryColor,
+            onAddToPlaylist = onAddSongToPlaylist,
+            onCreatePlaylistWithSong = onCreatePlaylistWithSong,
+            onDismiss = { playlistPickerTarget = null }
+        )
+    }
+}
+
+private fun parseArtistNames(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return raw
+        .replace(Regex("(?i)\\b(feat\\.?|ft\\.?|featuring)\\b"), ",")
+        .replace(Regex("\\s+[x×]\\s+"), ",")
+        .split(",", "&")
+        .map { it.trim().trim('(', ')', '[', ']') }
+        .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+        .distinctBy { it.lowercase() }
 }
 
 private fun expressiveSheetRowShape(index: Int, count: Int): RoundedCornerShape {

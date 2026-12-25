@@ -386,47 +386,13 @@ private fun MusicHomeView(
     )
     val headerTopInset = 116.dp
 
-    val primaryGlow = MaterialTheme.colorScheme.primary
-    val tertiaryGlow = MaterialTheme.colorScheme.tertiary
-    val isDarkSurface = (bgColor.red * 0.299f + bgColor.green * 0.587f + bgColor.blue * 0.114f) < 0.5f
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Ambient Home backdrop glow inspired by YouTube Music / M3 Expressive
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to primaryGlow.copy(alpha = if (isDarkSurface) 0.24f else 0.16f),
-                            0.45f to tertiaryGlow.copy(alpha = if (isDarkSurface) 0.11f else 0.08f),
-                            1.0f to Color.Transparent
-                        )
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = if (isDarkSurface) 0.18f else 0.12f),
-                            Color.Transparent
-                        ),
-                        radius = 780f
-                    )
-                )
-        )
-
-        // Scrollable content sits underneath the soft-masked floating header
+        // Scrollable content sits underneath the clean plain header
         when (state.musicSubTab) {
             1 -> {
                 when {
@@ -554,10 +520,10 @@ private fun MusicHomeView(
                                                     modifier = Modifier
                                                         .size(124.dp)
                                                         .shadow(
-                                                            elevation = 8.dp,
+                                                            elevation = 6.dp,
                                                             shape = RoundedCornerShape(14.dp),
-                                                            ambientColor = primaryGlow.copy(alpha = 0.28f),
-                                                            spotColor = Color.Black.copy(alpha = 0.42f)
+                                                            ambientColor = Color.Black.copy(alpha = 0.28f),
+                                                            spotColor = Color.Black.copy(alpha = 0.36f)
                                                         )
                                                 )
                                                 Spacer(modifier = Modifier.height(6.dp))
@@ -611,30 +577,12 @@ private fun MusicHomeView(
             }
         }
 
-        // Full-width soft-masked header: collapses smoothly on scroll-up to show ONLY app icon + "Music"
-        val headerTintBase = MaterialTheme.colorScheme.surfaceContainerLow
+        // Plain clean header collapsing smoothly on scroll-up to show ONLY "AS MUSIC"
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = if (isHeaderCollapsed) {
-                            arrayOf(
-                                0.0f to bgColor.copy(alpha = 0.94f),
-                                0.62f to bgColor.copy(alpha = 0.84f),
-                                1.0f to Color.Transparent
-                            )
-                        } else {
-                            arrayOf(
-                                0.0f to headerTintBase.copy(alpha = if (isDarkSurface) 0.42f else 0.50f),
-                                0.58f to primaryGlow.copy(alpha = if (isDarkSurface) 0.08f else 0.06f),
-                                0.92f to headerTintBase.copy(alpha = if (isDarkSurface) 0.24f else 0.28f),
-                                1.0f to Color.Transparent
-                            )
-                        }
-                    )
-                )
-                .padding(bottom = if (isHeaderCollapsed) 18.dp else 4.dp),
+                .background(bgColor)
+                .padding(bottom = if (isHeaderCollapsed) 6.dp else 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -773,17 +721,10 @@ private fun MusicHomeView(
                             }
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(primaryGlow.copy(alpha = if (isDarkSurface) 0.08f else 0.06f))
-                            .padding(top = 2.dp)
-                    ) {
-                        HorizontalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkSurface) 0.28f else 0.34f)
-                        )
-                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+                    )
                 }
             }
         }

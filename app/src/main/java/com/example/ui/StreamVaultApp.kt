@@ -113,6 +113,8 @@ fun StreamVaultApp(
     val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
+    val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -349,6 +351,7 @@ fun StreamVaultApp(
                                 activeDownloadCount = activeDownloadCount,
                                 displayDownloadPath = uiState.displayDownloadPath,
                                 bookmarks = bookmarks,
+                                playlists = userPlaylists,
                                 history = history,
                                 bottomContentPadding = bottomPad,
                                 onSelectDownloadFilter = viewModel::setDownloadFilter,
@@ -362,6 +365,11 @@ fun StreamVaultApp(
                                 onDeleteLocalFile = viewModel::deleteLocalMediaFile,
                                 onPlayHistory = viewModel::playHistoryItem,
                                 onRemoveBookmark = viewModel::toggleBookmark,
+                                onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                onRenamePlaylist = viewModel::renamePlaylist,
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onPlayPlaylist = viewModel::playUserPlaylist,
+                                onRemoveSongFromPlaylist = viewModel::removeSongFromPlaylist,
                                 onRemoveHistory = viewModel::removeHistoryItem,
                                 onClearHistory = viewModel::clearHistory,
                                 onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) },
@@ -479,8 +487,16 @@ fun StreamVaultApp(
                         onPlayNext = viewModel::playNextInQueue,
                         onPlayPrevious = viewModel::playPreviousInQueue,
                         onChannelClick = { viewModel.openChannel(media) },
+                        onOpenArtistByName = viewModel::openArtistByName,
                         onOpenLyrics = { viewModel.openLyricsQueueSheet(initialTab = 1) },
-                        onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 0) }
+                        onOpenRadio = { viewModel.openLyricsQueueSheet(initialTab = 0) },
+                        playlists = userPlaylists,
+                        onAddSongToPlaylist = viewModel::addSongToPlaylist,
+                        onCreatePlaylistWithSong = { name, song -> viewModel.createPlaylist(name, song) },
+                        equalizerState = equalizerState,
+                        onToggleEqEnabled = viewModel::setEqualizerEnabled,
+                        onSelectEqPreset = viewModel::applyEqualizerPreset,
+                        onEqBandLevelChange = viewModel::setEqualizerBandLevel
                     )
                 }
             }

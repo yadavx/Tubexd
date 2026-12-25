@@ -39,6 +39,7 @@ import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Explicit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -987,6 +990,7 @@ fun YtMusicBottomTabs(
     onPlayRelatedItem: (StreamMetadata) -> Unit,
     onEnqueueNext: (StreamMetadata) -> Unit,
     onLoadMoreRelated: () -> Unit,
+    onAddToPlaylist: ((StreamMetadata) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tabs = remember {
@@ -1084,7 +1088,8 @@ fun YtMusicBottomTabs(
                 onRemoveItem = onRemoveQueueItem,
                 onPlayRelatedItem = onPlayRelatedItem,
                 onEnqueueNext = onEnqueueNext,
-                onLoadMore = onLoadMoreRelated
+                onLoadMore = onLoadMoreRelated,
+                onAddToPlaylist = onAddToPlaylist
             )
             else -> YtMusicLyricsTab(
                 lyricsData = lyricsData,
@@ -1124,18 +1129,10 @@ private fun YtMusicUpNextTab(
     onRemoveItem: (Int) -> Unit,
     onPlayRelatedItem: (StreamMetadata) -> Unit,
     onEnqueueNext: (StreamMetadata) -> Unit,
-    onLoadMore: () -> Unit
+    onLoadMore: () -> Unit,
+    onAddToPlaylist: ((StreamMetadata) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
-    val density = LocalDensity.current
-    val rowHeightPx = remember(density) { with(density) { 74.dp.toPx() } }
-
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
-
-    val latestQueue by rememberUpdatedState(queue)
-    val latestOnMove by rememberUpdatedState(onMoveItem)
-
     val shouldLoadMore by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -1148,32 +1145,46 @@ private fun YtMusicUpNextTab(
         if (shouldLoadMore && hasMore && autoPlay) onLoadMore()
     }
 
+    val safeIndex = currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    val currentSong = queue.getOrNull(safeIndex)
+    val previouslyPlayed = if (queue.isNotEmpty() && safeIndex > 0) queue.subList(0, safeIndex) else emptyList()
+    val upNextSongs = if (queue.isNotEmpty() && safeIndex + 1 < queue.size) queue.subList(safeIndex + 1, queue.size) else emptyList()
+    val existingUrls = remember(queue) { queue.map { it.sourceUrl }.toSet() }
+    val extraRelated = remember(relatedQueue, existingUrls) { relatedQueue.filter { it.sourceUrl !in existingUrls } }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("up_next_queue_list"),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        item(key = "up_next_header") {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = surfaceCardColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
+        // Now playing header
+        if (currentSong != null) {
+            item(key = "queue_now_playing") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(top = 4.dp, bottom = 14.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    MusicArtwork(
+                        url = currentSong.thumbnailUrl,
+                        contentDescription = stringResource(R.string.cd_audio_art),
+                        maskShape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = queueSourceLabel,
+                            text = "Now playing",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentColor
+                        )
+                        Text(
+                            text = currentSong.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = onSurfaceColor,
@@ -1181,322 +1192,200 @@ private fun YtMusicUpNextTab(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
+                            text = currentSong.uploader,
                             style = MaterialTheme.typography.bodySmall,
-                            color = mutedTextColor
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Auto-play",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = onSurfaceColor
-                        )
-                        Switch(
-                            checked = autoPlay,
-                            onCheckedChange = { onToggleAutoPlay() },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = accentColor,
-                                checkedThumbColor = onAccentColor,
-                                uncheckedTrackColor = Color.Transparent,
-                                uncheckedBorderColor = mutedTextColor.copy(alpha = 0.55f),
-                                uncheckedThumbColor = mutedTextColor
-                            ),
-                            modifier = Modifier.testTag("queue_autoplay_switch")
+                            color = mutedTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        if (queue.isEmpty()) {
-            item(key = "up_next_empty") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center
+        // Continue playing + Endless queue switch
+        item(key = "up_next_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 16.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Continue playing",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = onSurfaceColor
+                    )
+                    Text(
+                        text = queueSourceLabel.ifBlank { "Radio Mix" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Queue is empty. Play a song to fill Up Next.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedTextColor,
-                        textAlign = TextAlign.Center
+                        text = "Endless queue",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onSurfaceColor
+                    )
+                    Switch(
+                        checked = autoPlay,
+                        onCheckedChange = { onToggleAutoPlay() },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = accentColor,
+                            checkedThumbColor = onAccentColor,
+                            uncheckedTrackColor = Color.Transparent,
+                            uncheckedBorderColor = mutedTextColor.copy(alpha = 0.55f),
+                            uncheckedThumbColor = mutedTextColor
+                        ),
+                        modifier = Modifier.testTag("queue_autoplay_switch")
                     )
                 }
             }
-        } else {
-            itemsIndexed(
-                items = queue,
-                key = { _, song -> "upnext_${song.id}_${song.sourceUrl.hashCode()}" }
-            ) { index, song ->
-                val itemKey = "upnext_${song.id}_${song.sourceUrl.hashCode()}"
-                val isPlaying = index == currentIndex
-                val isDragging = draggingKey == itemKey
-                val latestIndex by rememberUpdatedState(index)
-                val cardShape = if (isPlaying) RoundedCornerShape(24.dp) else expressiveQueueShape(index, queue.size)
+        }
 
-                Surface(
-                    shape = cardShape,
-                    color = when {
-                        isDragging -> draggingCardColor
-                        isPlaying -> activeCardColor
-                        else -> surfaceCardColor
-                    },
+        // Previously played (N)
+        if (previouslyPlayed.isNotEmpty()) {
+            item(key = "queue_prev_header") {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .zIndex(if (isDragging) 1f else 0f)
-                        .graphicsLayer {
-                            if (isDragging) {
-                                translationY = draggingOffsetY
-                                shadowElevation = 14f
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                            }
-                        }
-                        .clip(cardShape)
-                        .clickable { onPlayIndex(index) }
-                        .testTag("queue_item_$index")
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 4.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Drag handle for live reordering (48.dp touch target)
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                            .pointerInput(itemKey) {
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                        draggingKey = itemKey
-                                        draggingOffsetY = 0f
-                                    },
-                                    onDragEnd = {
-                                        draggingKey = null
-                                        draggingOffsetY = 0f
-                                    },
-                                    onDragCancel = {
-                                        draggingKey = null
-                                        draggingOffsetY = 0f
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        draggingOffsetY += dragAmount
-                                        val curIdx = latestIndex
-                                        val maxIdx = latestQueue.lastIndex
-                                        if (draggingOffsetY > rowHeightPx * 0.7f && curIdx < maxIdx) {
-                                            latestOnMove(curIdx, curIdx + 1)
-                                            draggingOffsetY -= rowHeightPx
-                                        } else if (draggingOffsetY < -rowHeightPx * 0.7f && curIdx > 0) {
-                                            latestOnMove(curIdx, curIdx - 1)
-                                            draggingOffsetY += rowHeightPx
-                                        }
-                                    }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = "Reorder track",
-                            tint = if (isDragging) accentColor else mutedTextColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier.size(52.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MusicArtwork(
-                            url = song.thumbnailUrl,
-                            contentDescription = stringResource(R.string.cd_audio_art),
-                            maskShape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (isPlaying) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black.copy(alpha = 0.42f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "Now playing",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isPlaying) activeTextColor else onSurfaceColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = song.uploader,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isPlaying) activeTextColor.copy(alpha = 0.78f) else mutedTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val durText = song.durationLabel ?: FormatUtils.formatDuration(song.durationSec)
-                    if (durText.isNotBlank()) {
-                        Text(
-                            text = durText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isPlaying) activeTextColor.copy(alpha = 0.8f) else mutedTextColor,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-                    }
-
-                    if (!isPlaying && queue.size > 1) {
-                        IconButton(
-                            onClick = { onRemoveItem(index) },
-                            modifier = Modifier.testTag("queue_remove_$index")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remove from queue",
-                                tint = mutedTextColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = mutedTextColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Previously played (${previouslyPlayed.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = mutedTextColor
+                    )
                 }
+            }
+            itemsIndexed(
+                items = previouslyPlayed,
+                key = { idx, song -> "prev_${idx}_${song.id}_${song.sourceUrl.hashCode()}" }
+            ) { idx, song ->
+                QueueTrackRow(
+                    song = song,
+                    dimmed = true,
+                    onSurfaceColor = onSurfaceColor,
+                    mutedTextColor = mutedTextColor,
+                    canMoveUp = false,
+                    canMoveDown = false,
+                    canRemove = queue.size > 1,
+                    onClick = { onPlayIndex(idx) },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(song) } },
+                    onRemove = { onRemoveItem(idx) },
+                    testTag = "queue_prev_$idx"
+                )
+            }
+            item(key = "queue_prev_spacer") {
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
 
-        // Related tracks merged seamlessly inside UP NEXT
-        val existingUrls = queue.map { it.sourceUrl }.toSet()
-        val extraRelated = relatedQueue.filter { it.sourceUrl !in existingUrls }
+        // Up next section
+        item(key = "queue_up_next_label") {
+            Text(
+                text = "Up next",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = onSurfaceColor,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
 
+        if (upNextSongs.isEmpty() && extraRelated.isEmpty() && !isLoadingRelated) {
+            item(key = "up_next_empty") {
+                Text(
+                    text = "No upcoming songs queued.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedTextColor,
+                    modifier = Modifier.padding(vertical = 18.dp)
+                )
+            }
+        }
+
+        itemsIndexed(
+            items = upNextSongs,
+            key = { offset, song -> "upnext_${offset}_${song.id}_${song.sourceUrl.hashCode()}" }
+        ) { offset, song ->
+            val realIndex = safeIndex + 1 + offset
+            QueueTrackRow(
+                song = song,
+                dimmed = false,
+                onSurfaceColor = onSurfaceColor,
+                mutedTextColor = mutedTextColor,
+                canMoveUp = realIndex > safeIndex + 1,
+                canMoveDown = realIndex < queue.lastIndex,
+                canRemove = queue.size > 1,
+                onClick = { onPlayIndex(realIndex) },
+                onMoveUp = { onMoveItem(realIndex, realIndex - 1) },
+                onMoveDown = { onMoveItem(realIndex, realIndex + 1) },
+                onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(song) } },
+                onRemove = { onRemoveItem(realIndex) },
+                testTag = "queue_item_$realIndex"
+            )
+        }
+
+        // Seamless Related songs right under Up next
         if (isLoadingRelated && extraRelated.isEmpty()) {
             item(key = "up_next_related_loading") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 18.dp),
+                        .padding(vertical = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
                     CircularProgressIndicator(strokeWidth = 2.dp, color = accentColor, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Loading related songs...",
+                        text = "Loading more songs...",
                         style = MaterialTheme.typography.bodySmall,
                         color = mutedTextColor
                     )
                 }
             }
         } else if (extraRelated.isNotEmpty()) {
-            item(key = "up_next_related_header") {
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Related songs",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = onSurfaceColor
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = activeCardColor
-                    ) {
-                        Text(
-                            text = "${extraRelated.size} tracks",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = activeTextColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
             itemsIndexed(
                 items = extraRelated,
                 key = { idx, item -> "upnext_rel_${idx}_${item.id}" }
             ) { rIdx, item ->
-                val relShape = expressiveQueueShape(rIdx, extraRelated.size)
-                Surface(
-                    shape = relShape,
-                    color = surfaceCardColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(relShape)
-                        .clickable { onPlayRelatedItem(item) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MusicArtwork(
-                            url = item.thumbnailUrl,
-                            contentDescription = stringResource(R.string.cd_audio_art),
-                            maskShape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(52.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = onSurfaceColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val dur = item.durationLabel ?: FormatUtils.formatDuration(item.durationSec)
-                            val sub = listOfNotNull(item.uploader, dur.takeIf { it.isNotBlank() }).joinToString(" · ")
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedTextColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = { onEnqueueNext(item) },
-                            modifier = Modifier.testTag("related_add_next_${item.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                contentDescription = "Add to Up Next",
-                                tint = mutedTextColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
+                QueueTrackRow(
+                    song = item,
+                    dimmed = false,
+                    onSurfaceColor = onSurfaceColor,
+                    mutedTextColor = mutedTextColor,
+                    canMoveUp = false,
+                    canMoveDown = false,
+                    canRemove = false,
+                    onClick = { onPlayRelatedItem(item) },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onAddNext = { onEnqueueNext(item) },
+                    onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(item) } },
+                    onRemove = {},
+                    testTag = "related_item_$rIdx"
+                )
             }
         } else if (!relatedError.isNullOrBlank()) {
             item(key = "up_next_related_err") {
@@ -1504,7 +1393,7 @@ private fun YtMusicUpNextTab(
                     text = relatedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = mutedTextColor,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp)
                 )
             }
         }
@@ -1518,6 +1407,128 @@ private fun YtMusicUpNextTab(
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(strokeWidth = 2.dp, color = accentColor, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueTrackRow(
+    song: StreamMetadata,
+    dimmed: Boolean,
+    onSurfaceColor: Color,
+    mutedTextColor: Color,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    canRemove: Boolean,
+    onClick: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onAddNext: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onRemove: () -> Unit,
+    testTag: String
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp)
+            .graphicsLayer { alpha = if (dimmed) 0.72f else 1f }
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        MusicArtwork(
+            url = song.thumbnailUrl,
+            contentDescription = stringResource(R.string.cd_audio_art),
+            maskShape = RoundedCornerShape(10.dp),
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurfaceColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = song.uploader,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = mutedTextColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Play now") },
+                    onClick = {
+                        menuExpanded = false
+                        onClick()
+                    }
+                )
+                if (onAddNext != null) {
+                    DropdownMenuItem(
+                        text = { Text("Play next") },
+                        onClick = {
+                            menuExpanded = false
+                            onAddNext()
+                        }
+                    )
+                }
+                if (canMoveUp) {
+                    DropdownMenuItem(
+                        text = { Text("Move up") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveUp()
+                        }
+                    )
+                }
+                if (canMoveDown) {
+                    DropdownMenuItem(
+                        text = { Text("Move down") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveDown()
+                        }
+                    )
+                }
+                if (onAddToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Save to playlist") },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        }
+                    )
+                }
+                if (canRemove) {
+                    DropdownMenuItem(
+                        text = { Text("Remove from queue") },
+                        onClick = {
+                            menuExpanded = false
+                            onRemove()
+                        }
+                    )
                 }
             }
         }
