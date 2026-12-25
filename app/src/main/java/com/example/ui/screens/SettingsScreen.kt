@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -476,69 +475,21 @@ fun SettingsScreen(
                 }
             }
 
-            // Downloads & Quality Group
+            // Downloads Group (Music-only, clean)
             item(key = "group_downloads") {
-                ExpressiveSettingsGroup(label = "Downloads & Quality") {
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                ExpressiveIconBadge(
-                                    icon = Icons.Rounded.Videocam,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Column {
-                                    Text(
-                                        text = "Video Quality (MP4)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Default resolution for saved videos",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                VideoQualityPreset.entries.forEach { preset ->
-                                    val selected = preferences.defaultVideoQuality == preset
-                                    ExpressiveChoicePill(
-                                        label = preset.badge,
-                                        selected = selected,
-                                        selectedColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.onPrimary,
-                                        onClick = { onSelectVideoQuality(preset) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                ExpressiveSettingsGroup(label = "Downloads") {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             ExpressiveIconBadge(
                                 icon = Icons.Rounded.Folder,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                iconTint = MaterialTheme.colorScheme.onSurface
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

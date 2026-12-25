@@ -51,24 +51,32 @@ class MainActivity : ComponentActivity() {
             val hdArtworkUrl = uiState.activeMedia?.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
             var extractedCoverPalette by remember { mutableStateOf<CoverPalette?>(null) }
 
-            LaunchedEffect(hdArtworkUrl) {
+            LaunchedEffect(hdArtworkUrl, baseDarkTheme) {
                 if (hdArtworkUrl.isNullOrBlank()) {
                     extractedCoverPalette = null
                     return@LaunchedEffect
                 }
-                extractedCoverPalette = extractCoverPalette(this@MainActivity, hdArtworkUrl)
+                extractedCoverPalette = extractCoverPalette(
+                    context = this@MainActivity,
+                    imageUrl = hdArtworkUrl,
+                    isDark = baseDarkTheme
+                )
             }
 
-            // Whenever a song cover palette is active, theme the entire app with it (light pastel base + deep ink)
+            // Whenever a song cover palette is active, theme the entire app in the chosen Dark/Light/System polarity
             val useCoverPalette = extractedCoverPalette != null || uiState.activeMedia != null
+            val fallbackCover = if (baseDarkTheme) {
+                com.example.ui.theme.DefaultDarkCoverPalette
+            } else {
+                DefaultCoverPalette
+            }
             val animatedCoverPalette = rememberAnimatedCoverPalette(
-                target = extractedCoverPalette ?: DefaultCoverPalette
+                target = extractedCoverPalette ?: fallbackCover
             )
-            val effectiveDarkBars = if (useCoverPalette) false else baseDarkTheme
 
-            LaunchedEffect(effectiveDarkBars) {
+            LaunchedEffect(baseDarkTheme) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (effectiveDarkBars) {
+                    statusBarStyle = if (baseDarkTheme) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -76,7 +84,7 @@ class MainActivity : ComponentActivity() {
                             android.graphics.Color.TRANSPARENT
                         )
                     },
-                    navigationBarStyle = if (effectiveDarkBars) {
+                    navigationBarStyle = if (baseDarkTheme) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(
@@ -88,13 +96,13 @@ class MainActivity : ComponentActivity() {
             }
 
             StreamVaultTheme(
-                darkTheme = effectiveDarkBars,
-                overrideColorScheme = if (useCoverPalette) animatedCoverPalette.toColorScheme() else null,
+                darkTheme = baseDarkTheme,
+                overrideColorScheme = if (useCoverPalette) animatedCoverPalette.toColorScheme(isDark = baseDarkTheme) else null,
                 coverPalette = if (useCoverPalette) animatedCoverPalette else null
             ) {
                 StreamVaultApp(
                     viewModel = viewModel,
-                    isDarkTheme = effectiveDarkBars,
+                    isDarkTheme = baseDarkTheme,
                     onFullscreenChanged = { fullscreen -> applyFullscreen(fullscreen) }
                 )
             }

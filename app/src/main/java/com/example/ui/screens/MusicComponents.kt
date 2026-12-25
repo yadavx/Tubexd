@@ -35,7 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
+import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Explicit
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,7 +92,6 @@ import com.example.data.repository.MusicLyricsData
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import androidx.compose.ui.graphics.Shape
-import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
 import com.example.ui.theme.PlaylistMaskShape
@@ -208,9 +208,6 @@ fun MusicSongRow(
                 )
             }
         }
-        DirectSongDownloadButton(
-            metadata = song.toStreamMetadata().copy(isAudioOnly = true)
-        )
         IconButton(
             onClick = onMoreClick,
             modifier = Modifier.testTag("music_song_more_${song.id}")
@@ -289,9 +286,6 @@ fun MusicChartSongRow(
                 )
             }
         }
-        DirectSongDownloadButton(
-            metadata = song.toStreamMetadata().copy(isAudioOnly = true)
-        )
         IconButton(
             onClick = onMoreClick,
             modifier = Modifier.testTag("music_chart_more_${song.id}")
@@ -582,16 +576,17 @@ fun MusicShelfCard(
             .testTag("music_card_${item.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
     ) {
+        val cardMaskShape = when (item) {
+            is ArtistItem -> ArtistMaskShape
+            is PlaylistItem -> PlaylistMaskShape
+            is AlbumItem -> AlbumMaskShape
+            else -> RoundedCornerShape(18.dp)
+        }
         MusicArtwork(
             url = item.thumbnail,
             contentDescription = item.title,
             isCircular = isArtist,
-            maskShape = when (item) {
-                is ArtistItem -> ArtistMaskShape
-                is PlaylistItem -> PlaylistMaskShape
-                is AlbumItem -> AlbumMaskShape
-                else -> RoundedCornerShape(18.dp)
-            },
+            maskShape = cardMaskShape,
             fallbackIcon = when (item) {
                 is AlbumItem -> Icons.Rounded.Album
                 is ArtistItem -> Icons.Rounded.Person
@@ -600,6 +595,12 @@ fun MusicShelfCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = cardMaskShape,
+                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)
+                )
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -863,28 +864,16 @@ fun MusicSongActionsSheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SheetActionRow(
-                    icon = Icons.Rounded.MusicNote,
-                    label = "Download M4A audio",
-                    shape = expressiveQueueShape(0, 2),
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    badgeColor = MaterialTheme.colorScheme.tertiary,
-                    iconTint = MaterialTheme.colorScheme.onTertiary,
-                    textColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    onClick = onDownloadM4a
-                )
-                SheetActionRow(
-                    icon = Icons.Rounded.Download,
-                    label = "Download MP4 video",
-                    shape = expressiveQueueShape(1, 2),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    badgeColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    textColor = MaterialTheme.colorScheme.onSurface,
-                    onClick = onDownloadMp4
-                )
-            }
+            SheetActionRow(
+                icon = AppIcons.Download,
+                label = "Download M4A song",
+                shape = RoundedCornerShape(22.dp),
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                badgeColor = MaterialTheme.colorScheme.tertiary,
+                iconTint = MaterialTheme.colorScheme.onTertiary,
+                textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                onClick = onDownloadM4a
+            )
         }
     }
 }
@@ -1495,11 +1484,6 @@ private fun YtMusicUpNextTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        DirectSongDownloadButton(
-                            metadata = item.copy(isAudioOnly = true),
-                            idleTint = mutedTextColor,
-                            completedTint = accentColor
-                        )
                         IconButton(
                             onClick = { onEnqueueNext(item) },
                             modifier = Modifier.testTag("related_add_next_${item.id}")

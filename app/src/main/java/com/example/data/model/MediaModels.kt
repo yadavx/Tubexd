@@ -17,9 +17,9 @@ enum class DownloadStatus {
 }
 
 enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
     DARK("Dark"),
-    LIGHT("Light"),
-    SYSTEM("System")
+    LIGHT("Light")
 }
 
 enum class RepeatMode {
@@ -62,7 +62,7 @@ data class StreamMetadata(
 )
 
 data class AppPreferences(
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
     val embedThumbnail: Boolean = true
 )

@@ -8,29 +8,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Google Font: Bricolage Grotesque — bold expressive brand wordmark
+// Uploaded Fredoka Expanded — rounded bold brand wordmark & display
 val BrandFontFamily = FontFamily(
-    Font(R.font.bricolage_grotesque, FontWeight.Normal),
-    Font(R.font.bricolage_grotesque, FontWeight.Medium),
-    Font(R.font.bricolage_grotesque, FontWeight.SemiBold),
-    Font(R.font.bricolage_grotesque, FontWeight.Bold),
-    Font(R.font.bricolage_grotesque, FontWeight.ExtraBold)
+    Font(R.font.fredoka_expanded_light, FontWeight.Light),
+    Font(R.font.fredoka_regular, FontWeight.Normal),
+    Font(R.font.fredoka_medium, FontWeight.Medium),
+    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
+    Font(R.font.fredoka_expanded_bold, FontWeight.Bold),
+    Font(R.font.fredoka_expanded_bold, FontWeight.ExtraBold)
 )
 
-// Google Font: Outfit — modern Material 3 Expressive display & headlines
+// Uploaded Fredoka Condensed — expressive headlines & section headers
 val DisplayFontFamily = FontFamily(
-    Font(R.font.outfit, FontWeight.Normal),
-    Font(R.font.outfit, FontWeight.Medium),
-    Font(R.font.outfit, FontWeight.SemiBold),
-    Font(R.font.outfit, FontWeight.Bold)
+    Font(R.font.fredoka_light, FontWeight.Light),
+    Font(R.font.fredoka_regular, FontWeight.Normal),
+    Font(R.font.fredoka_medium, FontWeight.Medium),
+    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
+    Font(R.font.fredoka_bold, FontWeight.Bold)
 )
 
-// Google Font: Plus Jakarta Sans — crisp readable body copy
+// Uploaded Fredoka Condensed — crisp rounded body copy & UI labels
 val BodyFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+    Font(R.font.fredoka_light, FontWeight.Light),
+    Font(R.font.fredoka_regular, FontWeight.Normal),
+    Font(R.font.fredoka_medium, FontWeight.Medium),
+    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
+    Font(R.font.fredoka_bold, FontWeight.Bold)
 )
 
 val StreamVaultTypography = Typography(

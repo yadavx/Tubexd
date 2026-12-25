@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,7 +82,7 @@ fun DirectSongDownloadButton(
     ) {
         when (state) {
             is TrackDownloadBadgeState.Idle -> Icon(
-                imageVector = Icons.Outlined.Download,
+                imageVector = AppIcons.Download,
                 contentDescription = "Download song",
                 tint = idleTint,
                 modifier = Modifier.size(21.dp)

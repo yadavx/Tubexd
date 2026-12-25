@@ -6,6 +6,7 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -78,24 +79,54 @@ val DefaultCoverPalette = CoverPalette(
     outlineVariant = Color(0xFFCFC7B6)
 )
 
+val DefaultDarkCoverPalette = CoverPalette(
+    background = Color(0xFF141310),
+    onBackground = Color(0xFFECE6D9),
+    primary = Color(0xFFDCC99E),
+    onPrimary = Color(0xFF28200D),
+    primaryContainer = Color(0xFF473D24),
+    onPrimaryContainer = Color(0xFFF5E6C3),
+    secondary = Color(0xFFCCC2AA),
+    onSecondary = Color(0xFF292417),
+    secondaryContainer = Color(0xFF3A3528),
+    onSecondaryContainer = Color(0xFFE7DFCB),
+    tertiary = Color(0xFFA9CCA9),
+    onTertiary = Color(0xFF162C17),
+    tertiaryContainer = Color(0xFF29432B),
+    onTertiaryContainer = Color(0xFFCDE9CD),
+    surface = Color(0xFF181713),
+    surfaceVariant = Color(0xFF282620),
+    surfaceContainerLowest = Color(0xFF0E0D0B),
+    surfaceContainerLow = Color(0xFF1A1814),
+    surfaceContainer = Color(0xFF201E19),
+    surfaceContainerHigh = Color(0xFF292620),
+    surfaceContainerHighest = Color(0xFF343028),
+    onSurface = Color(0xFFECE6D9),
+    onSurfaceVariant = Color(0xFFC5BDA9),
+    outline = Color(0xFF8E8775),
+    outlineVariant = Color(0xFF454136)
+)
+
 /**
  * Provides the currently active animated [CoverPalette] across the composition tree.
  * Null when no song cover is active.
  */
 val LocalCoverPalette = compositionLocalOf<CoverPalette?> { null }
 
-private val paletteCache = object : LinkedHashMap<String, CoverPalette>(24, 0.75f, true) {
+private val paletteCache = object : LinkedHashMap<String, CoverPalette>(32, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverPalette>?): Boolean {
-        return size > 24
+        return size > 32
     }
 }
 
 suspend fun extractCoverPalette(
     context: Context,
-    imageUrl: String
+    imageUrl: String,
+    isDark: Boolean = false
 ): CoverPalette? = withContext(Dispatchers.IO) {
+    val cacheKey = "$imageUrl|${if (isDark) "d" else "l"}"
     synchronized(paletteCache) {
-        paletteCache[imageUrl]?.let { return@withContext it }
+        paletteCache[cacheKey]?.let { return@withContext it }
     }
 
     runCatching {
@@ -165,56 +196,112 @@ suspend fun extractCoverPalette(
             )
         }
 
-        val bgSat = if (isNearlyNeutral) 0.03f else seedHsv[1].coerceIn(0.11f, 0.18f)
-        val background = colorFromHsv(hue, bgSat, 0.955f)
-        val onBackground = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.72f, 0.22f)
-        val onSurfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.38f, 0.38f)
-        val primary = colorFromHsv(hue, if (isNearlyNeutral) 0.12f else 0.80f, 0.34f)
-        val primaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.38f, 0.91f)
-        val secondary = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.38f, 0.38f)
-        val secondaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.18f, 0.90f)
-        val tertiary = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.22f else 0.34f, 0.34f)
-        val tertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.14f else 0.28f, 0.89f)
-        val onTertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.20f else 0.56f, 0.20f)
-        val surface = colorFromHsv(hue, if (isNearlyNeutral) 0.015f else 0.03f, 0.995f)
-        val surfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.11f, 0.92f)
-        val surfaceContainerLowest = colorFromHsv(hue, if (isNearlyNeutral) 0.015f else 0.03f, 0.995f)
-        val surfaceContainerLow = colorFromHsv(hue, if (isNearlyNeutral) 0.025f else 0.06f, 0.975f)
-        val surfaceContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.03f else 0.09f, 0.955f)
-        val surfaceContainerHigh = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.12f, 0.935f)
-        val surfaceContainerHighest = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.16f, 0.895f)
-        val outline = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.26f, 0.56f)
-        val outlineVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.05f else 0.20f, 0.82f)
+        val palette = if (isDark) {
+            val bgSat = if (isNearlyNeutral) 0.04f else seedHsv[1].coerceIn(0.14f, 0.24f)
+            val background = colorFromHsv(hue, bgSat, 0.095f)
+            val onBackground = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.12f, 0.94f)
+            val onSurfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.05f else 0.16f, 0.76f)
+            val primary = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.42f, 0.88f)
+            val onPrimary = colorFromHsv(hue, if (isNearlyNeutral) 0.12f else 0.72f, 0.18f)
+            val primaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.46f, 0.30f)
+            val onPrimaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.22f, 0.95f)
+            val secondary = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.26f, 0.80f)
+            val onSecondary = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.48f, 0.18f)
+            val secondaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.26f, 0.24f)
+            val onSecondaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.16f, 0.92f)
+            val tertiary = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.14f else 0.34f, 0.82f)
+            val onTertiary = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.18f else 0.56f, 0.18f)
+            val tertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.16f else 0.38f, 0.28f)
+            val onTertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.08f else 0.22f, 0.93f)
+            val surface = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.18f, 0.115f)
+            val surfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.20f, 0.19f)
+            val surfaceContainerLowest = colorFromHsv(hue, if (isNearlyNeutral) 0.03f else 0.16f, 0.075f)
+            val surfaceContainerLow = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.18f, 0.115f)
+            val surfaceContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.05f else 0.20f, 0.145f)
+            val surfaceContainerHigh = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.22f, 0.185f)
+            val surfaceContainerHighest = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.24f, 0.235f)
+            val outline = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.18f, 0.54f)
+            val outlineVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.20f, 0.28f)
 
-        val palette = CoverPalette(
-            background = background,
-            onBackground = onBackground,
-            primary = primary,
-            onPrimary = Color.White,
-            primaryContainer = primaryContainer,
-            onPrimaryContainer = onBackground,
-            secondary = secondary,
-            onSecondary = Color.White,
-            secondaryContainer = secondaryContainer,
-            onSecondaryContainer = onBackground,
-            tertiary = tertiary,
-            onTertiary = Color.White,
-            tertiaryContainer = tertiaryContainer,
-            onTertiaryContainer = onTertiaryContainer,
-            surface = surface,
-            surfaceVariant = surfaceVariant,
-            surfaceContainerLowest = surfaceContainerLowest,
-            surfaceContainerLow = surfaceContainerLow,
-            surfaceContainer = surfaceContainer,
-            surfaceContainerHigh = surfaceContainerHigh,
-            surfaceContainerHighest = surfaceContainerHighest,
-            onSurface = onBackground,
-            onSurfaceVariant = onSurfaceVariant,
-            outline = outline,
-            outlineVariant = outlineVariant
-        )
+            CoverPalette(
+                background = background,
+                onBackground = onBackground,
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = primaryContainer,
+                onPrimaryContainer = onPrimaryContainer,
+                secondary = secondary,
+                onSecondary = onSecondary,
+                secondaryContainer = secondaryContainer,
+                onSecondaryContainer = onSecondaryContainer,
+                tertiary = tertiary,
+                onTertiary = onTertiary,
+                tertiaryContainer = tertiaryContainer,
+                onTertiaryContainer = onTertiaryContainer,
+                surface = surface,
+                surfaceVariant = surfaceVariant,
+                surfaceContainerLowest = surfaceContainerLowest,
+                surfaceContainerLow = surfaceContainerLow,
+                surfaceContainer = surfaceContainer,
+                surfaceContainerHigh = surfaceContainerHigh,
+                surfaceContainerHighest = surfaceContainerHighest,
+                onSurface = onBackground,
+                onSurfaceVariant = onSurfaceVariant,
+                outline = outline,
+                outlineVariant = outlineVariant
+            )
+        } else {
+            val bgSat = if (isNearlyNeutral) 0.03f else seedHsv[1].coerceIn(0.11f, 0.18f)
+            val background = colorFromHsv(hue, bgSat, 0.955f)
+            val onBackground = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.72f, 0.22f)
+            val onSurfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.38f, 0.38f)
+            val primary = colorFromHsv(hue, if (isNearlyNeutral) 0.12f else 0.80f, 0.34f)
+            val primaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.38f, 0.91f)
+            val secondary = colorFromHsv(hue, if (isNearlyNeutral) 0.10f else 0.38f, 0.38f)
+            val secondaryContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.06f else 0.18f, 0.90f)
+            val tertiary = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.22f else 0.34f, 0.34f)
+            val tertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.14f else 0.28f, 0.89f)
+            val onTertiaryContainer = colorFromHsv(tertiaryHue, if (isNearlyNeutral) 0.20f else 0.56f, 0.20f)
+            val surface = colorFromHsv(hue, if (isNearlyNeutral) 0.015f else 0.03f, 0.995f)
+            val surfaceVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.11f, 0.92f)
+            val surfaceContainerLowest = colorFromHsv(hue, if (isNearlyNeutral) 0.015f else 0.03f, 0.995f)
+            val surfaceContainerLow = colorFromHsv(hue, if (isNearlyNeutral) 0.025f else 0.06f, 0.975f)
+            val surfaceContainer = colorFromHsv(hue, if (isNearlyNeutral) 0.03f else 0.09f, 0.955f)
+            val surfaceContainerHigh = colorFromHsv(hue, if (isNearlyNeutral) 0.04f else 0.12f, 0.935f)
+            val surfaceContainerHighest = colorFromHsv(hue, if (isNearlyNeutral) 0.07f else 0.16f, 0.895f)
+            val outline = colorFromHsv(hue, if (isNearlyNeutral) 0.08f else 0.26f, 0.56f)
+            val outlineVariant = colorFromHsv(hue, if (isNearlyNeutral) 0.05f else 0.20f, 0.82f)
+
+            CoverPalette(
+                background = background,
+                onBackground = onBackground,
+                primary = primary,
+                onPrimary = Color.White,
+                primaryContainer = primaryContainer,
+                onPrimaryContainer = onBackground,
+                secondary = secondary,
+                onSecondary = Color.White,
+                secondaryContainer = secondaryContainer,
+                onSecondaryContainer = onBackground,
+                tertiary = tertiary,
+                onTertiary = Color.White,
+                tertiaryContainer = tertiaryContainer,
+                onTertiaryContainer = onTertiaryContainer,
+                surface = surface,
+                surfaceVariant = surfaceVariant,
+                surfaceContainerLowest = surfaceContainerLowest,
+                surfaceContainerLow = surfaceContainerLow,
+                surfaceContainer = surfaceContainer,
+                surfaceContainerHigh = surfaceContainerHigh,
+                surfaceContainerHighest = surfaceContainerHighest,
+                onSurface = onBackground,
+                onSurfaceVariant = onSurfaceVariant,
+                outline = outline,
+                outlineVariant = outlineVariant
+            )
+        }
         synchronized(paletteCache) {
-            paletteCache[imageUrl] = palette
+            paletteCache[cacheKey] = palette
         }
         palette
     }.getOrNull()
@@ -277,32 +364,64 @@ fun rememberAnimatedCoverPalette(target: CoverPalette): CoverPalette {
     )
 }
 
-fun CoverPalette.toColorScheme(): ColorScheme = lightColorScheme(
-    primary = primary,
-    onPrimary = onPrimary,
-    primaryContainer = primaryContainer,
-    onPrimaryContainer = onPrimaryContainer,
-    secondary = secondary,
-    onSecondary = onSecondary,
-    secondaryContainer = secondaryContainer,
-    onSecondaryContainer = onSecondaryContainer,
-    tertiary = tertiary,
-    onTertiary = onTertiary,
-    tertiaryContainer = tertiaryContainer,
-    onTertiaryContainer = onTertiaryContainer,
-    background = background,
-    onBackground = onBackground,
-    surface = surface,
-    onSurface = onSurface,
-    surfaceVariant = surfaceVariant,
-    onSurfaceVariant = onSurfaceVariant,
-    surfaceContainerLowest = surfaceContainerLowest,
-    surfaceContainerLow = surfaceContainerLow,
-    surfaceContainer = surfaceContainer,
-    surfaceContainerHigh = surfaceContainerHigh,
-    surfaceContainerHighest = surfaceContainerHighest,
-    outline = outline,
-    outlineVariant = outlineVariant,
-    error = StatusErrorRed,
-    onError = Color.White
-)
+fun CoverPalette.toColorScheme(isDark: Boolean = false): ColorScheme = if (isDark) {
+    darkColorScheme(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceContainerLowest = surfaceContainerLowest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        error = StatusErrorRed,
+        onError = Color.White
+    )
+} else {
+    lightColorScheme(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceContainerLowest = surfaceContainerLowest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
+        outline = outline,
+        outlineVariant = outlineVariant,
+        error = StatusErrorRed,
+        onError = Color.White
+    )
+}

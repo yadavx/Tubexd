@@ -63,7 +63,6 @@ import com.example.data.local.HistoryEntity
 import com.example.data.model.LocalMediaFile
 import com.example.data.model.StreamMetadata
 import com.example.ui.DownloadFilter
-import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.components.EmptyVaultCard
 import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
@@ -404,7 +403,6 @@ private fun LibraryItemRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            DirectSongDownloadButton(metadata = metadata)
             IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,

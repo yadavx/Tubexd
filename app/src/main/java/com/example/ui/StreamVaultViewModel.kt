@@ -111,6 +111,8 @@ data class MusicUiState(
     val activeSearchQuery: String = "",
     val searchFilter: SearchFilter = SearchFilter.SONGS,
     val searchResults: List<YTItem> = emptyList(),
+    val searchSuggestions: List<String> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
     val isSearching: Boolean = false,
     val isLoadingMoreSearch: Boolean = false,
     val hasMoreSearch: Boolean = false,
@@ -168,7 +170,7 @@ data class StreamVaultUiState(
     val isScanningDirectory: Boolean = false,
     val diskFiles: List<LocalMediaFile> = emptyList(),
     val bookmarkedUrls: Set<String> = emptySet(),
-    val displayDownloadPath: String = "Downloads/MyYTApp",
+    val displayDownloadPath: String = "Downloads/Tubexd",
     val savedCookieCount: Int = 0,
     val isLoadingMoreHome: Boolean = false,
     val isLoadingMoreMusic: Boolean = false,
@@ -243,6 +245,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             bookmarks.collect { items ->
                 _uiState.update { it.copy(bookmarkedUrls = items.map { b -> b.videoUrl }.toSet()) }
+            }
+        }
+        viewModelScope.launch {
+            repository.musicSearchHistoryFlow.collect { historyItems ->
+                updateMusic { it.copy(searchHistory = historyItems) }
             }
         }
         // Wire background MediaStyle notification controls to live player & queue
@@ -621,7 +628,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 isPlayerExpanded = false,
                 isFullscreen = false,
                 isSearchScreenOpen = false,
-                channelOverlay = null
+                channelOverlay = null,
+                musicState = it.musicState.copy(isSearchOpen = false)
             )
         }
         if (destination == AppDestination.LIBRARY && _uiState.value.librarySelectedTab == 0) {
@@ -1455,7 +1463,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             sourceUrl = file.absolutePath,
             localFilePath = file.absolutePath,
             title = file.displayName,
-            uploader = "Saved in MyYTApp",
+            uploader = "Saved in Tubexd",
             isAudioOnly = file.isAudio,
             fileSizeLabel = FormatUtils.formatBytes(file.sizeBytes)
         )
@@ -1833,20 +1841,44 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun closeMusicSearch() {
-        updateMusic { it.copy(isSearchOpen = false) }
+        suggestionJob?.cancel()
+        updateMusic { it.copy(isSearchOpen = false, searchSuggestions = emptyList()) }
     }
 
     fun updateMusicSearchQuery(query: String) {
         updateMusic { it.copy(searchQuery = query, searchError = null) }
+        suggestionJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || YtMusicRepository.isAlbumBrowseId(trimmed) || YtMusicRepository.isPlaylistId(trimmed)) {
+            updateMusic { it.copy(searchSuggestions = emptyList()) }
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(200L)
+            val list = repository.getSearchSuggestions(trimmed).take(6)
+            if (_uiState.value.musicState.searchQuery.trim() == trimmed) {
+                updateMusic { it.copy(searchSuggestions = list) }
+            }
+        }
+    }
+
+    fun removeMusicSearchHistoryItem(query: String) {
+        viewModelScope.launch { repository.removeMusicSearchHistory(query) }
+    }
+
+    fun clearMusicSearchHistory() {
+        viewModelScope.launch { repository.clearMusicSearchHistory() }
     }
 
     fun clearMusicSearch() {
+        suggestionJob?.cancel()
         musicSearchContinuation = null
         updateMusic {
             it.copy(
                 searchQuery = "",
                 activeSearchQuery = "",
                 searchResults = emptyList(),
+                searchSuggestions = emptyList(),
                 hasMoreSearch = false,
                 isLoadingMoreSearch = false,
                 searchError = null
@@ -1878,8 +1910,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             openPlaylist(query)
             return
         }
+        suggestionJob?.cancel()
         musicSearchContinuation = null
         viewModelScope.launch {
+            repository.addMusicSearchHistory(query)
             updateMusic {
                 it.copy(
                     searchQuery = query,
@@ -1887,6 +1921,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     searchFilter = filter,
                     isSearching = true,
                     searchResults = emptyList(),
+                    searchSuggestions = emptyList(),
                     hasMoreSearch = false,
                     searchError = null
                 )

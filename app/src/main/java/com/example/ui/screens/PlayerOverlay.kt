@@ -50,7 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
+import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
@@ -118,8 +118,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -271,9 +274,14 @@ private fun SpotifyNowPlayingScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     var showPanel by remember { mutableStateOf(false) }
     var panelTab by remember { mutableIntStateOf(0) }
     var showMoreSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        focusManager.clearFocus(force = true)
+    }
 
     BackHandler {
         when {
@@ -325,7 +333,20 @@ private fun SpotifyNowPlayingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgColor),
+            .background(bgColor)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -425,7 +446,7 @@ private fun SpotifyNowPlayingScreen(
                                                 modifier = Modifier.testTag("player_audio_download_button")
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Download,
+                                                    imageVector = AppIcons.Download,
                                                     contentDescription = "Offline file",
                                                     tint = tertiaryColor,
                                                     modifier = Modifier.size(21.dp)
@@ -1133,7 +1154,7 @@ private fun SpotifyNowPlayingScreen(
                         }
                     )
                     CoverSheetActionRow(
-                        icon = Icons.Rounded.Download,
+                        icon = AppIcons.Download,
                         label = "Download options",
                         shape = expressiveSheetRowShape(1, 2),
                         containerColor = palette.surfaceContainerHigh,

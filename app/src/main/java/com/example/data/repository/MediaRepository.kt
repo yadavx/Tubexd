@@ -62,6 +62,14 @@ class MediaRepository(
 
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
 
+    val musicSearchHistoryFlow: Flow<List<String>> = preferencesRepository.musicSearchHistoryFlow
+
+    suspend fun addMusicSearchHistory(query: String) = preferencesRepository.addMusicSearchHistory(query)
+
+    suspend fun removeMusicSearchHistory(query: String) = preferencesRepository.removeMusicSearchHistory(query)
+
+    suspend fun clearMusicSearchHistory() = preferencesRepository.clearMusicSearchHistory()
+
     private val streamUrlCache = ConcurrentHashMap<String, String>()
 
     private fun streamCacheKey(urlOrId: String, preferAudio: Boolean): String {
@@ -314,22 +322,33 @@ class MediaRepository(
             }
 
             try {
-                val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
-                    videoUrlOrId = config.metadata.sourceUrl,
-                    audioOnly = isAudio,
-                    maxHeight = if (isAudio) null else config.videoQuality.maxHeight
-                ).getOrElse { err ->
-                    throw err
+                val result = if (isAudio) {
+                    val videoId = YtMusicRepository.extractVideoId(config.metadata.sourceUrl)
+                        .ifBlank { config.metadata.id }
+                    downloader.downloadM4aWithNewPipeTracked(
+                        videoId = videoId,
+                        fileName = config.metadata.title.ifBlank { "song_$videoId" },
+                        processId = processId,
+                        folderName = DirectMediaDownloader.DOWNLOAD_FOLDER_NAME,
+                        onProgress = onProgress
+                    )
+                } else {
+                    val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
+                        videoUrlOrId = config.metadata.sourceUrl,
+                        audioOnly = false,
+                        maxHeight = config.videoQuality.maxHeight
+                    ).getOrElse { err ->
+                        throw err
+                    }
+                    val (resolvedMeta, directUrl) = resolvedPair
+                    downloader.downloadStream(
+                        streamUrl = directUrl,
+                        title = resolvedMeta.title.ifBlank { config.metadata.title },
+                        extension = ext,
+                        processId = processId,
+                        onProgress = onProgress
+                    )
                 }
-
-                val (resolvedMeta, directUrl) = resolvedPair
-                val result = downloader.downloadStream(
-                    streamUrl = directUrl,
-                    title = resolvedMeta.title.ifBlank { config.metadata.title },
-                    extension = ext,
-                    processId = processId,
-                    onProgress = onProgress
-                )
 
                 result.fold(
                     onSuccess = { file ->

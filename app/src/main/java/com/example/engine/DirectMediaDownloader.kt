@@ -10,11 +10,76 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+private const val DEFAULT_DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+
+/**
+ * Direct M4A song downloader powered by NewPipeExtractor + OkHttp.
+ * Saves the highest-bitrate M4A audio stream (falling back to best available audio)
+ * into Downloads/<folderName>/<safeName>.<ext> with percentage progress callbacks.
+ */
+suspend fun downloadM4aWithNewPipe(
+    videoId: String,
+    fileName: String,
+    folderName: String = "Tubexd",
+    client: OkHttpClient = OkHttpClient(),
+    onProgress: (percent: Int) -> Unit = {}
+): File? = withContext(Dispatchers.IO) {
+    try {
+        val info = StreamInfo.getInfo(
+            ServiceList.YouTube,
+            "https://www.youtube.com/watch?v=$videoId"
+        )
+        val stream = info.audioStreams
+            .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
+            .maxByOrNull { it.averageBitrate }
+            ?: info.audioStreams.maxByOrNull { it.averageBitrate }
+            ?: return@withContext null
+
+        val ext = stream.format?.suffix ?: "m4a"
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            folderName
+        ).apply { if (!exists()) mkdirs() }
+        val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        val outFile = File(dir, "$safeName.$ext")
+
+        val request = Request.Builder()
+            .url(stream.content)
+            .header("User-Agent", DEFAULT_DOWNLOAD_USER_AGENT)
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            val body = response.body ?: return@withContext null
+            val total = body.contentLength()
+            body.byteStream().use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    var bytesRead: Int
+                    var downloaded = 0L
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                        downloaded += bytesRead
+                        if (total > 0) {
+                            onProgress(((downloaded * 100) / total).toInt())
+                        }
+                    }
+                }
+            }
+        }
+        outFile
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /**
  * Pure Kotlin + OkHttp streaming media downloader backed by NewPipeExtractor URLs.
@@ -31,10 +96,10 @@ class DirectMediaDownloader(private val context: Context) {
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
-    fun getDownloadDirectory(): File {
+    fun getDownloadDirectory(folderName: String = DOWNLOAD_FOLDER_NAME): File {
         val publicDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            DOWNLOAD_FOLDER_NAME
+            folderName
         )
         if (publicDir.exists() || publicDir.mkdirs()) {
             val probe = File(publicDir, ".sv_write_probe")
@@ -47,7 +112,7 @@ class DirectMediaDownloader(private val context: Context) {
         }
         val appDir = File(
             context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
-            DOWNLOAD_FOLDER_NAME
+            folderName
         )
         if (!appDir.exists()) appDir.mkdirs()
         return appDir
@@ -62,18 +127,138 @@ class DirectMediaDownloader(private val context: Context) {
         }
     }
 
+    /**
+     * Direct NewPipe M4A download integrated with cancellation, atomic `.part` writes,
+     * scoped-storage fallback, MediaScanner indexing, and progress snapshots.
+     */
+    suspend fun downloadM4aWithNewPipeTracked(
+        videoId: String,
+        fileName: String,
+        processId: String,
+        folderName: String = DOWNLOAD_FOLDER_NAME,
+        onProgress: (ProgressSnapshot) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val info = StreamInfo.getInfo(
+                ServiceList.YouTube,
+                "https://www.youtube.com/watch?v=$videoId"
+            )
+            val stream = info.audioStreams
+                .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
+                .maxByOrNull { it.averageBitrate }
+                ?: info.audioStreams.maxByOrNull { it.averageBitrate }
+                ?: throw IllegalStateException("No downloadable audio stream available for this song.")
+
+            val ext = stream.format?.suffix?.lowercase(Locale.US)?.ifBlank { "m4a" } ?: "m4a"
+            val dir = getDownloadDirectory(folderName)
+            val safeName = sanitizeFileName(fileName).ifBlank { "song_$videoId" }
+            val targetFile = uniqueFile(dir, safeName, ext)
+            val tempFile = File(dir, ".${targetFile.name}.part")
+
+            val request = Request.Builder()
+                .url(stream.content)
+                .header("User-Agent", USER_AGENT)
+                .build()
+
+            val call = client.newCall(request)
+            activeCalls[processId] = call
+
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("Download failed (HTTP ${response.code})")
+                    }
+                    val body = response.body ?: throw IllegalStateException("Empty response stream")
+                    val totalBytes = body.contentLength()
+                    val startTimeMs = System.currentTimeMillis()
+                    var downloadedBytes = 0L
+                    var lastEmitMs = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(8 * 1024)
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                output.write(buffer, 0, bytesRead)
+                                downloadedBytes += bytesRead
+
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitMs >= 200L) {
+                                    lastEmitMs = now
+                                    val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                    val bytesPerSec = downloadedBytes / elapsedSec
+                                    val percent = if (totalBytes > 0L) {
+                                        ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                    } else {
+                                        0f
+                                    }
+                                    val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
+                                        ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                    } else {
+                                        -1L
+                                    }
+                                    onProgress(
+                                        ProgressSnapshot(
+                                            progressPercent = percent,
+                                            etaSeconds = eta,
+                                            statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
+                                            speedLabel = formatSpeed(bytesPerSec),
+                                            totalSizeLabel = if (totalBytes > 0L) {
+                                                formatBytes(totalBytes)
+                                            } else {
+                                                formatBytes(downloadedBytes)
+                                            }
+                                        )
+                                    )
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    onProgress(
+                        ProgressSnapshot(
+                            progressPercent = 100f,
+                            etaSeconds = 0L,
+                            statusLine = "Saved to Downloads/$folderName",
+                            speedLabel = "",
+                            totalSizeLabel = formatBytes(targetFile.length())
+                        )
+                    )
+                    notifyMediaScanner(targetFile)
+                    targetFile
+                }
+            } catch (t: Throwable) {
+                if (tempFile.exists()) tempFile.delete()
+                throw t
+            } finally {
+                activeCalls.remove(processId)
+            }
+        }
+    }
+
     suspend fun scanMediaDirectory(): List<LocalMediaFile> = withContext(Dispatchers.IO) {
         val supportedExtensions = setOf("mp4", "mkv", "webm", "mov", "mp3", "m4a", "opus", "aac", "wav", "flac")
         val audioExtensions = setOf("mp3", "m4a", "opus", "aac", "wav", "flac")
         val dirs = linkedSetOf<File>().apply {
-            add(getDownloadDirectory())
+            add(getDownloadDirectory(DOWNLOAD_FOLDER_NAME))
             val publicDir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 DOWNLOAD_FOLDER_NAME
             )
             add(publicDir)
+            val legacyPublicDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                LEGACY_DOWNLOAD_FOLDER_NAME
+            )
+            add(legacyPublicDir)
             context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let {
                 add(File(it, DOWNLOAD_FOLDER_NAME))
+                add(File(it, LEGACY_DOWNLOAD_FOLDER_NAME))
             }
         }
         val seenPaths = mutableSetOf<String>()
@@ -212,7 +397,7 @@ class DirectMediaDownloader(private val context: Context) {
     }
 
     private fun sanitizeFileName(raw: String): String {
-        return raw.replace(Regex("""[\\/:*?"<>|]"""), " ")
+        return raw.replace(Regex("""[\\/:*?"<>|]"""), "_")
             .replace(Regex("""\s+"""), " ")
             .trim()
             .take(100)
@@ -253,7 +438,8 @@ class DirectMediaDownloader(private val context: Context) {
     }
 
     companion object {
-        const val DOWNLOAD_FOLDER_NAME = "MyYTApp"
-        private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+        const val DOWNLOAD_FOLDER_NAME = "Tubexd"
+        private const val LEGACY_DOWNLOAD_FOLDER_NAME = "MyYTApp"
+        private const val USER_AGENT = DEFAULT_DOWNLOAD_USER_AGENT
     }
 }

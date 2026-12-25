@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -261,7 +260,7 @@ fun DownloadOptionsSheet(
                     }
                 )
             ) {
-                Icon(imageVector = Icons.Rounded.Download, contentDescription = null)
+                Icon(imageVector = AppIcons.Download, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when (formatType) {

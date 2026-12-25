@@ -1,17 +1,29 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -31,10 +42,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -47,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -58,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -80,6 +94,8 @@ import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.engine.YtAccountInfo
 import com.example.ui.MusicUiState
+import com.example.ui.components.MusicHomeSkeleton
+import com.example.ui.components.MusicListSkeleton
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
 import com.example.ui.theme.BrandFontFamily
@@ -92,6 +108,8 @@ import com.metrolist.innertubex.pages.PlaylistItem
 import com.metrolist.innertubex.pages.SearchFilter
 import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
+import kotlinx.coroutines.delay
+import java.util.Calendar
 
 private val MusicSearchFilterTabs = listOf(
     SearchFilter.SONGS to "Songs",
@@ -114,6 +132,8 @@ fun MusicScreen(
     onSelectSearchFilter: (SearchFilter) -> Unit,
     onSubmitSearch: (String) -> Unit,
     onLoadMoreSearch: () -> Unit,
+    onRemoveSearchHistory: (String) -> Unit = {},
+    onClearSearchHistory: () -> Unit = {},
     onPlaySong: (SongItem, List<SongItem>) -> Unit,
     onStartRadio: (SongItem) -> Unit,
     onOpenLyricsForSong: (SongItem) -> Unit,
@@ -233,6 +253,8 @@ fun MusicScreen(
                 onSelectFilter = onSelectSearchFilter,
                 onSubmit = onSubmitSearch,
                 onLoadMore = onLoadMoreSearch,
+                onRemoveHistory = onRemoveSearchHistory,
+                onClearHistory = onClearSearchHistory,
                 onItemClick = openItem,
                 onSongMore = { sheetSong = it }
             )
@@ -323,10 +345,24 @@ private fun MusicHomeView(
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
-    val listState = rememberLazyListState()
+    val homeListState = rememberLazyListState()
+    val chartsListState = rememberLazyListState()
+    val moodsListState = rememberLazyListState()
+    val activeListState = when (state.musicSubTab) {
+        1 -> chartsListState
+        2 -> moodsListState
+        else -> homeListState
+    }
+
+    val isHeaderCollapsed by remember(state.musicSubTab) {
+        derivedStateOf {
+            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 52
+        }
+    }
+
     val shouldLoadMore by remember {
         derivedStateOf {
-            val info = listState.layoutInfo
+            val info = homeListState.layoutInfo
             val total = info.totalItemsCount
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             total > 0 && lastVisible >= total - 2
@@ -337,184 +373,84 @@ private fun MusicHomeView(
     }
 
     val subTabs = remember { listOf("Home", "Charts", "Moods") }
+    val bgColor = MaterialTheme.colorScheme.background
+    val titleSizeSp by animateFloatAsState(
+        targetValue = if (isHeaderCollapsed) 21f else 28f,
+        animationSpec = tween(durationMillis = 220),
+        label = "home_title_size"
+    )
+    val topRowHeight by animateDpAsState(
+        targetValue = if (isHeaderCollapsed) 48.dp else 58.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "home_header_height"
+    )
+    val iconOuterSize by animateDpAsState(
+        targetValue = if (isHeaderCollapsed) 26.dp else 30.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "home_icon_size"
+    )
+    val headerTopInset = 116.dp
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val tertiaryGlow = MaterialTheme.colorScheme.tertiary
+    val isDarkSurface = (bgColor.red * 0.299f + bgColor.green * 0.587f + bgColor.blue * 0.114f) < 0.5f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Clean Music-only header (no Tubexd text, no inline search bar)
-        Row(
+        // Ambient Home backdrop glow inspired by YouTube Music / M3 Expressive
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 760.dp)
-                .height(60.dp)
-                .padding(start = 16.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary),
-                    modifier = Modifier.size(18.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(11.dp)
+                .height(360.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to primaryGlow.copy(alpha = if (isDarkSurface) 0.24f else 0.16f),
+                            0.45f to tertiaryGlow.copy(alpha = if (isDarkSurface) 0.11f else 0.08f),
+                            1.0f to Color.Transparent
                         )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Music",
-                fontFamily = BrandFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 30.sp,
-                letterSpacing = (-0.8).sp,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (onOpenSettings != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
-                    if (avatarUrl != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenSettings)
-                                .testTag("music_profile_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = avatarUrl.toHdArtworkUrl(targetSize = 256),
-                                contentDescription = accountInfo.name.ifBlank { "YouTube account" },
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.testTag("music_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(R.string.cd_settings),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Sub-tabs (Home | Charts | Moods) + YT Music Mood Filter Chips
-        LazyRow(
+                    )
+                )
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
-                val selected = state.musicSubTab == idx
-                Surface(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onSelectSubTab(idx) }
-                        .testTag("music_subtab_${label.lowercase()}"),
-                    color = Color.Transparent
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Surface(
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = CircleShape
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
-                items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
-                    val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
-                    val chipAccent = chip.color?.let { Color(it.toInt()) }
-                    Surface(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectChip(chip.params) }
-                            .testTag("music_chip_${chip.title.lowercase().replace(" ", "_")}"),
-                        color = Color.Transparent
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Surface(
-                                color = when {
-                                    selected -> MaterialTheme.colorScheme.primary
-                                    chipAccent != null -> chipAccent.copy(alpha = 0.16f)
-                                    else -> MaterialTheme.colorScheme.surfaceContainer
-                                },
-                                border = if (!selected && chipAccent != null) {
-                                    BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
-                                } else null,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = chip.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                .height(260.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            primaryGlow.copy(alpha = if (isDarkSurface) 0.18f else 0.12f),
+                            Color.Transparent
+                        ),
+                        radius = 780f
+                    )
+                )
+        )
 
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-
+        // Scrollable content sits underneath the soft-masked floating header
         when (state.musicSubTab) {
             1 -> {
-                // India Charts Tab (Top Songs ranked, Music Videos, Top Artists)
                 when {
-                    state.isLoadingCharts && state.chartsSections.isEmpty() -> CenteredLoaderWithText("Loading India Charts...")
+                    state.isLoadingCharts && state.chartsSections.isEmpty() -> MusicListSkeleton(
+                        topPadding = headerTopInset,
+                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
+                        itemCount = 9,
+                        showRanks = true
+                    )
                     !state.chartsError.isNullOrBlank() && state.chartsSections.isEmpty() -> CenteredError(state.chartsError, onRefresh)
                     else -> LazyColumn(
+                        state = chartsListState,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                        contentPadding = PaddingValues(
+                            top = headerTopInset,
+                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                        )
                     ) {
                         itemsIndexed(
                             items = state.chartsSections,
@@ -536,16 +472,23 @@ private fun MusicHomeView(
             }
 
             2 -> {
-                // Moods & Genres Tab (2-column colored stripe grid)
                 when {
-                    state.isLoadingMoods && state.moodsSections.isEmpty() -> CenteredLoaderWithText("Loading Moods & Genres...")
+                    state.isLoadingMoods && state.moodsSections.isEmpty() -> MusicListSkeleton(
+                        topPadding = headerTopInset,
+                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
+                        itemCount = 9,
+                        showRanks = false
+                    )
                     !state.moodsError.isNullOrBlank() && state.moodsSections.isEmpty() -> CenteredError(state.moodsError, onRefresh)
                     else -> LazyColumn(
+                        state = moodsListState,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                        contentPadding = PaddingValues(
+                            top = headerTopInset,
+                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                        )
                     ) {
                         itemsIndexed(
                             items = state.moodsSections,
@@ -564,25 +507,38 @@ private fun MusicHomeView(
             }
 
             else -> {
-                // Authentic YT Music Home Shelves (India)
                 when {
-                    state.isLoadingHome && state.sections.isEmpty() -> CenteredLoaderWithText("Loading YouTube Music India shelves...")
+                    state.isLoadingHome && state.sections.isEmpty() -> MusicHomeSkeleton(
+                        topPadding = headerTopInset,
+                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp
+                    )
                     !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> CenteredError(state.homeError, onRefresh)
                     else -> LazyColumn(
-                        state = listState,
+                        state = homeListState,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                        contentPadding = PaddingValues(
+                            top = headerTopInset,
+                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                        )
                     ) {
+                        if (state.selectedChipParams == null) {
+                            item(key = "home_greeting_banner") {
+                                MusicGreetingBanner(
+                                    accountInfo = accountInfo,
+                                    onClick = { onOpenSettings?.invoke() },
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+                                )
+                            }
+                        }
                         if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
                             item(key = "home_listen_again") {
                                 val topRecent = remember(recentHistory) { recentHistory.take(12) }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 12.dp, bottom = 6.dp)
+                                        .padding(top = 8.dp, bottom = 6.dp)
                                 ) {
                                     Text(
                                         text = "Listen again",
@@ -608,8 +564,15 @@ private fun MusicHomeView(
                                                 MusicArtwork(
                                                     url = hist.thumbnailUrl,
                                                     contentDescription = hist.title,
-                                                    maskShape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.size(124.dp)
+                                                    maskShape = RoundedCornerShape(14.dp),
+                                                    modifier = Modifier
+                                                        .size(124.dp)
+                                                        .shadow(
+                                                            elevation = 8.dp,
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            ambientColor = primaryGlow.copy(alpha = 0.28f),
+                                                            spotColor = Color.Black.copy(alpha = 0.42f)
+                                                        )
                                                 )
                                                 Spacer(modifier = Modifier.height(6.dp))
                                                 Text(
@@ -661,9 +624,357 @@ private fun MusicHomeView(
                 }
             }
         }
+
+        // Full-width soft-masked header: collapses smoothly on scroll-up to show ONLY app icon + "Music"
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = if (isHeaderCollapsed) {
+                            arrayOf(
+                                0.0f to bgColor.copy(alpha = 0.94f),
+                                0.62f to bgColor.copy(alpha = 0.84f),
+                                1.0f to Color.Transparent
+                            )
+                        } else {
+                            arrayOf(
+                                0.0f to bgColor.copy(alpha = 0.52f),
+                                0.65f to bgColor.copy(alpha = 0.28f),
+                                1.0f to Color.Transparent
+                            )
+                        }
+                    )
+                )
+                .padding(bottom = if (isHeaderCollapsed) 18.dp else 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .height(topRowHeight)
+                    .padding(start = 16.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(iconOuterSize)
+                        .shadow(elevation = 6.dp, shape = CircleShape, ambientColor = primaryGlow.copy(alpha = 0.45f))
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary),
+                        modifier = Modifier.size(iconOuterSize * 0.62f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(iconOuterSize * 0.38f)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Music",
+                    fontFamily = BrandFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = titleSizeSp.sp,
+                    letterSpacing = (-0.7).sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                AnimatedVisibility(
+                    visible = !isHeaderCollapsed && onOpenSettings != null,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(150))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+                        val showHeaderAvatar = avatarUrl != null && (state.musicSubTab != 0 || state.selectedChipParams != null)
+                        if (showHeaderAvatar) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onOpenSettings?.invoke() }
+                                    .testTag("music_profile_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                                    contentDescription = accountInfo?.name?.ifBlank { "YouTube account" } ?: "YouTube account",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            shadowElevation = 4.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                        ) {
+                            IconButton(
+                                onClick = { onOpenSettings?.invoke() },
+                                modifier = Modifier.testTag("music_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(R.string.cd_settings),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !isHeaderCollapsed,
+                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(200))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
+                            val selected = state.musicSubTab == idx
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onSelectSubTab(idx) }
+                                    .testTag("music_subtab_${label.lowercase()}"),
+                                color = Color.Transparent
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+                                        shadowElevation = if (selected) 5.dp else 1.dp,
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
+                            items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
+                                val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
+                                val chipAccent = chip.color?.let { Color(it.toInt()) }
+                                Surface(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onSelectChip(chip.params) }
+                                        .testTag("music_chip_${chip.title.lowercase().replace(" ", "_")}"),
+                                    color = Color.Transparent
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            color = when {
+                                                selected -> MaterialTheme.colorScheme.primary
+                                                chipAccent != null -> chipAccent.copy(alpha = 0.16f)
+                                                else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
+                                            },
+                                            shadowElevation = if (selected) 4.dp else 0.5.dp,
+                                            border = if (!selected && chipAccent != null) {
+                                                BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
+                                            } else null,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = chip.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                }
+            }
+        }
     }
 }
 
+private fun resolveTimeGreeting(): Triple<String, String, String> {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> Triple("Good morning", "☀️", "Fresh beats for your morning")
+        in 12..16 -> Triple("Good afternoon", "🌤️", "Keep the vibe going")
+        in 17..20 -> Triple("Good evening", "🌆", "Unwind with your favorites")
+        else -> Triple("Good night", "🌙", "Late night sounds")
+    }
+}
+
+@Composable
+private fun MusicGreetingBanner(
+    accountInfo: YtAccountInfo?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var greetingState by remember { mutableStateOf(resolveTimeGreeting()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            greetingState = resolveTimeGreeting()
+            delay(60_000L)
+        }
+    }
+    val (greeting, emoji, tagline) = greetingState
+    val displayName = accountInfo?.name?.trim()?.takeIf { it.isNotBlank() }
+    val handle = accountInfo?.handle?.trim()?.takeIf { it.isNotBlank() }
+    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f),
+        shadowElevation = 4.dp,
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .testTag("music_greeting_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(
+                    width = 1.6.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                ),
+                shadowElevation = 4.dp,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    when {
+                        avatarUrl != null -> AsyncImage(
+                            model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                            contentDescription = displayName ?: "Account avatar",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                        )
+                        displayName != null -> Text(
+                            text = displayName.first().uppercaseChar().toString(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        else -> Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = "Sign in",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$greeting $emoji",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = displayName ?: "Sign in to YouTube Music",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = handle ?: tagline,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = emoji,
+                        fontSize = 18.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val QuickMusicSuggestions = listOf(
+    "Arijit Singh",
+    "Lo-fi chill",
+    "Hindi hits",
+    "Workout",
+    "Punjabi",
+    "90s Bollywood",
+    "Indie pop",
+    "Devotional"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MusicSearchView(
     state: MusicUiState,
@@ -674,6 +985,8 @@ private fun MusicSearchView(
     onSelectFilter: (SearchFilter) -> Unit,
     onSubmit: (String) -> Unit,
     onLoadMore: () -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
@@ -828,12 +1141,77 @@ private fun MusicSearchView(
         }
 
         when {
-            state.isSearching -> Box(
+            state.isSearching -> MusicListSkeleton(
+                topPadding = 6.dp,
+                bottomPadding = bottomContentPadding.calculateBottomPadding() + 18.dp,
+                itemCount = 8,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) { CircularProgressIndicator(strokeWidth = 2.5.dp) }
+                    .fillMaxWidth()
+            )
+
+            state.searchQuery.isNotBlank() && state.searchSuggestions.isNotEmpty() -> LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp),
+                contentPadding = PaddingValues(
+                    top = 4.dp,
+                    bottom = bottomContentPadding.calculateBottomPadding() + 18.dp
+                )
+            ) {
+                item(key = "live_suggestions_label") {
+                    Text(
+                        text = "Suggestions",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                items(
+                    items = state.searchSuggestions,
+                    key = { "sug_$it" }
+                ) { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                focusManager.clearFocus()
+                                onSubmit(suggestion)
+                            }
+                            .padding(start = 16.dp, end = 4.dp)
+                            .testTag("music_suggestion_row"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { onQueryChange(suggestion) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.NorthWest,
+                                contentDescription = "Use suggestion",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             !state.searchError.isNullOrBlank() && state.searchResults.isEmpty() -> Box(
                 modifier = Modifier
@@ -850,19 +1228,163 @@ private fun MusicSearchView(
                 )
             }
 
-            state.searchResults.isEmpty() -> Box(
+            state.searchResults.isEmpty() -> LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Search YouTube Music with filters for Songs, Videos, Albums, Artists, or Playlists.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    .widthIn(max = 760.dp),
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
                 )
+            ) {
+                if (state.searchHistory.isNotEmpty()) {
+                    item(key = "history_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Recent",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onClearHistory() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("music_clear_history"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    items(
+                        items = state.searchHistory,
+                        key = { "hist_$it" }
+                    ) { query ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    onSubmit(query)
+                                }
+                                .padding(start = 16.dp, end = 4.dp)
+                                .testTag("music_history_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = query,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { onRemoveHistory(query) },
+                                modifier = Modifier.testTag("music_history_remove")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove search",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "quick_suggestions_section") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Suggestions",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            QuickMusicSuggestions.forEach { tag ->
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            onSubmit(tag)
+                                        }
+                                        .testTag("music_quick_sug_${tag.lowercase().replace(" ", "_")}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(
+                                            0.6.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = tag,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Search YouTube Music for Songs, Artists, Albums, or Playlists.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+                }
             }
 
             else -> LazyColumn(
@@ -1036,73 +1558,166 @@ private fun MusicPlaylistView(
         state.activePlaylistItems.filterIsInstance<SongItem>()
     }
 
+    val bgColor = MaterialTheme.colorScheme.background
+    val heroMaskShape = remember { RoundedCornerShape(22.dp) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor)
     ) {
-        SubPageTopBar(title = "Playlist", onBack = onBack)
         when {
-            state.isLoadingPlaylist -> CenteredLoader()
-            page == null -> CenteredError(state.playlistError ?: "Could not load playlist.", onRetry)
+            state.isLoadingPlaylist -> {
+                SubPageTopBar(title = "Playlist", onBack = onBack)
+                CenteredLoader()
+            }
+
+            page == null -> {
+                SubPageTopBar(title = "Playlist", onBack = onBack)
+                CenteredError(state.playlistError ?: "Could not load playlist.", onRetry)
+            }
+
             else -> LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
+                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
             ) {
-                item {
-                    Column(
+                item(key = "playlist_hero") {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .background(bgColor)
                     ) {
-                        MusicArtwork(
-                            url = page.playlist.thumbnail,
-                            contentDescription = page.playlist.title,
-                            maskShape = PlaylistMaskShape,
-                            modifier = Modifier.size(196.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = page.playlist.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        val meta = listOfNotNull(page.playlist.subtitleText(), page.countText).joinToString(" • ")
-                        if (meta.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (!page.description.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = page.description!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
+                        // Full-bleed blurred playlist artwork backdrop
+                        if (!page.playlist.thumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = page.playlist.thumbnail.toHdArtworkUrl(720),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(340.dp)
+                                    .blur(28.dp)
                             )
                         }
-                        if (songs.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = { onPlayAll(songs) },
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("playlist_play_all_button")
+                        // Soft gradient mask blending blurred art into theme background
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(340.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            bgColor.copy(alpha = 0.24f),
+                                            bgColor.copy(alpha = 0.72f),
+                                            bgColor
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Floating circular back button
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.36f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 10.dp, top = 8.dp)
+                        ) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("music_playlist_back")
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Play all (${songs.size})")
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = Color.White
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 52.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Surface(
+                                shape = heroMaskShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.5.dp,
+                                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f)
+                                ),
+                                modifier = Modifier
+                                    .size(192.dp)
+                                    .shadow(elevation = 14.dp, shape = heroMaskShape)
+                            ) {
+                                MusicArtwork(
+                                    url = page.playlist.thumbnail,
+                                    contentDescription = page.playlist.title,
+                                    maskShape = heroMaskShape,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = page.playlist.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            val meta = listOfNotNull(page.playlist.subtitleText(), page.countText).joinToString(" • ")
+                            if (meta.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                ) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (!page.description.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = page.description!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (songs.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = { onPlayAll(songs) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.onBackground,
+                                        contentColor = MaterialTheme.colorScheme.background
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("playlist_play_all_button")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Play all (${songs.size})", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(top = 8.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
                 }
                 itemsIndexed(state.activePlaylistItems, key = { idx, item -> "pl_${idx}_${item.id}" }) { _, item ->
                     MusicGenericRow(
@@ -1181,20 +1796,20 @@ private fun MusicArtistView(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(310.dp)
-                                        .blur(26.dp)
+                                        .height(330.dp)
+                                        .blur(28.dp)
                                 )
                             }
-                            // Gradient scrim blending hero smoothly into surface
+                            // Soft gradient mask blending blurred hero into theme surface
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(310.dp)
+                                    .height(330.dp)
                                     .background(
                                         Brush.verticalGradient(
                                             colors = listOf(
-                                                bgColor.copy(alpha = 0.28f),
-                                                bgColor.copy(alpha = 0.72f),
+                                                bgColor.copy(alpha = 0.24f),
+                                                bgColor.copy(alpha = 0.70f),
                                                 bgColor
                                             )
                                         )
@@ -1221,18 +1836,20 @@ private fun MusicArtistView(
                                 }
                             }
 
-                            // Circular Artist Logo + Name + Subscriber count + Bio + Actions
+                            // Circular masked Artist avatar + Name + Subscriber count + Bio + Actions
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 48.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
+                                    .padding(top = 52.dp, start = 20.dp, end = 20.dp, bottom = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Surface(
                                     shape = ArtistMaskShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)),
-                                    modifier = Modifier.size(144.dp)
+                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
+                                    modifier = Modifier
+                                        .size(148.dp)
+                                        .shadow(elevation = 14.dp, shape = ArtistMaskShape)
                                 ) {
                                     MusicArtwork(
                                         url = page.artist.thumbnail,

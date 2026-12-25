@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,6 +166,13 @@ fun StreamVaultApp(
         }
     }
 
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(uiState.isPlayerExpanded) {
+        if (uiState.isPlayerExpanded) {
+            focusManager.clearFocus(force = true)
+        }
+    }
+
     LaunchedEffect(uiState.isFullscreen) {
         onFullscreenChanged(uiState.isFullscreen)
     }
@@ -229,8 +237,8 @@ fun StreamVaultApp(
             val showBottomBar = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin
             val showMiniPlayer = showBottomBar && uiState.activeMedia != null
             val floatingBarClearance = when {
-                showMiniPlayer -> 152.dp
-                showBottomBar -> 88.dp
+                showMiniPlayer -> 140.dp
+                showBottomBar -> 74.dp
                 else -> 0.dp
             }
 
@@ -248,6 +256,7 @@ fun StreamVaultApp(
                     if (useRail && !uiState.isPlayerExpanded) {
                         AppNavigationRail(
                             current = uiState.currentDestination,
+                            isSearchActive = uiState.musicState.isSearchOpen,
                             activeDownloadCount = activeDownloadCount,
                             onSelect = viewModel::selectDestination,
                             onOpenSearch = viewModel::openSearchScreen,
@@ -279,6 +288,8 @@ fun StreamVaultApp(
                                 onClearSearch = viewModel::clearMusicSearch,
                                 onSelectSearchFilter = viewModel::selectMusicSearchFilter,
                                 onSubmitSearch = { viewModel.submitMusicSearch(it) },
+                                onRemoveSearchHistory = viewModel::removeMusicSearchHistoryItem,
+                                onClearSearchHistory = viewModel::clearMusicSearchHistory,
                                 onLoadMoreSearch = viewModel::loadMoreMusicSearch,
                                 onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
                                 onStartRadio = viewModel::startRadioFromSong,
@@ -409,6 +420,7 @@ fun StreamVaultApp(
                     }
                     AppBottomNavBar(
                         current = uiState.currentDestination,
+                        isSearchActive = uiState.musicState.isSearchOpen,
                         activeDownloadCount = activeDownloadCount,
                         onSelect = viewModel::selectDestination,
                         onOpenSearch = viewModel::openSearchScreen
@@ -561,12 +573,14 @@ fun StreamVaultApp(
 }
 
 /**
- * Pure solid Material 3 Expressive full-rounded pill NavigationBar with an animated
- * sliding pill switcher indicator (Home | Library) + standalone rounded Search icon button.
+ * Slim Material 3 Expressive rounded pill NavigationBar with an animated
+ * sliding pill switcher (Home | Library) + standalone rounded Search button.
+ * When Search is active, Search is highlighted and neither Home nor Library is selected.
  */
 @Composable
 private fun AppBottomNavBar(
     current: AppDestination,
+    isSearchActive: Boolean,
     activeDownloadCount: Int,
     onSelect: (AppDestination) -> Unit,
     onOpenSearch: () -> Unit
@@ -578,19 +592,19 @@ private fun AppBottomNavBar(
         )
     }
     val selectedIndex = bottomDestinations.indexOf(current).coerceAtLeast(0)
-    val showIndicator = current in bottomDestinations
+    val showIndicator = !isSearchActive && current in bottomDestinations
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 420.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .widthIn(max = 360.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp),
+                .height(54.dp),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 3.dp,
@@ -599,7 +613,7 @@ private fun AppBottomNavBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(5.dp)
+                    .padding(4.dp)
             ) {
                 val tabWidth = maxWidth / bottomDestinations.size
                 val indicatorOffset by animateDpAsState(
@@ -611,7 +625,7 @@ private fun AppBottomNavBar(
                     label = "m3_nav_switcher_offset"
                 )
 
-                // Solid M3 Expressive sliding pill switcher
+                // Solid M3 Expressive sliding pill switcher (hidden while Search is active)
                 if (showIndicator) {
                     Box(
                         modifier = Modifier
@@ -628,7 +642,7 @@ private fun AppBottomNavBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     bottomDestinations.forEach { dest ->
-                        val selected = current == dest
+                        val selected = !isSearchActive && current == dest
                         val icon = when (dest) {
                             AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                             AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
@@ -656,9 +670,9 @@ private fun AppBottomNavBar(
                                 .testTag("nav_tab_${dest.name.lowercase()}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (dest == AppDestination.LIBRARY && activeDownloadCount > 0) {
                                     BadgedBox(
@@ -686,7 +700,7 @@ private fun AppBottomNavBar(
                                             imageVector = icon,
                                             contentDescription = dest.label,
                                             tint = contentColor,
-                                            modifier = Modifier.size(21.dp)
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 } else {
@@ -694,13 +708,12 @@ private fun AppBottomNavBar(
                                         imageVector = icon,
                                         contentDescription = dest.label,
                                         tint = contentColor,
-                                        modifier = Modifier.size(21.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(1.dp))
                                 Text(
                                     text = dest.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = contentColor,
                                     maxLines = 1,
@@ -713,15 +726,31 @@ private fun AppBottomNavBar(
             }
         }
 
-        // Single rounded floating Search icon button
+        // Slim standalone rounded floating Search icon button (selected when Search is open)
+        val searchBg by animateColorAsState(
+            targetValue = if (isSearchActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            label = "m3_search_nav_bg"
+        )
+        val searchFg by animateColorAsState(
+            targetValue = if (isSearchActive) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            label = "m3_search_nav_fg"
+        )
         Surface(
             modifier = Modifier
-                .size(64.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSearch)
                 .testTag("nav_search_button"),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = searchBg,
             tonalElevation = 3.dp,
             shadowElevation = 4.dp
         ) {
@@ -729,8 +758,8 @@ private fun AppBottomNavBar(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(26.dp)
+                    tint = searchFg,
+                    modifier = Modifier.size(23.dp)
                 )
             }
         }
@@ -740,6 +769,7 @@ private fun AppBottomNavBar(
 @Composable
 private fun AppNavigationRail(
     current: AppDestination,
+    isSearchActive: Boolean,
     activeDownloadCount: Int,
     onSelect: (AppDestination) -> Unit,
     onOpenSearch: () -> Unit,
@@ -750,14 +780,19 @@ private fun AppNavigationRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         NavigationRailItem(
-            selected = false,
+            selected = isSearchActive,
             onClick = onOpenSearch,
             icon = { Icon(imageVector = Icons.Rounded.Search, contentDescription = "Search") },
             label = { Text("Search") },
+            colors = NavigationRailItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                indicatorColor = MaterialTheme.colorScheme.primary
+            ),
             modifier = Modifier.testTag("rail_search_button")
         )
         AppDestination.entries.forEach { dest ->
-            val selected = current == dest
+            val selected = !isSearchActive && current == dest
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary

@@ -21,18 +21,25 @@ class PreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
+        val MUSIC_SEARCH_HISTORY = stringPreferencesKey("music_search_history")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
         AppPreferences(
             themeMode = runCatching {
-                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
-            }.getOrDefault(ThemeMode.DARK),
+                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
+            }.getOrDefault(ThemeMode.SYSTEM),
             defaultVideoQuality = runCatching {
                 VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.HD_720.name)
             }.getOrDefault(VideoQualityPreset.HD_720),
             embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true
         )
+    }
+
+    val musicSearchHistoryFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.MUSIC_SEARCH_HISTORY].orEmpty()
+        if (raw.isBlank()) emptyList()
+        else raw.split(HISTORY_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -45,5 +52,40 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEmbedThumbnail(embed: Boolean) {
         context.dataStore.edit { it[Keys.EMBED_THUMBNAIL] = embed }
+    }
+
+    suspend fun addMusicSearchHistory(query: String) {
+        val clean = query.trim().replace(HISTORY_SEPARATOR, " ")
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.MUSIC_SEARCH_HISTORY]
+                .orEmpty()
+                .split(HISTORY_SEPARATOR)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            val updated = (listOf(clean) + current).take(MAX_HISTORY_ITEMS)
+            prefs[Keys.MUSIC_SEARCH_HISTORY] = updated.joinToString(HISTORY_SEPARATOR)
+        }
+    }
+
+    suspend fun removeMusicSearchHistory(query: String) {
+        val clean = query.trim()
+        context.dataStore.edit { prefs ->
+            val updated = prefs[Keys.MUSIC_SEARCH_HISTORY]
+                .orEmpty()
+                .split(HISTORY_SEPARATOR)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+            prefs[Keys.MUSIC_SEARCH_HISTORY] = updated.joinToString(HISTORY_SEPARATOR)
+        }
+    }
+
+    suspend fun clearMusicSearchHistory() {
+        context.dataStore.edit { it.remove(Keys.MUSIC_SEARCH_HISTORY) }
+    }
+
+    companion object {
+        private const val HISTORY_SEPARATOR = "\u001F"
+        private const val MAX_HISTORY_ITEMS = 12
     }
 }
