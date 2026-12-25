@@ -547,8 +547,8 @@ private fun AppBottomNavBar(
                 .weight(1f)
                 .height(64.dp),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
             shadowElevation = 4.dp
         ) {
             BoxWithConstraints(
@@ -574,7 +574,7 @@ private fun AppBottomNavBar(
                             .width(tabWidth)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
 
@@ -591,7 +591,7 @@ private fun AppBottomNavBar(
                         }
                         val contentColor by animateColorAsState(
                             targetValue = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
+                                MaterialTheme.colorScheme.onPrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -619,8 +619,16 @@ private fun AppBottomNavBar(
                                     BadgedBox(
                                         badge = {
                                             Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                                containerColor = if (selected) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                },
+                                                contentColor = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                }
                                             ) {
                                                 Text(
                                                     text = activeDownloadCount.toString(),
@@ -668,15 +676,15 @@ private fun AppBottomNavBar(
                 .clickable(onClick = onOpenSearch)
                 .testTag("nav_search_button"),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            tonalElevation = 3.dp,
             shadowElevation = 4.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -733,9 +741,9 @@ private fun AppNavigationRail(
                 },
                 label = { Text(dest.label) },
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primary
                 )
             )
         }

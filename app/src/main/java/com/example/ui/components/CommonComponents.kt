@@ -526,7 +526,7 @@ fun MiniPlayerBar(
     )
 
     val activeRingColor = MaterialTheme.colorScheme.primary
-    val inactiveRingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    val inactiveRingColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
 
     Surface(
         modifier = modifier
@@ -535,15 +535,15 @@ fun MiniPlayerBar(
             .clip(CircleShape)
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
         shape = CircleShape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Circular rotating artwork wrapped inside an animated wavy progress ring
@@ -599,7 +599,7 @@ fun MiniPlayerBar(
                         .size(40.dp)
                         .graphicsLayer { rotationZ = rotationAnim.value }
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     val hdThumb = media.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
                     if (!hdThumb.isNullOrBlank()) {
@@ -626,15 +626,15 @@ fun MiniPlayerBar(
                 Text(
                     text = media.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = media.uploader,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -672,17 +672,28 @@ fun MiniPlayerBar(
                 }
             }
 
-            // Next track button
-            IconButton(
-                onClick = onPlayNext,
-                modifier = Modifier.testTag("mini_player_next")
+            // Next track button (48.dp touch target with expressive tonal badge)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(onClick = onPlayNext)
+                    .testTag("mini_player_next"),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = stringResource(R.string.cd_next_video),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.cd_next_video),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
 
             // Close mini-player button
@@ -693,7 +704,7 @@ fun MiniPlayerBar(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_close_player),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
                     modifier = Modifier.size(20.dp)
                 )
             }

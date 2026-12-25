@@ -48,17 +48,14 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -744,59 +741,150 @@ fun MusicSongActionsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        val primaryGroup = buildList {
+            add(
+                Triple(
+                    Icons.Rounded.PlayArrow,
+                    "Play song",
+                    onPlay
+                )
+            )
+            add(
+                Triple(
+                    Icons.Rounded.QueueMusic,
+                    "Start Radio queue",
+                    onStartRadio
+                )
+            )
+            add(
+                Triple(
+                    Icons.Rounded.Lyrics,
+                    "Lyrics (Synced)",
+                    onOpenLyrics
+                )
+            )
+            if (onOpenAlbum != null) {
+                add(
+                    Triple(
+                        Icons.Rounded.Album,
+                        "Go to album: ${song.album?.name.orEmpty()}",
+                        onOpenAlbum
+                    )
+                )
+            }
+            if (onOpenArtist != null) {
+                add(
+                    Triple(
+                        Icons.Rounded.Person,
+                        "Go to artist",
+                        onOpenArtist
+                    )
+                )
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                MusicArtwork(
-                    url = song.thumbnail,
-                    contentDescription = stringResource(R.string.cd_audio_art),
-                    modifier = Modifier.size(50.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MusicArtwork(
+                        url = song.thumbnail,
+                        contentDescription = stringResource(R.string.cd_audio_art),
+                        maskShape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.size(52.dp)
                     )
-                    Text(
-                        text = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                primaryGroup.forEachIndexed { idx, (icon, label, action) ->
+                    val isHighlight = idx == 1
+                    SheetActionRow(
+                        icon = icon,
+                        label = label,
+                        shape = expressiveQueueShape(idx, primaryGroup.size),
+                        containerColor = if (isHighlight) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        badgeColor = if (isHighlight) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        iconTint = if (isHighlight) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        textColor = if (isHighlight) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        onClick = action
                     )
                 }
             }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 6.dp),
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-            SheetActionRow(Icons.Rounded.PlayArrow, "Play song", onClick = onPlay)
-            SheetActionRow(Icons.Rounded.QueueMusic, "Start Radio queue", MaterialTheme.colorScheme.primary, onClick = onStartRadio)
-            SheetActionRow(Icons.Rounded.Lyrics, "Lyrics (Synced)", onClick = onOpenLyrics)
-            if (onOpenAlbum != null) {
-                SheetActionRow(Icons.Rounded.Album, "Go to album: ${song.album?.name.orEmpty()}", onClick = onOpenAlbum)
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SheetActionRow(
+                    icon = Icons.Rounded.MusicNote,
+                    label = "Download M4A audio",
+                    shape = expressiveQueueShape(0, 2),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    badgeColor = MaterialTheme.colorScheme.tertiary,
+                    iconTint = MaterialTheme.colorScheme.onTertiary,
+                    textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    onClick = onDownloadM4a
+                )
+                SheetActionRow(
+                    icon = Icons.Rounded.Download,
+                    label = "Download MP4 video",
+                    shape = expressiveQueueShape(1, 2),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                    onClick = onDownloadMp4
+                )
             }
-            if (onOpenArtist != null) {
-                SheetActionRow(Icons.Rounded.Person, "Go to artist", onClick = onOpenArtist)
-            }
-            SheetActionRow(Icons.Rounded.MusicNote, "Download M4A audio", MaterialTheme.colorScheme.tertiary, onClick = onDownloadM4a)
-            SheetActionRow(Icons.Rounded.Download, "Download MP4 video", onClick = onDownloadMp4)
         }
     }
 }
@@ -805,26 +893,52 @@ fun MusicSongActionsSheet(
 private fun SheetActionRow(
     icon: ImageVector,
     label: String,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
+    shape: RoundedCornerShape,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    badgeColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
-    Row(
+    Surface(
+        shape = shape,
+        color = containerColor,
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
@@ -868,11 +982,13 @@ fun YtMusicBottomTabs(
     currentPositionMs: Long,
     initialTab: Int = 0,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    onSurfaceColor: Color = Color.White,
-    mutedTextColor: Color = onSurfaceColor.copy(alpha = 0.65f),
-    surfaceCardColor: Color = Color.White.copy(alpha = 0.08f),
-    activeCardColor: Color = accentColor.copy(alpha = 0.24f),
-    draggingCardColor: Color = onSurfaceColor.copy(alpha = 0.14f),
+    onAccentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    onSurfaceColor: Color = MaterialTheme.colorScheme.onSurface,
+    mutedTextColor: Color = onSurfaceColor.copy(alpha = 0.68f),
+    surfaceCardColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    activeCardColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    activeTextColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    draggingCardColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     dividerColor: Color = onSurfaceColor.copy(alpha = 0.12f),
     onToggleAutoPlay: () -> Unit,
     onPlayQueueIndex: (Int) -> Unit,
@@ -884,30 +1000,73 @@ fun YtMusicBottomTabs(
     onLoadMoreRelated: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tabs = remember { listOf("UP NEXT", "LYRICS") }
+    val tabs = remember {
+        listOf(
+            "UP NEXT" to Icons.Rounded.QueueMusic,
+            "LYRICS" to Icons.Rounded.Lyrics
+        )
+    }
     var selectedTab by remember(initialTab) { mutableIntStateOf(if (initialTab == 1) 1 else 0) }
 
     Column(modifier = modifier.fillMaxSize()) {
-        SecondaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            divider = { HorizontalDivider(thickness = 0.5.dp, color = dividerColor) }
+        // Material 3 Expressive segmented pill switcher
+        Surface(
+            shape = CircleShape,
+            color = surfaceCardColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            tabs.forEachIndexed { index, title ->
-                val isSelected = selectedTab == index
-                Tab(
-                    selected = isSelected,
-                    onClick = { selectedTab = index },
-                    text = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) accentColor else mutedTextColor
-                        )
-                    },
-                    modifier = Modifier.testTag("ytmusic_tab_${title.lowercase().replace(' ', '_')}")
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { index, (title, icon) ->
+                    val isSelected = selectedTab == index
+                    val pillColor by animateColorAsState(
+                        targetValue = if (isSelected) accentColor else Color.Transparent,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "yt_tab_pill_bg_$index"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) onAccentColor else mutedTextColor,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "yt_tab_pill_fg_$index"
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = pillColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable { selectedTab = index }
+                            .testTag("ytmusic_tab_${title.lowercase().replace(' ', '_')}")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = labelColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = labelColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -923,10 +1082,12 @@ fun YtMusicBottomTabs(
                 hasMore = hasMoreRelated,
                 relatedError = relatedError,
                 accentColor = accentColor,
+                onAccentColor = onAccentColor,
                 onSurfaceColor = onSurfaceColor,
                 mutedTextColor = mutedTextColor,
                 surfaceCardColor = surfaceCardColor,
                 activeCardColor = activeCardColor,
+                activeTextColor = activeTextColor,
                 draggingCardColor = draggingCardColor,
                 onToggleAutoPlay = onToggleAutoPlay,
                 onPlayIndex = onPlayQueueIndex,
@@ -961,10 +1122,12 @@ private fun YtMusicUpNextTab(
     hasMore: Boolean,
     relatedError: String?,
     accentColor: Color,
+    onAccentColor: Color,
     onSurfaceColor: Color,
     mutedTextColor: Color,
     surfaceCardColor: Color,
     activeCardColor: Color,
+    activeTextColor: Color,
     draggingCardColor: Color,
     onToggleAutoPlay: () -> Unit,
     onPlayIndex: (Int) -> Unit,
@@ -1001,54 +1164,64 @@ private fun YtMusicUpNextTab(
         modifier = Modifier
             .fillMaxSize()
             .testTag("up_next_queue_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         item(key = "up_next_header") {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = surfaceCardColor,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = 8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = queueSourceLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = onSurfaceColor
-                    )
-                    Text(
-                        text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = mutedTextColor
-                    )
-                }
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Auto-play",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = mutedTextColor
-                    )
-                    Switch(
-                        checked = autoPlay,
-                        onCheckedChange = { onToggleAutoPlay() },
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = accentColor,
-                            checkedThumbColor = Color.White,
-                            uncheckedTrackColor = surfaceCardColor,
-                            uncheckedBorderColor = mutedTextColor.copy(alpha = 0.5f),
-                            uncheckedThumbColor = mutedTextColor
-                        ),
-                        modifier = Modifier.testTag("queue_autoplay_switch")
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = queueSourceLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = onSurfaceColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedTextColor
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Auto-play",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onSurfaceColor
+                        )
+                        Switch(
+                            checked = autoPlay,
+                            onCheckedChange = { onToggleAutoPlay() },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = accentColor,
+                                checkedThumbColor = onAccentColor,
+                                uncheckedTrackColor = Color.Transparent,
+                                uncheckedBorderColor = mutedTextColor.copy(alpha = 0.55f),
+                                uncheckedThumbColor = mutedTextColor
+                            ),
+                            modifier = Modifier.testTag("queue_autoplay_switch")
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
         if (queue.isEmpty()) {
@@ -1184,14 +1357,14 @@ private fun YtMusicUpNextTab(
                             text = song.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isPlaying) accentColor else onSurfaceColor,
+                            color = if (isPlaying) activeTextColor else onSurfaceColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = song.uploader,
                             style = MaterialTheme.typography.bodySmall,
-                            color = mutedTextColor,
+                            color = if (isPlaying) activeTextColor.copy(alpha = 0.78f) else mutedTextColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1202,7 +1375,7 @@ private fun YtMusicUpNextTab(
                         Text(
                             text = durText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = mutedTextColor,
+                            color = if (isPlaying) activeTextColor.copy(alpha = 0.8f) else mutedTextColor,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
                     }
@@ -1250,13 +1423,32 @@ private fun YtMusicUpNextTab(
         } else if (extraRelated.isNotEmpty()) {
             item(key = "up_next_related_header") {
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Related songs",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Related songs",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = onSurfaceColor
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = activeCardColor
+                    ) {
+                        Text(
+                            text = "${extraRelated.size} tracks",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = activeTextColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
             itemsIndexed(
                 items = extraRelated,
@@ -1665,32 +1857,40 @@ fun MusicLyricsAndQueueSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(540.dp)
+                .height(560.dp)
                 .navigationBarsPadding()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text(
-                    text = activeTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = activeUploader,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(
+                        text = activeTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = activeUploader,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             YtMusicBottomTabs(
                 queue = queue,
                 currentIndex = currentQueueIndex,
@@ -1706,11 +1906,13 @@ fun MusicLyricsAndQueueSheet(
                 currentPositionMs = currentPositionMs,
                 initialTab = initialTab,
                 accentColor = MaterialTheme.colorScheme.primary,
+                onAccentColor = MaterialTheme.colorScheme.onPrimary,
                 onSurfaceColor = MaterialTheme.colorScheme.onSurface,
                 mutedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 surfaceCardColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 activeCardColor = MaterialTheme.colorScheme.primaryContainer,
-                draggingCardColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                activeTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                draggingCardColor = MaterialTheme.colorScheme.secondaryContainer,
                 dividerColor = MaterialTheme.colorScheme.outlineVariant,
                 onToggleAutoPlay = onToggleAutoPlay,
                 onPlayQueueIndex = onPlayQueueIndex,

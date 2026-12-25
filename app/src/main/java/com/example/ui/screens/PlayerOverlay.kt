@@ -75,7 +75,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -219,6 +218,7 @@ fun PlayerOverlay(
         onToggleAutoPlayNext = onToggleAutoPlayNext,
         onToggleBookmark = onToggleBookmark,
         onDownloadClick = onDownloadClick,
+        onQuickAudioClick = onQuickAudioClick,
         onChannelClick = onChannelClick,
         onPlayQueueIndex = onPlayQueueIndex,
         onMoveQueueItem = onMoveQueueItem,
@@ -260,6 +260,7 @@ private fun SpotifyNowPlayingScreen(
     onToggleAutoPlayNext: () -> Unit,
     onToggleBookmark: () -> Unit,
     onDownloadClick: () -> Unit,
+    onQuickAudioClick: () -> Unit,
     onChannelClick: (() -> Unit)?,
     onPlayQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
@@ -960,7 +961,7 @@ private fun SpotifyNowPlayingScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            color = surfaceColor.copy(alpha = 0.84f),
+                            color = palette.surfaceContainerLow,
                             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                         ) {
                             YtMusicBottomTabs(
@@ -978,12 +979,14 @@ private fun SpotifyNowPlayingScreen(
                                 currentPositionMs = playbackState.currentPositionMs,
                                 initialTab = panelTab,
                                 accentColor = primaryColor,
+                                onAccentColor = onPrimaryColor,
                                 onSurfaceColor = onBgColor,
                                 mutedTextColor = mutedInk,
-                                surfaceCardColor = bgColor.copy(alpha = 0.56f),
-                                activeCardColor = tertiaryColor.copy(alpha = 0.16f),
-                                draggingCardColor = primaryColor.copy(alpha = 0.18f),
-                                dividerColor = onBgColor.copy(alpha = 0.12f),
+                                surfaceCardColor = palette.surfaceContainerHigh,
+                                activeCardColor = palette.primaryContainer,
+                                activeTextColor = palette.onPrimaryContainer,
+                                draggingCardColor = palette.secondaryContainer,
+                                dividerColor = palette.outlineVariant,
                                 onToggleAutoPlay = onToggleAutoPlayNext,
                                 onPlayQueueIndex = onPlayQueueIndex,
                                 onMoveQueueItem = onMoveQueueItem,
@@ -1003,10 +1006,53 @@ private fun SpotifyNowPlayingScreen(
 
     if (showMoreSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val primaryActions = buildList<Triple<ImageVector, String, () -> Unit>> {
+            add(
+                Triple(
+                    Icons.Rounded.QueueMusic,
+                    "Up Next queue"
+                ) {
+                    showMoreSheet = false
+                    panelTab = 0
+                    showPanel = true
+                }
+            )
+            add(
+                Triple(
+                    Icons.Rounded.Lyrics,
+                    "Synced lyrics"
+                ) {
+                    showMoreSheet = false
+                    panelTab = 1
+                    showPanel = true
+                }
+            )
+            add(
+                Triple(
+                    Icons.Rounded.Share,
+                    "Share song"
+                ) {
+                    showMoreSheet = false
+                    shareSong()
+                }
+            )
+            if (onChannelClick != null && media.uploader.isNotBlank()) {
+                add(
+                    Triple(
+                        Icons.Rounded.Person,
+                        "Go to artist"
+                    ) {
+                        showMoreSheet = false
+                        onChannelClick()
+                    }
+                )
+            }
+        }
+
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
             sheetState = sheetState,
-            containerColor = surfaceColor,
+            containerColor = palette.surfaceContainerLow,
             contentColor = onBgColor,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
@@ -1014,95 +1060,115 @@ private fun SpotifyNowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    MusicArtwork(
-                        url = media.thumbnailUrl,
-                        contentDescription = stringResource(R.string.cd_audio_art),
-                        maskShape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = media.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = onBgColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MusicArtwork(
+                            url = media.thumbnailUrl,
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            maskShape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(52.dp)
                         )
-                        Text(
-                            text = media.uploader,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mutedInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = media.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = onBgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = media.uploader,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    primaryActions.forEachIndexed { idx, (icon, label, action) ->
+                        val isHighlight = idx == 0
+                        CoverSheetActionRow(
+                            icon = icon,
+                            label = label,
+                            shape = expressiveSheetRowShape(idx, primaryActions.size),
+                            containerColor = if (isHighlight) palette.primaryContainer else palette.surfaceContainerHigh,
+                            badgeColor = if (isHighlight) primaryColor else palette.surfaceContainerHighest,
+                            iconTint = if (isHighlight) onPrimaryColor else primaryColor,
+                            textColor = if (isHighlight) palette.onPrimaryContainer else onBgColor,
+                            onClick = action
                         )
                     }
                 }
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    thickness = 0.5.dp,
-                    color = onBgColor.copy(alpha = 0.12f)
-                )
-                CoverSheetActionRow(
-                    icon = Icons.Rounded.QueueMusic,
-                    label = "Up Next queue",
-                    tint = onBgColor,
-                    onClick = {
-                        showMoreSheet = false
-                        panelTab = 0
-                        showPanel = true
-                    }
-                )
-                CoverSheetActionRow(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Synced lyrics",
-                    tint = onBgColor,
-                    onClick = {
-                        showMoreSheet = false
-                        panelTab = 1
-                        showPanel = true
-                    }
-                )
-                CoverSheetActionRow(
-                    icon = Icons.Rounded.Share,
-                    label = "Share song",
-                    tint = onBgColor,
-                    onClick = {
-                        showMoreSheet = false
-                        shareSong()
-                    }
-                )
-                if (onChannelClick != null && media.uploader.isNotBlank()) {
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     CoverSheetActionRow(
-                        icon = Icons.Rounded.Person,
-                        label = "Go to artist",
-                        tint = onBgColor,
+                        icon = Icons.Rounded.MusicNote,
+                        label = "Download M4A audio",
+                        shape = expressiveSheetRowShape(0, 2),
+                        containerColor = palette.tertiaryContainer,
+                        badgeColor = tertiaryColor,
+                        iconTint = onTertiaryColor,
+                        textColor = palette.onTertiaryContainer,
                         onClick = {
                             showMoreSheet = false
-                            onChannelClick()
+                            onQuickAudioClick()
+                        }
+                    )
+                    CoverSheetActionRow(
+                        icon = Icons.Rounded.Download,
+                        label = "Download options",
+                        shape = expressiveSheetRowShape(1, 2),
+                        containerColor = palette.surfaceContainerHigh,
+                        badgeColor = palette.secondaryContainer,
+                        iconTint = palette.onSecondaryContainer,
+                        textColor = onBgColor,
+                        onClick = {
+                            showMoreSheet = false
+                            onDownloadClick()
                         }
                     )
                 }
-                CoverSheetActionRow(
-                    icon = Icons.Rounded.Download,
-                    label = "Download options",
-                    tint = primaryColor,
-                    onClick = {
-                        showMoreSheet = false
-                        onDownloadClick()
-                    }
-                )
             }
         }
+    }
+}
+
+private fun expressiveSheetRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 6.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(
+            topStart = outer,
+            topEnd = outer,
+            bottomStart = inner,
+            bottomEnd = inner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = inner,
+            topEnd = inner,
+            bottomStart = outer,
+            bottomEnd = outer
+        )
+        else -> RoundedCornerShape(inner)
     }
 }
 
@@ -1110,25 +1176,52 @@ private fun SpotifyNowPlayingScreen(
 private fun CoverSheetActionRow(
     icon: ImageVector,
     label: String,
-    tint: Color,
+    shape: RoundedCornerShape,
+    containerColor: Color,
+    badgeColor: Color,
+    iconTint: Color,
+    textColor: Color,
     onClick: () -> Unit
 ) {
-    Row(
+    Surface(
+        shape = shape,
+        color = containerColor,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = tint
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
