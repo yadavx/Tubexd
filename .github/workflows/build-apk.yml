@@ -1,4 +1,4 @@
-name: Build Debug, Release APK and AAB
+name: Build Android App
 
 on:
   push:
@@ -11,13 +11,13 @@ permissions:
 
 jobs:
   build:
-    name: Build Android App
+    name: Build Debug, Release APK and AAB
     runs-on: ubuntu-latest
 
     env:
       GRADLE_VERSION: "9.3.1"
-      ANDROID_COMPILE_SDK: "36"
-      ANDROID_BUILD_TOOLS: "36.0.0"
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
 
     steps:
 
@@ -38,31 +38,35 @@ jobs:
 
       # ---------------------------------------------------------
       # 3. Android SDK
-      # No android-actions/setup-android
+      # Do NOT use android-actions/setup-android
       # ---------------------------------------------------------
       - name: Install Android SDK Packages
         shell: bash
         run: |
           set -euo pipefail
 
-          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" \
+            -type f \
+            -name sdkmanager \
+            2>/dev/null | sort -V | tail -n 1)"
 
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
 
-          yes | sdkmanager --licenses >/dev/null || true
+          echo "Using sdkmanager:"
+          echo "$SDKMANAGER"
 
-          sdkmanager \
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-          yes | sdkmanager --licenses >/dev/null || true
-
-          echo "Android SDK ready."
-
       # ---------------------------------------------------------
-      # 4. Gradle
+      # 4. Gradle 9.3.1
       # ---------------------------------------------------------
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -70,7 +74,7 @@ jobs:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
       # ---------------------------------------------------------
-      # 5. Check Secrets
+      # 5. Check signing secrets
       # ---------------------------------------------------------
       - name: Check Signing Secrets
         shell: bash
@@ -83,29 +87,29 @@ jobs:
           set -euo pipefail
 
           test -n "$KEYSTORE_BASE64" || {
-            echo "ERROR: KEYSTORE_BASE64 secret is missing"
+            echo "ERROR: KEYSTORE_BASE64 is missing"
             exit 1
           }
 
           test -n "$KEYSTORE_PASSWORD" || {
-            echo "ERROR: KEYSTORE_PASSWORD secret is missing"
+            echo "ERROR: KEYSTORE_PASSWORD is missing"
             exit 1
           }
 
           test -n "$KEY_ALIAS" || {
-            echo "ERROR: KEY_ALIAS secret is missing"
+            echo "ERROR: KEY_ALIAS is missing"
             exit 1
           }
 
           test -n "$KEY_PASSWORD" || {
-            echo "ERROR: KEY_PASSWORD secret is missing"
+            echo "ERROR: KEY_PASSWORD is missing"
             exit 1
           }
 
           echo "All signing secrets are available."
 
       # ---------------------------------------------------------
-      # 6. Create Release Keystore
+      # 6. Create release keystore
       # ---------------------------------------------------------
       - name: Setup Release Keystore
         shell: bash
@@ -114,22 +118,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/release.jks
+          echo "$KEYSTORE_BASE64" \
+            | tr -d '\r\n ' \
+            | base64 --decode > "$GITHUB_WORKSPACE/release.keystore"
 
-          test -s app/release.jks || {
-            echo "ERROR: release.jks was not created"
-            exit 1
-          }
-
-          chmod 600 app/release.jks
+          test -s "$GITHUB_WORKSPACE/release.keystore"
 
           echo "Release keystore created."
 
       # ---------------------------------------------------------
-      # 7. Create Debug Keystore
-      #
-      # This fixes:
-      # debug.keystore not found for signing config 'debugConfig'
+      # 7. Create standard Android debug keystore
       # ---------------------------------------------------------
       - name: Setup Debug Keystore
         shell: bash
@@ -143,24 +141,44 @@ jobs:
           keytool -genkeypair \
             -v \
             -keystore "$DEBUG_KEYSTORE" \
-            -storepass android \
-            -keypass android \
+            -storetype JKS \
             -alias androiddebugkey \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
+            -storepass android \
+            -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
 
-          chmod 600 "$DEBUG_KEYSTORE"
+          test -s "$DEBUG_KEYSTORE"
 
-          test -f "$DEBUG_KEYSTORE"
-
-          echo "Debug keystore created."
+          echo "Debug keystore created:"
+          ls -lh "$DEBUG_KEYSTORE"
 
       # ---------------------------------------------------------
-      # 8. Verify Keystores
+      # 8. Verify Debug Keystore
       # ---------------------------------------------------------
-      - name: Verify Keystores
+      - name: Verify Debug Keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          keytool -list \
+            -v \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storetype JKS \
+            -storepass android \
+            -alias androiddebugkey \
+            >/tmp/debug-keystore-check.txt
+
+          grep -q "androiddebugkey" /tmp/debug-keystore-check.txt
+
+          echo "Debug keystore OK."
+
+      # ---------------------------------------------------------
+      # 9. Verify Release Keystore
+      # ---------------------------------------------------------
+      - name: Verify Release Keystore
         shell: bash
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -168,121 +186,133 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Checking release keystore..."
-
           keytool -list \
-            -keystore app/release.jks \
+            -v \
+            -keystore "$GITHUB_WORKSPACE/release.keystore" \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" >/dev/null
+            -alias "$KEY_ALIAS" \
+            >/tmp/release-keystore-check.txt
+
+          grep -q "PrivateKeyEntry" /tmp/release-keystore-check.txt
 
           echo "Release keystore OK."
 
-          echo "Checking debug keystore..."
+      # ---------------------------------------------------------
+      # 10. Export variables used by build.gradle.kts
+      # ---------------------------------------------------------
+      - name: Configure Signing Environment
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          keytool -list \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey >/dev/null
+          echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
-          echo "Debug keystore OK."
+          echo "Signing environment configured."
 
       # ---------------------------------------------------------
-      # 9. Show Gradle Version
+      # 11. Check Gradle
       # ---------------------------------------------------------
       - name: Check Gradle
         shell: bash
         run: |
           set -euo pipefail
+
           gradle --version
 
       # ---------------------------------------------------------
-      # 10. Build Debug APK
+      # 12. Clean
+      # ---------------------------------------------------------
+      - name: Clean Build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle clean --no-daemon
+
+      # ---------------------------------------------------------
+      # 13. Build Debug APK
       # ---------------------------------------------------------
       - name: Build Debug APK
         shell: bash
-        env:
-          KEYSTORE_FILE: ${{ github.workspace }}/app/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
 
           gradle \
+            :app:assembleDebug \
             --no-daemon \
-            --stacktrace \
-            :app:assembleDebug
+            --stacktrace
 
       # ---------------------------------------------------------
-      # 11. Build Release APK
+      # 14. Build Signed Release APK
       # ---------------------------------------------------------
       - name: Build Release APK
         shell: bash
-        env:
-          KEYSTORE_FILE: ${{ github.workspace }}/app/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
 
           gradle \
+            :app:assembleRelease \
             --no-daemon \
-            --stacktrace \
-            :app:assembleRelease
+            --stacktrace
 
       # ---------------------------------------------------------
-      # 12. Build Release AAB
+      # 15. Build Release AAB
       # ---------------------------------------------------------
       - name: Build Release AAB
         shell: bash
-        env:
-          KEYSTORE_FILE: ${{ github.workspace }}/app/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
 
           gradle \
+            :app:bundleRelease \
             --no-daemon \
-            --stacktrace \
-            :app:bundleRelease
+            --stacktrace
 
       # ---------------------------------------------------------
-      # 13. List Build Outputs
+      # 16. Show generated files
       # ---------------------------------------------------------
       - name: Show Build Outputs
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "===== APK FILES ====="
-          find app/build/outputs/apk -type f -name "*.apk" -print || true
+          echo "================ APK FILES ================"
 
-          echo "===== AAB FILES ====="
-          find app/build/outputs/bundle -type f -name "*.aab" -print || true
+          find app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            -print \
+            -exec ls -lh {} \;
+
+          echo "================ AAB FILES ================"
+
+          find app/build/outputs/bundle \
+            -type f \
+            -name "*.aab" \
+            -print \
+            -exec ls -lh {} \;
 
       # ---------------------------------------------------------
-      # 14. Verify Release APK Signatures
+      # 17. Verify ALL Release APK signatures
       # ---------------------------------------------------------
       - name: Verify Release APK Signatures
         shell: bash
         run: |
           set -euo pipefail
 
-          APKSIGNER="$(
-            find "$ANDROID_HOME/build-tools" \
-              -type f \
-              -name "apksigner" \
-              | sort -V \
-              | tail -n 1
-          )"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" \
+            -type f \
+            -name apksigner \
+            | sort -V \
+            | tail -n 1)"
 
-          test -n "$APKSIGNER" || {
+          if [ -z "$APKSIGNER" ]; then
             echo "ERROR: apksigner not found"
             exit 1
-          }
+          fi
 
           mapfile -t APKS < <(
             find app/build/outputs/apk/release \
@@ -291,10 +321,10 @@ jobs:
               | sort
           )
 
-          test "${#APKS[@]}" -gt 0 || {
+          if [ "${#APKS[@]}" -eq 0 ]; then
             echo "ERROR: No release APK found"
             exit 1
-          }
+          fi
 
           for APK in "${APKS[@]}"; do
             echo ""
@@ -310,91 +340,100 @@ jobs:
           done
 
       # ---------------------------------------------------------
-      # 15. Verify Release AAB exists
+      # 18. Verify Release AAB exists
       # ---------------------------------------------------------
       - name: Verify Release AAB
         shell: bash
         run: |
           set -euo pipefail
 
-          AAB="$(find app/build/outputs/bundle/release \
-            -type f \
-            -name "*.aab" \
-            | head -n 1)"
+          mapfile -t AABS < <(
+            find app/build/outputs/bundle/release \
+              -type f \
+              -name "*.aab" \
+              | sort
+          )
 
-          test -n "$AAB" || {
+          if [ "${#AABS[@]}" -eq 0 ]; then
             echo "ERROR: Release AAB not found"
             exit 1
-          }
+          fi
 
-          echo "AAB found:"
-          echo "$AAB"
-
-          ls -lh "$AAB"
+          for AAB in "${AABS[@]}"; do
+            echo "AAB found:"
+            ls -lh "$AAB"
+          done
 
       # ---------------------------------------------------------
-      # 16. Get App Version
+      # 19. Get App Version
       # ---------------------------------------------------------
       - name: Get App Version
-        id: version
         shell: bash
         run: |
           set -euo pipefail
 
-          VERSION_NAME="$(
-            grep -RhoE \
-              'versionName[[:space:]]*=[[:space:]]*"[^"]+"' \
-              app/build.gradle.kts \
-              | head -n 1 \
-              | sed -E 's/.*"([^"]+)"/\1/'
-          )"
+          AAPT="$(find "$ANDROID_SDK_ROOT/build-tools" \
+            -type f \
+            -name aapt \
+            | sort -V \
+            | tail -n 1)"
 
-          if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="unknown"
+          APK="$(find app/build/outputs/apk/release \
+            -type f \
+            -name "*.apk" \
+            | sort \
+            | head -n 1)"
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: Release APK not found"
+            exit 1
           fi
 
-          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "APK:"
+          echo "$APK"
 
-          echo "App Version: $VERSION_NAME"
+          "$AAPT" dump badging "$APK" \
+            | grep "^package:" \
+            | head -n 1
 
       # ---------------------------------------------------------
-      # 17. Upload Debug APK
+      # 20. Upload Debug APK
       # ---------------------------------------------------------
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: SMusic-Debug-APK-${{ steps.version.outputs.version }}
+          name: SMusic-Debug-APK
           path: |
-            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/**/*.apk
           if-no-files-found: error
           retention-days: 30
 
       # ---------------------------------------------------------
-      # 18. Upload Release APK
+      # 21. Upload Signed Release APK
       # ---------------------------------------------------------
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: SMusic-Release-APK-${{ steps.version.outputs.version }}
+          name: SMusic-Signed-Release-APK
           path: |
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/**/*.apk
           if-no-files-found: error
           retention-days: 30
 
       # ---------------------------------------------------------
-      # 19. Upload Release AAB
+      # 22. Upload Release AAB
       # ---------------------------------------------------------
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         with:
-          name: SMusic-Release-AAB-${{ steps.version.outputs.version }}
+          name: SMusic-Release-AAB
           path: |
-            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/bundle/release/**/*.aab
           if-no-files-found: error
           retention-days: 30
 
       # ---------------------------------------------------------
-      # 20. Build Summary
+      # 23. Build Summary
       # ---------------------------------------------------------
       - name: Build Summary
         if: always()
@@ -402,21 +441,32 @@ jobs:
         run: |
           echo "## SMusic Build" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "**Application ID:** com.aistudio.smusic.tclwrk" >> "$GITHUB_STEP_SUMMARY"
-          echo "**Version:** ${{ steps.version.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "### APK Files" >> "$GITHUB_STEP_SUMMARY"
+
+          find app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            -print \
+            >> "$GITHUB_STEP_SUMMARY" || true
+
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Outputs" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Debug APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Signed Release APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Signed Release AAB" >> "$GITHUB_STEP_SUMMARY"
+          echo "### AAB Files" >> "$GITHUB_STEP_SUMMARY"
+
+          find app/build/outputs/bundle \
+            -type f \
+            -name "*.aab" \
+            -print \
+            >> "$GITHUB_STEP_SUMMARY" || true
 
       # ---------------------------------------------------------
-      # 21. Cleanup Keystore
+      # 24. Cleanup keystores
       # ---------------------------------------------------------
       - name: Cleanup Keystores
         if: always()
         shell: bash
         run: |
-          rm -f app/release.jks
-          rm -f debug.keystore
+          rm -f "$GITHUB_WORKSPACE/release.keystore"
+          rm -f "$GITHUB_WORKSPACE/debug.keystore"
+
           echo "Temporary keystores removed."
