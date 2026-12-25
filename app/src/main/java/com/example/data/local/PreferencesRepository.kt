@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppPreferences
+import com.example.data.model.AudioQualityPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
+        val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
         val MUSIC_SEARCH_HISTORY = stringPreferencesKey("music_search_history")
     }
@@ -32,6 +34,9 @@ class PreferencesRepository(private val context: Context) {
             defaultVideoQuality = runCatching {
                 VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.HD_720.name)
             }.getOrDefault(VideoQualityPreset.HD_720),
+            audioQuality = runCatching {
+                AudioQualityPreset.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQualityPreset.HIGH.name)
+            }.getOrDefault(AudioQualityPreset.HIGH),
             embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true
         )
     }
@@ -48,6 +53,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setVideoQuality(preset: VideoQualityPreset) {
         context.dataStore.edit { it[Keys.VIDEO_QUALITY] = preset.name }
+    }
+
+    suspend fun setAudioQuality(preset: AudioQualityPreset) {
+        context.dataStore.edit { it[Keys.AUDIO_QUALITY] = preset.name }
     }
 
     suspend fun setEmbedThumbnail(embed: Boolean) {

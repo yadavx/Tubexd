@@ -523,15 +523,6 @@ private fun MusicHomeView(
                             bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
                         )
                     ) {
-                        if (state.selectedChipParams == null) {
-                            item(key = "home_greeting_banner") {
-                                MusicGreetingBanner(
-                                    accountInfo = accountInfo,
-                                    onClick = { onOpenSettings?.invoke() },
-                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
-                                )
-                            }
-                        }
                         if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
                             item(key = "home_listen_again") {
                                 val topRecent = remember(recentHistory) { recentHistory.take(12) }
@@ -626,6 +617,7 @@ private fun MusicHomeView(
         }
 
         // Full-width soft-masked header: collapses smoothly on scroll-up to show ONLY app icon + "Music"
+        val headerTintBase = MaterialTheme.colorScheme.surfaceContainerLow
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -639,14 +631,15 @@ private fun MusicHomeView(
                             )
                         } else {
                             arrayOf(
-                                0.0f to bgColor.copy(alpha = 0.52f),
-                                0.65f to bgColor.copy(alpha = 0.28f),
+                                0.0f to headerTintBase.copy(alpha = if (isDarkSurface) 0.42f else 0.50f),
+                                0.58f to primaryGlow.copy(alpha = if (isDarkSurface) 0.08f else 0.06f),
+                                0.92f to headerTintBase.copy(alpha = if (isDarkSurface) 0.24f else 0.28f),
                                 1.0f to Color.Transparent
                             )
                         }
                     )
                 )
-                .padding(bottom = if (isHeaderCollapsed) 18.dp else 6.dp),
+                .padding(bottom = if (isHeaderCollapsed) 18.dp else 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -698,30 +691,12 @@ private fun MusicHomeView(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
-                        val showHeaderAvatar = avatarUrl != null && (state.musicSubTab != 0 || state.selectedChipParams != null)
-                        if (showHeaderAvatar) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onOpenSettings?.invoke() }
-                                    .testTag("music_profile_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AsyncImage(
-                                    model = avatarUrl.toHdArtworkUrl(targetSize = 256),
-                                    contentDescription = accountInfo?.name?.ifBlank { "YouTube account" } ?: "YouTube account",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                )
-                            }
-                        }
+                        HeaderProfileGreetingChip(
+                            accountInfo = accountInfo,
+                            onClick = { onOpenSettings?.invoke() }
+                        )
                         Surface(
                             shape = CircleShape,
                             shadowElevation = 4.dp,
@@ -823,141 +798,120 @@ private fun MusicHomeView(
                             }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun resolveTimeGreeting(): Triple<String, String, String> {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when (hour) {
-        in 5..11 -> Triple("Good morning", "☀️", "Fresh beats for your morning")
-        in 12..16 -> Triple("Good afternoon", "🌤️", "Keep the vibe going")
-        in 17..20 -> Triple("Good evening", "🌆", "Unwind with your favorites")
-        else -> Triple("Good night", "🌙", "Late night sounds")
-    }
-}
-
-@Composable
-private fun MusicGreetingBanner(
-    accountInfo: YtAccountInfo?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var greetingState by remember { mutableStateOf(resolveTimeGreeting()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            greetingState = resolveTimeGreeting()
-            delay(60_000L)
-        }
-    }
-    val (greeting, emoji, tagline) = greetingState
-    val displayName = accountInfo?.name?.trim()?.takeIf { it.isNotBlank() }
-    val handle = accountInfo?.handle?.trim()?.takeIf { it.isNotBlank() }
-    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
-
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f),
-        shadowElevation = 4.dp,
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .testTag("music_greeting_banner")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(
-                    width = 1.6.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                ),
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    when {
-                        avatarUrl != null -> AsyncImage(
-                            model = avatarUrl.toHdArtworkUrl(targetSize = 256),
-                            contentDescription = displayName ?: "Account avatar",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                        )
-                        displayName != null -> Text(
-                            text = displayName.first().uppercaseChar().toString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        else -> Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = "Sign in",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(primaryGlow.copy(alpha = if (isDarkSurface) 0.08f else 0.06f))
+                            .padding(top = 2.dp)
+                    ) {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkSurface) 0.28f else 0.34f)
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.width(12.dp))
+private fun resolveCompactTimeGreeting(): Pair<String, String> {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Morning" to "☀️"
+        in 12..16 -> "Afternoon" to "🌤️"
+        in 17..20 -> "Evening" to "🌆"
+        else -> "Night" to "🌙"
+    }
+}
 
-            Column(modifier = Modifier.weight(1f)) {
+@Composable
+private fun HeaderProfileGreetingChip(
+    accountInfo: YtAccountInfo?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var greetingState by remember { mutableStateOf(resolveCompactTimeGreeting()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            greetingState = resolveCompactTimeGreeting()
+            delay(60_000L)
+        }
+    }
+    val (greeting, emoji) = greetingState
+    val fullName = accountInfo?.name?.trim()?.takeIf { it.isNotBlank() }
+    val shortName = fullName?.substringBefore(" ")?.takeIf { it.isNotBlank() } ?: fullName
+    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        ),
+        shadowElevation = 3.dp,
+        modifier = modifier
+            .height(48.dp)
+            .widthIn(max = 176.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("music_profile_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    avatarUrl != null -> AsyncImage(
+                        model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                        contentDescription = fullName ?: "Account avatar",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                    fullName != null -> Text(
+                        text = fullName.first().uppercaseChar().toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = "Sign in",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.Center) {
                 Text(
                     text = "$greeting $emoji",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 12.sp
                 )
                 Text(
-                    text = displayName ?: "Sign in to YouTube Music",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = shortName ?: "Sign in",
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 14.sp
                 )
-                Text(
-                    text = handle ?: tagline,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = emoji,
-                        fontSize = 18.sp
-                    )
-                }
             }
         }
     }

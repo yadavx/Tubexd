@@ -5,6 +5,7 @@ import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PreferencesRepository
 import com.example.data.model.AppPreferences
+import com.example.data.model.AudioQualityPreset
 import com.example.data.model.DownloadRequestConfig
 import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
@@ -59,6 +60,9 @@ class MediaRepository(
 
     suspend fun setDefaultVideoQuality(preset: VideoQualityPreset) =
         preferencesRepository.setVideoQuality(preset)
+
+    suspend fun setAudioQuality(preset: AudioQualityPreset) =
+        preferencesRepository.setAudioQuality(preset)
 
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
 
@@ -329,7 +333,8 @@ class MediaRepository(
                         videoId = videoId,
                         fileName = config.metadata.title.ifBlank { "song_$videoId" },
                         processId = processId,
-                        folderName = DirectMediaDownloader.DOWNLOAD_FOLDER_NAME,
+                        folderName = "downloads",
+                        audioQuality = config.audioQuality,
                         onProgress = onProgress
                     )
                 } else {

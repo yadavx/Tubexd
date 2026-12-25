@@ -1139,34 +1139,19 @@ private fun SpotifyNowPlayingScreen(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    CoverSheetActionRow(
-                        icon = Icons.Rounded.MusicNote,
-                        label = "Download M4A audio",
-                        shape = expressiveSheetRowShape(0, 2),
-                        containerColor = palette.tertiaryContainer,
-                        badgeColor = tertiaryColor,
-                        iconTint = onTertiaryColor,
-                        textColor = palette.onTertiaryContainer,
-                        onClick = {
-                            showMoreSheet = false
-                            onQuickAudioClick()
-                        }
-                    )
-                    CoverSheetActionRow(
-                        icon = AppIcons.Download,
-                        label = "Download options",
-                        shape = expressiveSheetRowShape(1, 2),
-                        containerColor = palette.surfaceContainerHigh,
-                        badgeColor = palette.secondaryContainer,
-                        iconTint = palette.onSecondaryContainer,
-                        textColor = onBgColor,
-                        onClick = {
-                            showMoreSheet = false
-                            onDownloadClick()
-                        }
-                    )
-                }
+                CoverSheetActionRow(
+                    icon = AppIcons.Download,
+                    label = "Download",
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = palette.tertiaryContainer,
+                    badgeColor = tertiaryColor,
+                    iconTint = onTertiaryColor,
+                    textColor = palette.onTertiaryContainer,
+                    onClick = {
+                        showMoreSheet = false
+                        onQuickAudioClick()
+                    }
+                )
             }
         }
     }

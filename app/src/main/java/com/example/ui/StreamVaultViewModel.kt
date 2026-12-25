@@ -170,7 +170,7 @@ data class StreamVaultUiState(
     val isScanningDirectory: Boolean = false,
     val diskFiles: List<LocalMediaFile> = emptyList(),
     val bookmarkedUrls: Set<String> = emptySet(),
-    val displayDownloadPath: String = "Downloads/Tubexd",
+    val displayDownloadPath: String = "Music/downloads",
     val savedCookieCount: Int = 0,
     val isLoadingMoreHome: Boolean = false,
     val isLoadingMoreMusic: Boolean = false,
@@ -1599,7 +1599,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             DownloadRequestConfig(
                 metadata = metadata,
                 formatType = formatType,
-                videoQuality = videoQuality
+                videoQuality = videoQuality,
+                audioQuality = preferences.value.audioQuality
             )
         )
         _uiState.update {
@@ -1709,6 +1710,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setDefaultVideoQuality(preset: VideoQualityPreset) {
         viewModelScope.launch { repository.setDefaultVideoQuality(preset) }
+    }
+
+    fun setAudioQuality(preset: com.example.data.model.AudioQualityPreset) {
+        viewModelScope.launch { repository.setAudioQuality(preset) }
     }
 
     fun setEmbedThumbnail(embed: Boolean) {

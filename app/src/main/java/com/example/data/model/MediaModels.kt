@@ -39,6 +39,16 @@ enum class VideoQualityPreset(
     LOW_360(label = "Data Saver 360p", badge = "360p", maxHeight = 360)
 }
 
+enum class AudioQualityPreset(
+    val label: String,
+    val badge: String,
+    val targetKbps: Int? = null
+) {
+    HIGH(label = "High", badge = "MAX", targetKbps = null),
+    MEDIUM(label = "Normal", badge = "128k", targetKbps = 128),
+    LOW(label = "Low", badge = "64k", targetKbps = 64)
+}
+
 data class StreamMetadata(
     val id: String,
     val sourceUrl: String,
@@ -64,13 +74,15 @@ data class StreamMetadata(
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
+    val audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
     val embedThumbnail: Boolean = true
 )
 
 data class DownloadRequestConfig(
     val metadata: StreamMetadata,
     val formatType: FormatType,
-    val videoQuality: VideoQualityPreset = VideoQualityPreset.HD_720
+    val videoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
+    val audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH
 )
 
 data class ProgressSnapshot(

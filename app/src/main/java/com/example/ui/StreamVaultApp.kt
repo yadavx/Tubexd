@@ -374,6 +374,7 @@ fun StreamVaultApp(
                                 bottomContentPadding = bottomPad,
                                 onSelectTheme = viewModel::setThemeMode,
                                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
+                                onSelectAudioQuality = viewModel::setAudioQuality,
                                 onOpenYouTubeLogin = {
                                     loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
                                     showYouTubeLogin = true

@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,6 +14,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+
+/**
+ * Plays a downloaded local audio file after verifying it exists and is not empty/corrupt (>= 10 KB).
+ */
+fun playLocalSong(file: File, exoPlayer: ExoPlayer, onError: (String) -> Unit) {
+    if (!file.exists() || file.length() < 10_000L) {
+        onError("File missing or empty (${file.length()} bytes)")
+        return
+    }
+    exoPlayer.stop()
+    exoPlayer.clearMediaItems()
+    exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+    exoPlayer.prepare()
+    exoPlayer.playWhenReady = true
+}
 
 data class PlayerPlaybackState(
     val isPlaying: Boolean = false,
@@ -55,6 +71,7 @@ class ExoPlayerController(context: Context) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            Log.e("EXO_LOCAL_ERR", "Code=${error.errorCodeName}, Msg=${error.message}", error)
             val statusCode = extractHttpStatusCode(error)
             _state.value = _state.value.copy(
                 isPlaying = false,
@@ -99,23 +116,25 @@ class ExoPlayerController(context: Context) {
 
     fun playLocalFile(filePath: String, startPositionMs: Long = 0L): Boolean {
         val file = File(filePath)
-        if (!file.exists()) {
+        var validationError: String? = null
+        playLocalSong(
+            file = file,
+            exoPlayer = exoPlayer,
+            onError = { msg -> validationError = msg }
+        )
+        if (validationError != null) {
             _state.value = _state.value.copy(
                 isPlaying = false,
                 isBuffering = false,
                 httpStatusCode = null,
-                errorMessage = "File not found on device storage"
+                errorMessage = validationError
             )
             return false
         }
         _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
-        val item = MediaItem.fromUri(Uri.fromFile(file))
-        exoPlayer.setMediaItem(item)
         if (startPositionMs > 0L) {
             exoPlayer.seekTo(startPositionMs)
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
         return true
     }
 

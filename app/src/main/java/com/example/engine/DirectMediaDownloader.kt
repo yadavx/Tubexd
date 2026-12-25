@@ -3,6 +3,7 @@ package com.example.engine
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import com.example.data.model.AudioQualityPreset
 import com.example.data.model.LocalMediaFile
 import com.example.data.model.ProgressSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,9 @@ private const val DEFAULT_DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14)
 suspend fun downloadM4aWithNewPipe(
     videoId: String,
     fileName: String,
-    folderName: String = "Tubexd",
+    folderName: String = "downloads",
+    context: Context? = null,
+    audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
     client: OkHttpClient = OkHttpClient(),
     onProgress: (percent: Int) -> Unit = {}
 ): File? = withContext(Dispatchers.IO) {
@@ -37,17 +40,22 @@ suspend fun downloadM4aWithNewPipe(
             ServiceList.YouTube,
             "https://www.youtube.com/watch?v=$videoId"
         )
-        val stream = info.audioStreams
+        val m4aCandidates = info.audioStreams
             .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
-            .maxByOrNull { it.averageBitrate }
-            ?: info.audioStreams.maxByOrNull { it.averageBitrate }
-            ?: return@withContext null
+            .ifEmpty { info.audioStreams }
+        val stream = when (audioQuality) {
+            AudioQualityPreset.HIGH -> m4aCandidates.maxByOrNull { it.averageBitrate }
+            AudioQualityPreset.MEDIUM -> m4aCandidates.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
+            AudioQualityPreset.LOW -> m4aCandidates.minByOrNull { it.averageBitrate }
+        } ?: return@withContext null
 
         val ext = stream.format?.suffix ?: "m4a"
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            folderName
-        ).apply { if (!exists()) mkdirs() }
+        val baseDir = if (context != null) {
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
+        } else {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }
+        val dir = File(baseDir, folderName).apply { if (!exists()) mkdirs() }
         val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
         val outFile = File(dir, "$safeName.$ext")
 
@@ -96,46 +104,26 @@ class DirectMediaDownloader(private val context: Context) {
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
-    fun getDownloadDirectory(folderName: String = DOWNLOAD_FOLDER_NAME): File {
-        val publicDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+    fun getDownloadDirectory(folderName: String = "downloads"): File {
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir,
             folderName
-        )
-        if (publicDir.exists() || publicDir.mkdirs()) {
-            val probe = File(publicDir, ".sv_write_probe")
-            val writable = runCatching {
-                probe.writeText("ok")
-                probe.delete()
-                true
-            }.getOrDefault(false)
-            if (writable) return publicDir
-        }
-        val appDir = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
-            folderName
-        )
-        if (!appDir.exists()) appDir.mkdirs()
-        return appDir
+        ).apply { if (!exists()) mkdirs() }
+        return dir
     }
 
-    fun getDisplayDownloadPath(): String {
-        val dir = getDownloadDirectory()
-        return if (dir.absolutePath.contains("Android/data")) {
-            "App Downloads/$DOWNLOAD_FOLDER_NAME"
-        } else {
-            "Downloads/$DOWNLOAD_FOLDER_NAME"
-        }
-    }
+    fun getDisplayDownloadPath(): String = "Music/downloads"
 
     /**
      * Direct NewPipe M4A download integrated with cancellation, atomic `.part` writes,
-     * scoped-storage fallback, MediaScanner indexing, and progress snapshots.
+     * reliable app-external Music/downloads storage, MediaScanner indexing, and progress snapshots.
      */
     suspend fun downloadM4aWithNewPipeTracked(
         videoId: String,
         fileName: String,
         processId: String,
-        folderName: String = DOWNLOAD_FOLDER_NAME,
+        folderName: String = "downloads",
+        audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
         onProgress: (ProgressSnapshot) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -143,17 +131,20 @@ class DirectMediaDownloader(private val context: Context) {
                 ServiceList.YouTube,
                 "https://www.youtube.com/watch?v=$videoId"
             )
-            val stream = info.audioStreams
+            val m4aCandidates = info.audioStreams
                 .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
-                .maxByOrNull { it.averageBitrate }
-                ?: info.audioStreams.maxByOrNull { it.averageBitrate }
-                ?: throw IllegalStateException("No downloadable audio stream available for this song.")
+                .ifEmpty { info.audioStreams }
+            val stream = when (audioQuality) {
+                AudioQualityPreset.HIGH -> m4aCandidates.maxByOrNull { it.averageBitrate }
+                AudioQualityPreset.MEDIUM -> m4aCandidates.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
+                AudioQualityPreset.LOW -> m4aCandidates.minByOrNull { it.averageBitrate }
+            } ?: throw IllegalStateException("No downloadable audio stream available for this song.")
 
             val ext = stream.format?.suffix?.lowercase(Locale.US)?.ifBlank { "m4a" } ?: "m4a"
             val dir = getDownloadDirectory(folderName)
             val safeName = sanitizeFileName(fileName).ifBlank { "song_$videoId" }
-            val targetFile = uniqueFile(dir, safeName, ext)
-            val tempFile = File(dir, ".${targetFile.name}.part")
+            val outFile = uniqueFile(dir, safeName, ext)
+            val tempFile = File(dir, ".${outFile.name}.part")
 
             val request = Request.Builder()
                 .url(stream.content)
@@ -216,21 +207,21 @@ class DirectMediaDownloader(private val context: Context) {
                         }
                     }
 
-                    if (!tempFile.renameTo(targetFile)) {
-                        tempFile.copyTo(targetFile, overwrite = true)
+                    if (!tempFile.renameTo(outFile)) {
+                        tempFile.copyTo(outFile, overwrite = true)
                         tempFile.delete()
                     }
                     onProgress(
                         ProgressSnapshot(
                             progressPercent = 100f,
                             etaSeconds = 0L,
-                            statusLine = "Saved to Downloads/$folderName",
+                            statusLine = "Saved (${audioQuality.label})",
                             speedLabel = "",
-                            totalSizeLabel = formatBytes(targetFile.length())
+                            totalSizeLabel = formatBytes(outFile.length())
                         )
                     )
-                    notifyMediaScanner(targetFile)
-                    targetFile
+                    notifyMediaScanner(outFile)
+                    outFile
                 }
             } catch (t: Throwable) {
                 if (tempFile.exists()) tempFile.delete()
@@ -245,7 +236,10 @@ class DirectMediaDownloader(private val context: Context) {
         val supportedExtensions = setOf("mp4", "mkv", "webm", "mov", "mp3", "m4a", "opus", "aac", "wav", "flac")
         val audioExtensions = setOf("mp3", "m4a", "opus", "aac", "wav", "flac")
         val dirs = linkedSetOf<File>().apply {
-            add(getDownloadDirectory(DOWNLOAD_FOLDER_NAME))
+            add(getDownloadDirectory("downloads"))
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.let {
+                add(File(it, "downloads"))
+            }
             val publicDir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 DOWNLOAD_FOLDER_NAME
