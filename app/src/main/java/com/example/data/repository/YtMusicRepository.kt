@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.data.model.StreamMetadata
 import com.example.engine.InnerTubeAuth
 import com.example.engine.YouTubeAuthStore
+import com.example.engine.YtMusicRadio
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.pages.AlbumItem
@@ -200,7 +201,13 @@ class YtMusicRepository(
         }.onFailure { Log.w(TAG, "getArtist failed for '$channelId'", it) }
     }
 
-    // 5. Radio / Auto-Next Queue (related songs list)
+    // 5. Radio / Auto-Next Queue (direct /youtubei/v1/next RDAMVM radio + InnerTubeX fallback)
+    suspend fun fetchRadioSongs(videoId: String): List<StreamMetadata> = withContext(Dispatchers.IO) {
+        val cookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
+        YtMusicRadio.fetchSimilarSongs(videoId = videoId, cookie = cookie)
+            .map { it.toStreamMetadata() }
+    }
+
     suspend fun getWatchQueue(videoId: String): Result<WatchQueue> = withContext(Dispatchers.IO) {
         runCatching {
             ytMusic.watchQueue(videoId = videoId)

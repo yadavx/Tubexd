@@ -2402,36 +2402,92 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
             var browseIdForLyrics = activeLyricsBrowseId
             if (needRadio) {
-                val queueResult = ytMusicRepository.getWatchQueue(videoId)
-                queueResult.fold(
-                    onSuccess = { wq ->
+                // Primary: direct YouTube Music RDAMVM radio queue with optional auth cookie
+                val directRadioList = ytMusicRepository.fetchRadioSongs(videoId)
+                    .distinctBy { it.id }
+
+                if (directRadioList.isNotEmpty()) {
+                    lastLoadedRadioVideoId = videoId
+                    updateMusic {
+                        it.copy(
+                            radioQueue = if (appendToPlaybackQueue) {
+                                (it.radioQueue + directRadioList).distinctBy { entry -> entry.id }
+                            } else {
+                                directRadioList
+                            },
+                            isLoadingRadio = false,
+                            hasMoreRadio = false,
+                            radioError = null
+                        )
+                    }
+                    if (replacePlaybackQueue) {
+                        var updatedQueueSnapshot: List<StreamMetadata> = emptyList()
+                        var updatedIndexSnapshot = -1
+                        _uiState.update { state ->
+                            val active = state.activeMedia ?: return@update state
+                            val activeId = YtMusicRepository.extractVideoId(active.sourceUrl.ifBlank { active.id })
+                            if (activeId != videoId) return@update state
+                            val mergedQueue = (listOf(active.copy(isAudioOnly = true)) + directRadioList.filterNot { it.id == active.id })
+                            updatedQueueSnapshot = mergedQueue
+                            updatedIndexSnapshot = 0
+                            state.copy(
+                                playbackQueue = mergedQueue,
+                                currentQueueIndex = 0,
+                                queueSourceLabel = "Playing from Radio"
+                            )
+                        }
+                        if (updatedQueueSnapshot.size > 1) {
+                            preloadNextTrackInQueue(updatedQueueSnapshot, updatedIndexSnapshot, preferAudio = true)
+                        }
+                    } else if (appendToPlaybackQueue) {
+                        var updatedQueueSnapshot: List<StreamMetadata> = emptyList()
+                        var updatedIndexSnapshot = -1
+                        _uiState.update { state ->
+                            val existingIds = state.playbackQueue.map { it.id }.toSet()
+                            val fresh = directRadioList.filter { it.id !in existingIds }
+                            if (fresh.isEmpty()) return@update state
+                            val merged = state.playbackQueue + fresh
+                            updatedQueueSnapshot = merged
+                            updatedIndexSnapshot = state.currentQueueIndex
+                            state.copy(playbackQueue = merged)
+                        }
+                        if (updatedQueueSnapshot.size > updatedIndexSnapshot + 1) {
+                            preloadNextTrackInQueue(updatedQueueSnapshot, updatedIndexSnapshot, preferAudio = true)
+                        }
+                    }
+                } else {
+                    val queueResult = ytMusicRepository.getWatchQueue(videoId)
+                    val wq = queueResult.getOrNull()
+                    val wqList = wq?.items?.items
+                        ?.map { it.toStreamMetadata().copy(isAudioOnly = true) }
+                        ?.distinctBy { it.id }
+                        .orEmpty()
+
+                    if (wq != null && wqList.isNotEmpty()) {
                         lastLoadedRadioVideoId = videoId
                         musicQueueContinuation = wq.items.continuation
                         browseIdForLyrics = wq.lyricsBrowseId
                         activeLyricsBrowseId = wq.lyricsBrowseId
-                        val radioList = wq.items.items
-                            .map { it.toStreamMetadata().copy(isAudioOnly = true) }
-                            .distinctBy { it.id }
                         updateMusic {
                             it.copy(
                                 radioQueue = if (appendToPlaybackQueue) {
-                                    (it.radioQueue + radioList).distinctBy { entry -> entry.id }
+                                    (it.radioQueue + wqList).distinctBy { entry -> entry.id }
                                 } else {
-                                    radioList
+                                    wqList
                                 },
                                 isLoadingRadio = false,
                                 hasMoreRadio = wq.items.continuation != null,
-                                radioError = if (radioList.isEmpty()) "No related radio songs available." else null
+                                radioError = null
                             )
                         }
-                        if (replacePlaybackQueue && radioList.isNotEmpty()) {
+                        if (replacePlaybackQueue) {
                             var updatedQueueSnapshot: List<StreamMetadata> = emptyList()
                             var updatedIndexSnapshot = -1
                             _uiState.update { state ->
                                 val active = state.activeMedia ?: return@update state
                                 val activeId = YtMusicRepository.extractVideoId(active.sourceUrl.ifBlank { active.id })
                                 if (activeId != videoId) return@update state
-                                val mergedQueue = (listOf(active.copy(isAudioOnly = true)) + radioList.filterNot { it.id == active.id })
+                                val mergedQueue = (listOf(active.copy(isAudioOnly = true)) + wqList.filterNot { it.id == active.id })
                                 updatedQueueSnapshot = mergedQueue
                                 updatedIndexSnapshot = 0
                                 state.copy(
@@ -2443,12 +2499,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                             if (updatedQueueSnapshot.size > 1) {
                                 preloadNextTrackInQueue(updatedQueueSnapshot, updatedIndexSnapshot, preferAudio = true)
                             }
-                        } else if (appendToPlaybackQueue && radioList.isNotEmpty()) {
+                        } else if (appendToPlaybackQueue) {
                             var updatedQueueSnapshot: List<StreamMetadata> = emptyList()
                             var updatedIndexSnapshot = -1
                             _uiState.update { state ->
                                 val existingIds = state.playbackQueue.map { it.id }.toSet()
-                                val fresh = radioList.filter { it.id !in existingIds }
+                                val fresh = wqList.filter { it.id !in existingIds }
                                 if (fresh.isEmpty()) return@update state
                                 val merged = state.playbackQueue + fresh
                                 updatedQueueSnapshot = merged
@@ -2459,8 +2515,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 preloadNextTrackInQueue(updatedQueueSnapshot, updatedIndexSnapshot, preferAudio = true)
                             }
                         }
-                    },
-                    onFailure = { err ->
+                    } else {
+                        if (wq?.lyricsBrowseId != null) {
+                            browseIdForLyrics = wq.lyricsBrowseId
+                            activeLyricsBrowseId = wq.lyricsBrowseId
+                        }
                         val fallbackRelated = repository.fetchRelatedSongsWithNewPipe(videoId)
                         if (fallbackRelated.isNotEmpty()) {
                             lastLoadedRadioVideoId = videoId
@@ -2496,12 +2555,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 it.copy(
                                     isLoadingRadio = false,
                                     hasMoreRadio = false,
-                                    radioError = err.message ?: "Unable to load related songs."
+                                    radioError = queueResult.exceptionOrNull()?.message ?: "Unable to load related songs."
                                 )
                             }
                         }
                     }
-                )
+                }
             }
 
             if (needLyrics) {
