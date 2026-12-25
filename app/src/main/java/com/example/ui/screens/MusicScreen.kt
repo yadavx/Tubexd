@@ -78,6 +78,7 @@ import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
+import com.example.engine.YtAccountInfo
 import com.example.ui.MusicUiState
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
@@ -135,6 +136,7 @@ fun MusicScreen(
     onShuffleSongs: (List<SongItem>) -> Unit = {},
     onDownloadMedia: (StreamMetadata, FormatType) -> Unit,
     recentHistory: List<HistoryEntity> = emptyList(),
+    accountInfo: YtAccountInfo? = null,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -238,6 +240,7 @@ fun MusicScreen(
             else -> MusicHomeView(
                 state = musicState,
                 recentHistory = recentHistory,
+                accountInfo = accountInfo,
                 bottomContentPadding = bottomContentPadding,
                 onRefresh = {
                     when (musicState.musicSubTab) {
@@ -307,6 +310,7 @@ fun MusicScreen(
 private fun MusicHomeView(
     state: MusicUiState,
     recentHistory: List<HistoryEntity>,
+    accountInfo: YtAccountInfo?,
     bottomContentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
@@ -381,19 +385,45 @@ private fun MusicHomeView(
             )
             Spacer(modifier = Modifier.weight(1f))
             if (onOpenSettings != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("music_settings_button")
+                    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+                    if (avatarUrl != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onOpenSettings)
+                                .testTag("music_profile_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                                contentDescription = accountInfo.name.ifBlank { "YouTube account" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("music_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }

@@ -25,8 +25,10 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,8 +36,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -50,11 +55,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.AppPreferences
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import com.example.engine.YouTubeAuthStore
+import com.example.engine.YtAccountFetchResult
+import com.example.engine.YtAccountInfo
+import com.example.engine.fetchAndParseAccountInfo
+import com.example.ui.theme.toHdArtworkUrl
 
 private val GroupOuterRadius = 26.dp
 private val GroupInnerRadius = 8.dp
@@ -92,14 +102,54 @@ fun SettingsScreen(
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
     onOpenYouTubeLogin: () -> Unit = {},
     onYouTubeSignOut: () -> Unit = {},
+    onAccountInfoLoaded: (YtAccountInfo?) -> Unit = {},
     authRevision: Int = 0,
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var localAuthRefresh by remember { mutableIntStateOf(0) }
+    var profileRefreshTick by remember { mutableIntStateOf(0) }
     val isSignedIn = remember(authRevision, localAuthRefresh) {
         YouTubeAuthStore.isLoggedIn(context)
+    }
+    var accountInfo by remember(authRevision, localAuthRefresh) {
+        mutableStateOf(
+            if (isSignedIn) YouTubeAuthStore.getAccountInfo(context) else null
+        )
+    }
+    var isLoadingAccount by remember { mutableStateOf(false) }
+    var accountError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isSignedIn, authRevision, localAuthRefresh, profileRefreshTick) {
+        if (!isSignedIn) {
+            accountInfo = null
+            isLoadingAccount = false
+            accountError = null
+            onAccountInfoLoaded(null)
+            return@LaunchedEffect
+        }
+        val cookie = YouTubeAuthStore.getCookies(context)
+        if (cookie.isNullOrBlank()) {
+            accountInfo = null
+            isLoadingAccount = false
+            accountError = "Session missing — tap Sign in YouTube"
+            onAccountInfoLoaded(null)
+            return@LaunchedEffect
+        }
+        isLoadingAccount = true
+        accountError = null
+        when (val result = fetchAndParseAccountInfo(cookie)) {
+            is YtAccountFetchResult.Success -> {
+                accountInfo = result.info
+                YouTubeAuthStore.saveAccountInfo(context, result.info)
+                onAccountInfoLoaded(result.info)
+            }
+            is YtAccountFetchResult.Failure -> {
+                accountError = result.message
+            }
+        }
+        isLoadingAccount = false
     }
 
     Box(
@@ -265,35 +315,109 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                ExpressiveIconBadge(
-                                    icon = Icons.Rounded.AccountCircle,
-                                    containerColor = if (isSignedIn) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    iconTint = if (isSignedIn) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isSignedIn) "YouTube Connected" else "YouTube Account",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+                                if (isSignedIn && avatarUrl != null) {
+                                    AsyncImage(
+                                        model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                                        contentDescription = "YouTube profile photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
                                     )
-                                    Text(
-                                        text = if (isSignedIn) {
-                                            "Signed in — session saved on this device"
+                                } else {
+                                    ExpressiveIconBadge(
+                                        icon = Icons.Rounded.AccountCircle,
+                                        containerColor = if (isSignedIn) {
+                                            MaterialTheme.colorScheme.primaryContainer
                                         } else {
-                                            "Sign in to access your YouTube Music & restricted tracks"
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        iconTint = if (isSignedIn) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val displayName = when {
+                                        !isSignedIn -> "YouTube Account"
+                                        !accountInfo?.name.isNullOrBlank() -> accountInfo!!.name
+                                        isLoadingAccount -> "Loading profile..."
+                                        else -> "YouTube Connected"
+                                    }
+                                    val displaySub = when {
+                                        !isSignedIn -> "Sign in to access your YouTube Music & restricted tracks"
+                                        !accountInfo?.handle.isNullOrBlank() -> accountInfo!!.handle
+                                        accountError != null -> accountError!!
+                                        isLoadingAccount -> "Syncing profile from YouTube Music..."
+                                        else -> "Signed in — session saved on this device"
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isSignedIn && accountInfo != null) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "Connected",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = displaySub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (accountError != null && accountInfo?.handle.isNullOrBlank()) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isSignedIn) {
+                                    if (isLoadingAccount) {
+                                        Box(
+                                            modifier = Modifier.size(48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { profileRefreshTick++ },
+                                            modifier = Modifier.testTag("settings_youtube_refresh_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Refresh account info",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             Row(
@@ -324,6 +448,8 @@ fun SettingsScreen(
                                     OutlinedButton(
                                         onClick = {
                                             YouTubeAuthStore.clearCookies(context)
+                                            accountInfo = null
+                                            accountError = null
                                             localAuthRefresh++
                                             onYouTubeSignOut()
                                         },

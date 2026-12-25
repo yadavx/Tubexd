@@ -85,6 +85,10 @@ import com.example.data.local.DownloadEntity
 import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
+import com.example.engine.YouTubeAuthStore
+import com.example.engine.YtAccountFetchResult
+import com.example.engine.YtAccountInfo
+import com.example.engine.fetchAndParseAccountInfo
 import com.example.ui.components.DownloadOptionsSheet
 import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
@@ -114,7 +118,22 @@ fun StreamVaultApp(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showYouTubeLogin by remember { mutableStateOf(false) }
+    var loginIsRelogin by remember { mutableStateOf(false) }
     var authRevision by remember { mutableIntStateOf(0) }
+    var accountInfo by remember { mutableStateOf(YouTubeAuthStore.getAccountInfo(context)) }
+
+    LaunchedEffect(authRevision) {
+        val cookie = YouTubeAuthStore.getCookies(context)
+        if (cookie.isNullOrBlank()) {
+            accountInfo = null
+        } else {
+            val result = fetchAndParseAccountInfo(cookie)
+            if (result is YtAccountFetchResult.Success) {
+                accountInfo = result.info
+                YouTubeAuthStore.saveAccountInfo(context, result.info)
+            }
+        }
+    }
 
     // Request POST_NOTIFICATIONS on Android 13+ so background media controls appear
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -249,6 +268,7 @@ fun StreamVaultApp(
                             AppDestination.HOME -> MusicScreen(
                                 musicState = uiState.musicState,
                                 recentHistory = history,
+                                accountInfo = accountInfo,
                                 bottomContentPadding = bottomPad,
                                 onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
                                 onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
@@ -343,13 +363,19 @@ fun StreamVaultApp(
                                 bottomContentPadding = bottomPad,
                                 onSelectTheme = viewModel::setThemeMode,
                                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
-                                onOpenYouTubeLogin = { showYouTubeLogin = true },
+                                onOpenYouTubeLogin = {
+                                    loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
+                                    showYouTubeLogin = true
+                                },
                                 onYouTubeSignOut = {
+                                    accountInfo = null
                                     authRevision++
+                                    viewModel.loadMusicHome(forceRefresh = true)
                                     scope.launch {
                                         snackbarHostState.showSnackbar("Signed out of YouTube")
                                     }
                                 },
+                                onAccountInfoLoaded = { loaded -> accountInfo = loaded },
                                 authRevision = authRevision,
                                 onBack = { viewModel.selectDestination(AppDestination.HOME) }
                             )
@@ -499,11 +525,30 @@ fun StreamVaultApp(
             // Full-screen YouTube Sign-In WebView
             if (showYouTubeLogin) {
                 YouTubeLoginScreen(
+                    isRelogin = loginIsRelogin,
                     onLoginSuccess = {
                         showYouTubeLogin = false
                         authRevision++
+                        viewModel.loadMusicHome(forceRefresh = true)
                         scope.launch {
-                            snackbarHostState.showSnackbar("Signed in to YouTube")
+                            val cookie = YouTubeAuthStore.getCookies(context)
+                            val fetchedName = if (!cookie.isNullOrBlank()) {
+                                when (val res = fetchAndParseAccountInfo(cookie)) {
+                                    is YtAccountFetchResult.Success -> {
+                                        accountInfo = res.info
+                                        YouTubeAuthStore.saveAccountInfo(context, res.info)
+                                        res.info.name
+                                    }
+                                    is YtAccountFetchResult.Failure -> null
+                                }
+                            } else null
+                            snackbarHostState.showSnackbar(
+                                if (!fetchedName.isNullOrBlank()) {
+                                    "Signed in as $fetchedName"
+                                } else {
+                                    "Signed in to YouTube"
+                                }
+                            )
                         }
                     },
                     onBack = {

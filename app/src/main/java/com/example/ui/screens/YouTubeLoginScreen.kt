@@ -38,6 +38,7 @@ import com.example.engine.YouTubeAuthStore
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun YouTubeLoginScreen(
+    isRelogin: Boolean = false,
     onLoginSuccess: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -46,9 +47,14 @@ fun YouTubeLoginScreen(
     var isLoading by remember { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // Redirect back to music.youtube.com after login
-    val loginUrl =
-        "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/"
+    // Redirect back to music.youtube.com after login; use AccountChooser when re-logging in
+    val loginUrl = remember(isRelogin) {
+        if (isRelogin) {
+            "https://accounts.google.com/AccountChooser?service=youtube&continue=https://music.youtube.com/"
+        } else {
+            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/"
+        }
+    }
 
     BackHandler(onBack = onBack)
 
@@ -107,6 +113,35 @@ fun YouTubeLoginScreen(
                             cookieManager.setAcceptCookie(true)
                             cookieManager.setAcceptThirdPartyCookies(this, true)
 
+                            fun tryCaptureCookies(view: WebView?, url: String?) {
+                                if (hasFinished || url.isNullOrBlank()) return
+                                val host = runCatching { Uri.parse(url).host?.lowercase() }
+                                    .getOrNull()
+                                    ?: return
+
+                                // Ignore auth/consent intermediary hosts like accounts.youtube.com
+                                val isYouTubeAppHost = host == "music.youtube.com" ||
+                                    host == "www.youtube.com" ||
+                                    host == "m.youtube.com" ||
+                                    host == "youtube.com"
+                                if (!isYouTubeAppHost) return
+
+                                val mergedCookies = YouTubeAuthStore.mergeCookies(
+                                    cookieManager.getCookie("https://youtube.com"),
+                                    cookieManager.getCookie("https://www.youtube.com"),
+                                    cookieManager.getCookie("https://music.youtube.com")
+                                )
+                                if (mergedCookies.isBlank()) return
+
+                                // Require SAPISID / __Secure-*PAPISID so SAPISIDHASH succeeds
+                                if (YouTubeAuthStore.hasValidSapisid(mergedCookies)) {
+                                    hasFinished = true
+                                    cookieManager.flush()
+                                    YouTubeAuthStore.saveCookies(context, mergedCookies)
+                                    view?.post { onLoginSuccess() } ?: post { onLoginSuccess() }
+                                }
+                            }
+
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
@@ -126,32 +161,19 @@ fun YouTubeLoginScreen(
                                     isLoading = true
                                 }
 
+                                override fun doUpdateVisitedHistory(
+                                    view: WebView?,
+                                    url: String?,
+                                    isReload: Boolean
+                                ) {
+                                    super.doUpdateVisitedHistory(view, url, isReload)
+                                    tryCaptureCookies(view, url)
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     isLoading = false
-                                    if (hasFinished || url.isNullOrBlank()) return
-
-                                    val host = runCatching { Uri.parse(url).host?.lowercase() }
-                                        .getOrNull()
-                                        ?: return
-                                    val isOnYouTube = host == "youtube.com" ||
-                                        host.endsWith(".youtube.com")
-                                    if (!isOnYouTube) return
-
-                                    val ytCookies = cookieManager.getCookie("https://www.youtube.com")
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: cookieManager.getCookie("https://music.youtube.com")
-                                        ?: return
-
-                                    // Login complete hone par SAPISID ya __Secure-1PSID cookie milta hai
-                                    val loggedIn = ytCookies.contains("SAPISID=") ||
-                                        ytCookies.contains("__Secure-1PSID=")
-                                    if (loggedIn) {
-                                        hasFinished = true
-                                        cookieManager.flush()
-                                        YouTubeAuthStore.saveCookies(context, ytCookies)
-                                        post { onLoginSuccess() }
-                                    }
+                                    tryCaptureCookies(view, url)
                                 }
                             }
                             loadUrl(loginUrl)
