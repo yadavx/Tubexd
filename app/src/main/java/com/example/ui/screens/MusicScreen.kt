@@ -420,32 +420,12 @@ private fun MusicHomeView(
         animationSpec = tween(durationMillis = 220),
         label = "home_header_height"
     )
-    val headerTopInset = 116.dp
+    val headerTopInset = 128.dp
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var showAllListenAgain by remember { mutableStateOf(false) }
     val pullState = rememberPullToRefreshState()
-
-    // Auto-refresh on login or logout without flashing spinner on cold startup
-    val authVersion by YouTubeAuthStore.authVersion.collectAsState()
-    var lastAuthVersion by remember { mutableIntStateOf(authVersion) }
-    LaunchedEffect(authVersion) {
-        if (authVersion != lastAuthVersion) {
-            lastAuthVersion = authVersion
-            isRefreshing = true
-            try {
-                val cookie = YouTubeAuthStore.getCookies(context)
-                if (onPullRefreshSuspend != null) {
-                    onPullRefreshSuspend(state.musicSubTab, cookie, true)
-                } else {
-                    onRefresh()
-                }
-            } finally {
-                isRefreshing = false
-            }
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -702,102 +682,102 @@ private fun MusicHomeView(
         }
         }
 
-        // Full liquid glass frosted header extending from top edge through tag chips
-        val glassTopAlpha = if (isHeaderCollapsed) 0.78f else 0.64f
-        val glassMidAlpha = if (isHeaderCollapsed) 0.68f else 0.50f
-        val glassBottomAlpha = if (isHeaderCollapsed) 0.48f else 0.24f
-        val glassSurface = MaterialTheme.colorScheme.surfaceContainerHigh
-        Column(
+        // Solid island-style header with rounded bottom corners (no blur/frosted glass)
+        val headerCornerRadius by animateDpAsState(
+            targetValue = if (isHeaderCollapsed) 22.dp else 28.dp,
+            animationSpec = tween(durationMillis = 220),
+            label = "home_header_corner"
+        )
+        val headerSurfaceColor = if (isHeaderCollapsed) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
+        val headerShape = RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = headerCornerRadius,
+            bottomEnd = headerCornerRadius
+        )
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to glassSurface.copy(alpha = glassTopAlpha),
-                        0.55f to bgColor.copy(alpha = glassMidAlpha),
-                        0.88f to bgColor.copy(alpha = glassBottomAlpha),
-                        1.0f to Color.Transparent
-                    )
+                .testTag("home_island_header"),
+            shape = headerShape,
+            color = headerSurfaceColor,
+            shadowElevation = if (isHeaderCollapsed) 8.dp else 3.dp,
+            border = BorderStroke(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(
+                    alpha = if (isHeaderCollapsed) 0.55f else 0.35f
                 )
-                .padding(bottom = if (isHeaderCollapsed) 10.dp else 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        )
-                    )
             )
-            Row(
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 760.dp)
-                    .height(topRowHeight)
-                    .padding(start = 16.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = if (isHeaderCollapsed) 6.dp else 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "AS MUSIC",
-                    fontFamily = BrandFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = titleSizeSp.sp,
-                    letterSpacing = (-0.5).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onBackground,
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                        .testTag("home_app_title")
-                )
-                AnimatedVisibility(
-                    visible = !isHeaderCollapsed && onOpenSettings != null,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(150))
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .height(topRowHeight)
+                        .padding(start = 16.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Text(
+                        text = "AS MUSIC",
+                        fontFamily = BrandFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = titleSizeSp.sp,
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                            .testTag("home_app_title")
+                    )
+                    AnimatedVisibility(
+                        visible = !isHeaderCollapsed && onOpenSettings != null,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(150))
                     ) {
-                        HeaderProfileGreetingChip(
-                            accountInfo = accountInfo,
-                            onClick = { onOpenSettings?.invoke() }
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            shadowElevation = 4.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            IconButton(
-                                onClick = { onOpenSettings?.invoke() },
-                                modifier = Modifier.testTag("music_settings_button")
+                            HeaderProfileGreetingChip(
+                                accountInfo = accountInfo,
+                                onClick = { onOpenSettings?.invoke() }
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                shadowElevation = 2.dp,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
-                                Icon(
-                                    imageVector = AppIcons.Settings,
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
+                                IconButton(
+                                    onClick = { onOpenSettings?.invoke() },
+                                    modifier = Modifier.testTag("music_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Settings,
+                                        contentDescription = stringResource(R.string.cd_settings),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            AnimatedVisibility(
-                visible = !isHeaderCollapsed,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(200))
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                AnimatedVisibility(
+                    visible = !isHeaderCollapsed,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(200))
                 ) {
                     LazyRow(
                         modifier = Modifier
@@ -818,15 +798,23 @@ private fun MusicHomeView(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Surface(
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
-                                        shadowElevation = if (selected) 5.dp else 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        shadowElevation = if (selected) 3.dp else 0.dp,
                                         shape = CircleShape
                                     ) {
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                         )
                                     }
@@ -850,9 +838,9 @@ private fun MusicHomeView(
                                             color = when {
                                                 selected -> MaterialTheme.colorScheme.primary
                                                 chipAccent != null -> chipAccent.copy(alpha = 0.16f)
-                                                else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
+                                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
-                                            shadowElevation = if (selected) 4.dp else 0.5.dp,
+                                            shadowElevation = if (selected) 2.dp else 0.dp,
                                             border = if (!selected && chipAccent != null) {
                                                 BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
                                             } else null,
@@ -862,7 +850,11 @@ private fun MusicHomeView(
                                                 text = chip.title,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                             )
                                         }
@@ -871,10 +863,6 @@ private fun MusicHomeView(
                             }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.6.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
-                    )
                 }
             }
         }

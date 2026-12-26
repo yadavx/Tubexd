@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -75,9 +80,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -1105,7 +1113,7 @@ fun YtMusicBottomTabs(
 }
 
 @Composable
-private fun YtMusicUpNextTab(
+fun YtMusicUpNextTab(
     queue: List<StreamMetadata>,
     currentIndex: Int,
     autoPlay: Boolean,
@@ -1540,14 +1548,16 @@ private fun QueueTrackRow(
 }
 
 @Composable
-private fun YtMusicLyricsTab(
+fun YtMusicLyricsTab(
     lyricsData: MusicLyricsData,
     isLoadingLyrics: Boolean,
     currentPositionMs: Long,
     accentColor: Color,
     onSurfaceColor: Color,
     mutedTextColor: Color,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    isPlaying: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     when {
         isLoadingLyrics -> Box(
@@ -1577,6 +1587,18 @@ private fun YtMusicLyricsTab(
                     currentPositionMs >= line.startMillis
                 }.coerceAtLeast(0)
             }
+            val glowTransition = rememberInfiniteTransition(label = "lyric_active_glow")
+            val pulseGlow by glowTransition.animateFloat(
+                initialValue = 0.22f,
+                targetValue = 0.42f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "lyric_glow_pulse"
+            )
+            val effectiveGlow = if (isPlaying) pulseGlow else 0.16f
+
             LaunchedEffect(activeIndex) {
                 if (activeIndex >= 0 && syncedLines.isNotEmpty()) {
                     listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
@@ -1584,9 +1606,9 @@ private fun YtMusicLyricsTab(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 itemsIndexed(
                     items = syncedLines,
@@ -1594,11 +1616,11 @@ private fun YtMusicLyricsTab(
                 ) { index, line ->
                     val isActive = index == activeIndex
                     val isPast = index < activeIndex
-                    val targetScale = if (isActive) 1.05f else 0.96f
+                    val targetScale = if (isActive) 1.06f else 0.96f
                     val targetAlpha = when {
                         isActive -> 1f
-                        isPast -> 0.50f
-                        else -> 0.36f
+                        isPast -> 0.44f
+                        else -> 0.34f
                     }
                     val targetOffsetY = when {
                         isActive -> 0f
@@ -1629,28 +1651,58 @@ private fun YtMusicLyricsTab(
                         label = "lyric_color_$index"
                     )
 
-                    Text(
-                        text = line.text.ifBlank { "♪" },
-                        style = if (isActive) {
-                            MaterialTheme.typography.headlineSmall
-                        } else {
-                            MaterialTheme.typography.titleLarge
-                        },
-                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        color = lineColor,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer {
-                                scaleX = lineScale
-                                scaleY = lineScale
-                                alpha = lineAlpha
-                                translationY = lineOffsetY
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                            }
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { onSeekTo(line.startMillis) }
-                            .padding(vertical = 4.dp)
-                    )
+                            .then(
+                                if (isActive) {
+                                    Modifier.background(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                accentColor.copy(alpha = effectiveGlow * 0.55f),
+                                                accentColor.copy(alpha = effectiveGlow * 0.22f),
+                                                Color.Transparent
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(
+                                horizontal = if (isActive) 14.dp else 4.dp,
+                                vertical = if (isActive) 10.dp else 4.dp
+                            )
+                    ) {
+                        Text(
+                            text = line.text.ifBlank { "♪" },
+                            style = if (isActive) {
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    shadow = Shadow(
+                                        color = accentColor.copy(alpha = if (isPlaying) 0.72f else 0.35f),
+                                        offset = Offset.Zero,
+                                        blurRadius = 26f
+                                    )
+                                )
+                            } else {
+                                MaterialTheme.typography.titleLarge
+                            },
+                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = lineColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    alpha = lineAlpha
+                                    translationY = lineOffsetY
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                }
+                        )
+                    }
                 }
             }
         }

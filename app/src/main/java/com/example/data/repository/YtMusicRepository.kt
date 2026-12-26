@@ -7,6 +7,7 @@ import com.example.engine.InnerTubeAuth
 import com.example.engine.LrcLibClient
 import com.example.engine.LrcLine
 import com.example.engine.YouTubeAuthStore
+import com.example.engine.YtMusicHomeFetcher
 import com.example.engine.YtMusicRadio
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
@@ -46,6 +47,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.Closeable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 data class MusicLyricsData(
@@ -117,10 +120,86 @@ class YtMusicRepository(
         }
     }
 
-    // 1. All YouTube Music Home Shelves (India localized: Quick Picks, Trending, Recommended Albums/Playlists)
+    // 1. All YouTube Music Home Shelves (Personalized Quick Picks, Listen again, Trending, Albums/Playlists)
     suspend fun getHome(params: String? = null): Result<BrowsePage> = withContext(Dispatchers.IO) {
         runCatching {
-            ytMusic.home(params)
+            val cookie = appContext?.let { YouTubeAuthStore.getCookies(it) }
+            val hasAuth = YouTubeAuthStore.hasValidSapisid(cookie)
+
+            val (primaryResult, directFeed) = coroutineScope {
+                val primaryDeferred = async {
+                    runCatching { ytMusic.home(params) }
+                }
+                val directDeferred = async {
+                    if (hasAuth) {
+                        YtMusicHomeFetcher.fetchHomeShelves(
+                            cookie = cookie,
+                            params = params,
+                            gl = INDIA_COUNTRY_CODE,
+                            hl = DEFAULT_LANGUAGE
+                        )
+                    } else {
+                        null
+                    }
+                }
+                primaryDeferred.await() to directDeferred.await()
+            }
+
+            val fallbackFeed = if (directFeed == null && primaryResult.getOrNull()?.sections.isNullOrEmpty()) {
+                YtMusicHomeFetcher.fetchHomeShelves(
+                    cookie = cookie,
+                    params = params,
+                    gl = INDIA_COUNTRY_CODE,
+                    hl = DEFAULT_LANGUAGE
+                )
+            } else {
+                directFeed
+            }
+
+            val primaryPage = primaryResult.getOrNull()
+            val directSections = fallbackFeed?.sections.orEmpty()
+            val primarySections = primaryPage?.sections.orEmpty()
+
+            if (primaryPage == null && directSections.isEmpty()) {
+                throw (primaryResult.exceptionOrNull() ?: IllegalStateException("Unable to load YouTube Music home."))
+            }
+
+            // Merge personalized authenticated shelves first, deduplicating by title
+            val mergedSections = buildList {
+                val seenTitles = mutableSetOf<String>()
+                if (hasAuth) {
+                    for (sec in directSections) {
+                        val key = sec.title?.trim()?.lowercase().orEmpty()
+                        if (sec.items.isNotEmpty() && (key.isEmpty() || seenTitles.add(key))) {
+                            add(sec)
+                        }
+                    }
+                }
+                for (sec in primarySections) {
+                    val key = sec.title?.trim()?.lowercase().orEmpty()
+                    if (sec.items.isNotEmpty() && (key.isEmpty() || seenTitles.add(key))) {
+                        add(sec)
+                    }
+                }
+                if (!hasAuth && isEmpty()) {
+                    addAll(directSections.filter { it.items.isNotEmpty() })
+                }
+            }
+
+            val mergedChips = when {
+                !primaryPage?.chips.isNullOrEmpty() -> primaryPage!!.chips
+                else -> fallbackFeed?.chips.orEmpty()
+            }
+
+            primaryPage?.copy(
+                chips = mergedChips,
+                sections = mergedSections
+            ) ?: BrowsePage(
+                title = "Home",
+                chips = mergedChips,
+                sections = mergedSections,
+                continuation = null
+            )
         }.onFailure { Log.w(TAG, "getHome failed", it) }
     }
 

@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import androidx.core.content.ContextCompat
@@ -419,6 +420,8 @@ fun StreamVaultApp(
                                 onPlayOffline = viewModel::playOfflineDownload,
                                 onPlayLocalFile = viewModel::playLocalMediaFile,
                                 onCancelDownload = viewModel::cancelDownload,
+                                onCancelAllDownloads = viewModel::cancelAllDownloads,
+                                onPlayAllOffline = { list, shuffle -> viewModel.playOfflineQueue(list, 0, shuffle) },
                                 onRetryDownload = viewModel::retryDownload,
                                 onDeleteDownload = viewModel::deleteDownload,
                                 onDeleteLocalFile = viewModel::deleteLocalMediaFile,
@@ -762,7 +765,7 @@ private fun AppBottomNavBar(
                 if (showIndicator) {
                     Box(
                         modifier = Modifier
-                            .offset(x = indicatorOffset)
+                            .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
                             .width(tabWidth)
                             .fillMaxHeight()
                             .clip(CircleShape)

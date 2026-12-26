@@ -1,9 +1,14 @@
 name: Build Signed Release APK
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asmusic-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -19,24 +24,27 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Decode Keystore
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode and verify keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "ERROR: KEYSTORE_BASE64 secret empty hai!"
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/release.jks"
-          ls -lh "${{ github.workspace }}/release.jks"
-
-      - name: Verify Keystore
-        env:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           K_ALIAS: ${{ secrets.KEY_ALIAS }}
+          K_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
-          keytool -list -keystore "${{ github.workspace }}/release.jks" -storepass "$KS_PASS" -alias "$K_ALIAS"
-          echo "Keystore aur Alias dono bilkul sahi hain!"
+          set -euo pipefail
+          for var in KEYSTORE_B64 KS_PASS K_ALIAS K_PASS; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required GitHub Secret for signing: $var"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -alias "$K_ALIAS" > /dev/null
+          echo "Keystore and alias verified successfully."
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -48,7 +56,7 @@ jobs:
           K_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="${{ github.workspace }}/release.jks" \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$KS_PASS" \
             -Pandroid.injected.signing.key.alias="$K_ALIAS" \
             -Pandroid.injected.signing.key.password="$K_PASS"
@@ -59,7 +67,8 @@ jobs:
           name: signed-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 30
 
       - name: Cleanup Keystore
         if: always()
-        run: rm -f "${{ github.workspace }}/release.jks"
+        run: rm -f "$RUNNER_TEMP/release.jks"

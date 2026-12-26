@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -105,6 +109,7 @@ private sealed interface DeleteTarget {
  * - Active downloads show only artwork, title, progress bar, and percentage.
  * - Completed and interrupted items render as compact flat single rows.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
@@ -123,10 +128,13 @@ fun DownloadsScreen(
     onDelete: (DownloadEntity) -> Unit,
     onDeleteLocalFile: (LocalMediaFile) -> Unit,
     onGoDiscover: () -> Unit,
+    onPlayAllOffline: (List<DownloadEntity>, Boolean) -> Unit = { _, _ -> },
+    onCancelAll: (() -> Unit)? = null,
     embedded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
+    var activeActionTarget by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val activeItems = remember(downloads) {
         downloads.filter {
@@ -182,24 +190,164 @@ fun DownloadsScreen(
                 }
             }
 
-            // Active Downloading Rows (grouped M3 Expressive start/end rounding)
+            // Active Downloading Rows (grouped M3 Expressive start/end rounding + Stop All)
             if (activeItems.isNotEmpty()) {
                 item(key = "hdr_active") {
-                    SlimSectionLabel(title = "Downloading", count = activeItems.size)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 2.dp, start = 4.dp, end = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Downloading",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = activeItems.size.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (onCancelAll != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onCancelAll() }
+                                    .testTag("downloads_cancel_all_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Stop,
+                                        contentDescription = "Stop all downloads",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Stop all",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 itemsIndexed(items = activeItems, key = { _, it -> "act_${it.processId}" }) { idx, item ->
                     SlimActiveDownloadRow(
                         entity = item,
                         shape = downloadsGroupedShape(idx, activeItems.size),
-                        onCancel = { onCancel(item.processId) }
+                        onCancel = { onCancel(item.processId) },
+                        onLongClick = { activeActionTarget = item }
                     )
                 }
             }
 
-            // Completed Rows (grouped M3 Expressive start/end rounding)
+            // Completed Rows (grouped M3 Expressive start/end rounding + small Play All & Shuffle)
             if (completedEntries.isNotEmpty()) {
+                val trackedCompleted = completedEntries
+                    .filterIsInstance<SavedMediaEntry.Tracked>()
+                    .map { it.entity }
                 item(key = "hdr_saved") {
-                    SlimSectionLabel(title = "Downloaded", count = completedEntries.size)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp, start = 4.dp, end = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Downloaded",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = completedEntries.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (trackedCompleted.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onPlayAllOffline(trackedCompleted, false) }
+                                        .testTag("downloads_play_all_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.PlayArrow,
+                                            contentDescription = "Play all downloads",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Play",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onPlayAllOffline(trackedCompleted, true) }
+                                        .testTag("downloads_shuffle_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AppIcons.Shuffle,
+                                            contentDescription = "Shuffle downloads",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 itemsIndexed(items = completedEntries, key = { _, it -> it.stableKey }) { idx, entry ->
                     val shape = downloadsGroupedShape(idx, completedEntries.size)
@@ -211,6 +359,7 @@ fun DownloadsScreen(
                             isAudio = entry.isAudio,
                             shape = shape,
                             onClick = { onPlayOffline(entry.entity) },
+                            onLongClick = { pendingDelete = DeleteTarget.TrackedDownload(entry.entity) },
                             onDelete = { pendingDelete = DeleteTarget.TrackedDownload(entry.entity) }
                         )
 
@@ -221,6 +370,7 @@ fun DownloadsScreen(
                             isAudio = entry.isAudio,
                             shape = shape,
                             onClick = { onPlayLocalFile(entry.file) },
+                            onLongClick = { pendingDelete = DeleteTarget.DiskFile(entry.file) },
                             onDelete = { pendingDelete = DeleteTarget.DiskFile(entry.file) }
                         )
                     }
@@ -321,6 +471,49 @@ fun DownloadsScreen(
             }
         )
     }
+
+    activeActionTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { activeActionTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Manage active download") },
+            text = {
+                Text(
+                    "\"${target.title}\" is downloading right now. Stop this download or stop all active downloads?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onCancel(target.processId)
+                        activeActionTarget = null
+                    },
+                    modifier = Modifier.testTag("hold_cancel_single_download")
+                ) {
+                    Text("Stop this", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (onCancelAll != null && activeItems.size > 1) {
+                        TextButton(
+                            onClick = {
+                                onCancelAll()
+                                activeActionTarget = null
+                            },
+                            modifier = Modifier.testTag("hold_cancel_all_downloads")
+                        ) {
+                            Text("Stop all", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { activeActionTarget = null }) {
+                        Text("Keep")
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -357,11 +550,13 @@ private fun downloadsGroupedShape(index: Int, count: Int): RoundedCornerShape {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SlimActiveDownloadRow(
     entity: DownloadEntity,
     shape: RoundedCornerShape,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val isAudio = entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name
     val percent = entity.progressPercent.coerceIn(0f, 100f)
@@ -373,6 +568,11 @@ private fun SlimActiveDownloadRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = onLongClick
+            )
             .testTag("active_download_card"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape
@@ -439,6 +639,7 @@ private fun SlimActiveDownloadRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SlimMediaRow(
     title: String,
@@ -447,13 +648,17 @@ private fun SlimMediaRow(
     isAudio: Boolean,
     shape: RoundedCornerShape,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("completed_media_card"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape

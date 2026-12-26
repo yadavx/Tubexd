@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,18 +12,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
@@ -35,6 +44,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Verified
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,11 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.components.AppIcons
 import com.example.data.model.AppPreferences
 import com.example.data.model.AudioQualityPreset
 import com.example.data.model.ThemeMode
@@ -677,6 +690,271 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            // Developer Credit Group (M3 Expressive luxury spotlight + grouped link rows)
+            item(key = "group_developer_credit") {
+                val openExternalUrl: (String) -> Unit = { url ->
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }
+                }
+                ExpressiveSettingsGroup(label = "Developer Credit") {
+                    // Hero Creator Banner
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // Overlapping Dual Developer DP Avatars
+                                Box(modifier = Modifier.width(68.dp).height(44.dp)) {
+                                    Image(
+                                        painter = painterResource(R.drawable.dev_dp_yadavxahir),
+                                        contentDescription = "Yadav X Ahir avatar",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    )
+                                    Image(
+                                        painter = painterResource(R.drawable.dev_dp_ashish),
+                                        contentDescription = "Ashish Ahir avatar",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .offset(x = 24.dp)
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = "CREATORS",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.5.sp,
+                                                letterSpacing = 0.8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Yadav X Ahir · Ashish",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Design, UI & Engineering · AS MUSIC",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Telegram Link Row (623 avatar)
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                        DeveloperSocialRow(
+                            avatarRes = R.drawable.dev_dp_yadavxahir,
+                            avatarContentDescription = "YADAVXAHIR Telegram DP",
+                            socialIcon = AppIcons.Telegram,
+                            socialBadgeColor = MaterialTheme.colorScheme.primaryContainer,
+                            socialIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            handle = "@YADAVXAHIR",
+                            platform = "Telegram",
+                            subtitle = "t.me/YADAVXAHIR",
+                            testTag = "dev_credit_telegram",
+                            onClick = { openExternalUrl("https://t.me/YADAVXAHIR") }
+                        )
+                    }
+
+                    // Instagram Link Row (8202 avatar)
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                        DeveloperSocialRow(
+                            avatarRes = R.drawable.dev_dp_ashish,
+                            avatarContentDescription = "ashish_ahir_br08 Instagram DP",
+                            socialIcon = AppIcons.Instagram,
+                            socialBadgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            socialIconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            handle = "@ashish_ahir_br08",
+                            platform = "Instagram",
+                            subtitle = "instagram.com/_ashish_ahir_br08",
+                            testTag = "dev_credit_instagram",
+                            onClick = {
+                                openExternalUrl("https://www.instagram.com/_ashish_ahir_br08?gwpx=MW4xYTludnQ2NHF0NA==")
+                            }
+                        )
+                    }
+
+                    // GitHub Link Row (623 avatar)
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                        DeveloperSocialRow(
+                            avatarRes = R.drawable.dev_dp_yadavxahir,
+                            avatarContentDescription = "Dev0yadavx GitHub DP",
+                            socialIcon = AppIcons.GitHub,
+                            socialBadgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                            socialIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            handle = "Dev0yadavx",
+                            platform = "GitHub",
+                            subtitle = "github.com/Dev0Yadavx",
+                            testTag = "dev_credit_github",
+                            onClick = { openExternalUrl("https://github.com/Dev0Yadavx?tab=repositories") }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperSocialRow(
+    avatarRes: Int,
+    avatarContentDescription: String,
+    socialIcon: ImageVector,
+    socialBadgeColor: Color,
+    socialIconTint: Color,
+    handle: String,
+    platform: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Small circular DP with crisp overlapping platform icon badge
+        Box(modifier = Modifier.size(46.dp)) {
+            Image(
+                painter = painterResource(avatarRes),
+                contentDescription = avatarContentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(42.dp)
+                    .align(Alignment.TopStart)
+                    .clip(CircleShape)
+                    .border(
+                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        CircleShape
+                    )
+            )
+            Surface(
+                shape = CircleShape,
+                color = socialBadgeColor,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surfaceContainer),
+                modifier = Modifier
+                    .size(20.dp)
+                    .align(Alignment.BottomEnd)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = socialIcon,
+                        contentDescription = platform,
+                        tint = socialIconTint,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = handle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = socialIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "$platform · $subtitle",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = AppIcons.OpenInNew,
+                    contentDescription = "Open $platform",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.app.Application
+import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.util.UnstableApi
 import com.example.MyApp
 import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
@@ -25,6 +27,7 @@ import com.example.data.repository.NewPipeRepository
 import com.example.data.repository.PagedFeedResult
 import com.example.data.repository.YtMusicRepository
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
+import com.example.engine.YouTubeAuthStore
 import com.example.engine.YouTubeCookieManager
 import com.example.player.EqPreset
 import com.example.player.EqualizerController
@@ -265,6 +268,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 updateMusic { it.copy(searchHistory = historyItems) }
             }
         }
+        viewModelScope.launch {
+            YouTubeAuthStore.authVersion.drop(1).collect {
+                loadMusicHome(forceRefresh = true)
+            }
+        }
         // Wire background MediaStyle notification controls to live player & queue
         MediaPlaybackBridge.onPlayPause = { playerController.togglePlayPause() }
         MediaPlaybackBridge.onNext = { playNextInQueue() }
@@ -273,19 +281,14 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         MediaPlaybackBridge.onStop = { closePlayer() }
 
         // Attach hardware/software Equalizer as soon as ExoPlayer acquires an audio session
-        playerController.exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (audioSessionId > 0) equalizerController.attachToSession(audioSessionId)
-            }
-        })
+        attachEqualizerListener()
         viewModelScope.launch {
             var lastSyncKey = ""
             var lastSyncTimeMs = 0L
             while (true) {
                 val media = _uiState.value.activeMedia
                 if (media != null) {
-                    val sid = playerController.exoPlayer.audioSessionId
-                    if (sid > 0) equalizerController.attachToSession(sid)
+                    syncEqualizerSession()
                     playerController.syncProgress()
                     val pState = playerController.state.value
                     val key = "${media.sourceUrl}|${pState.isPlaying}|${pState.isBuffering}|${_uiState.value.queueSourceLabel}"
@@ -405,6 +408,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             }
             loadMusicHome(silentRefresh = cachedHome != null)
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun attachEqualizerListener() {
+        playerController.exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId > 0) equalizerController.attachToSession(audioSessionId)
+            }
+        })
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun syncEqualizerSession() {
+        val sid = playerController.exoPlayer.audioSessionId
+        if (sid > 0) equalizerController.attachToSession(sid)
     }
 
     private val http403RetriedUrls = mutableSetOf<String>()
@@ -1660,6 +1678,43 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         playOfflineMetadata(metadata)
     }
 
+    fun playOfflineQueue(
+        entities: List<DownloadEntity>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false
+    ) {
+        val valid = entities.filter { !it.filePath.isNullOrBlank() }
+        if (valid.isEmpty()) {
+            _events.tryEmit("No playable offline downloads found.")
+            return
+        }
+        val mapped = valid.map { entity ->
+            StreamMetadata(
+                id = entity.processId,
+                sourceUrl = entity.videoUrl,
+                localFilePath = entity.filePath,
+                title = entity.title,
+                uploader = entity.uploader,
+                thumbnailUrl = entity.thumbnailUrl,
+                durationSec = entity.durationSec,
+                isAudioOnly = entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name,
+                fileSizeLabel = if (entity.fileSizeBytes > 0) FormatUtils.formatBytes(entity.fileSizeBytes) else null
+            )
+        }
+        val ordered = if (shuffle) mapped.shuffled() else mapped
+        val targetIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val first = ordered[targetIndex]
+        _uiState.update {
+            it.copy(
+                playbackQueue = ordered,
+                currentQueueIndex = targetIndex,
+                isShuffleEnabled = shuffle,
+                queueSourceLabel = if (shuffle) "Downloads (Shuffle)" else "Downloads"
+            )
+        }
+        playOfflineMetadata(first, queue = ordered)
+    }
+
     fun playLocalMediaFile(file: LocalMediaFile) {
         val metadata = StreamMetadata(
             id = file.absolutePath.hashCode().toString(),
@@ -1876,6 +1931,17 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     fun cancelDownload(processId: String) {
         repository.cancelDownload(processId)
         _events.tryEmit("Download cancelled")
+    }
+
+    fun cancelAllDownloads() {
+        val active = allDownloads.value.filter {
+            it.status == DownloadStatus.QUEUED.name ||
+                it.status == DownloadStatus.DOWNLOADING.name ||
+                it.status == DownloadStatus.PROCESSING.name
+        }
+        if (active.isEmpty()) return
+        active.forEach { repository.cancelDownload(it.processId) }
+        _events.tryEmit(if (active.size == 1) "Download stopped" else "${active.size} downloads stopped")
     }
 
     fun retryDownload(entity: DownloadEntity) {
