@@ -9,22 +9,26 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.example.engine.YouTubeAuthStore
 import java.io.File
 
 /**
- * Shared Media3 ExoPlayer factory providing:
- * - Process-wide 100 MB LRU disk chunk cache ("media_chunks")
- * - Fast HTTP DataSource with 5s connect / 8s read timeouts
+ * Shared Media3 ExoPlayer & DownloadManager factory providing:
+ * - Cookie-aware DefaultHttpDataSource.Factory (with cross-protocol redirects & Android 14 UA)
+ * - Persistent non-evicting offline Download cache ("media3_downloads")
+ * - Process-wide 100 MB LRU streaming chunk cache ("media_chunks")
  * - Low-latency LoadControl (250ms initial playback, 1s rebuffer resume, 10s-50s buffer)
  */
 @OptIn(UnstableApi::class)
 object MediaPlaybackFactory {
 
     private const val CACHE_DIR_NAME = "media_chunks"
+    private const val DOWNLOAD_CACHE_DIR_NAME = "media3_downloads"
     private const val MAX_CACHE_BYTES = 100L * 1024L * 1024L // 100 MB LRU cache
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
 
@@ -32,7 +36,20 @@ object MediaPlaybackFactory {
     private var cacheInstance: SimpleCache? = null
 
     @Volatile
+    private var downloadCacheInstance: SimpleCache? = null
+
+    @Volatile
     private var databaseProviderInstance: StandaloneDatabaseProvider? = null
+
+    fun getDatabaseProvider(context: Context): StandaloneDatabaseProvider {
+        val existing = databaseProviderInstance
+        if (existing != null) return existing
+        return synchronized(this) {
+            databaseProviderInstance
+                ?: StandaloneDatabaseProvider(context.applicationContext)
+                    .also { databaseProviderInstance = it }
+        }
+    }
 
     fun getMediaCache(context: Context): SimpleCache {
         val existing = cacheInstance
@@ -41,15 +58,49 @@ object MediaPlaybackFactory {
             cacheInstance ?: run {
                 val appContext = context.applicationContext
                 val cacheDir = File(appContext.cacheDir, CACHE_DIR_NAME)
-                val dbProvider = databaseProviderInstance
-                    ?: StandaloneDatabaseProvider(appContext).also { databaseProviderInstance = it }
                 SimpleCache(
                     cacheDir,
                     LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
-                    dbProvider
+                    getDatabaseProvider(appContext)
                 ).also { cacheInstance = it }
             }
         }
+    }
+
+    /**
+     * Non-evicting offline cache dedicated to songs saved via MusicDownloadService.
+     */
+    fun getDownloadCache(context: Context): SimpleCache {
+        val existing = downloadCacheInstance
+        if (existing != null) return existing
+        return synchronized(this) {
+            downloadCacheInstance ?: run {
+                val appContext = context.applicationContext
+                val downloadDir = File(appContext.filesDir, DOWNLOAD_CACHE_DIR_NAME)
+                    .apply { if (!exists()) mkdirs() }
+                SimpleCache(
+                    downloadDir,
+                    NoOpCacheEvictor(),
+                    getDatabaseProvider(appContext)
+                ).also { downloadCacheInstance = it }
+            }
+        }
+    }
+
+    fun createCookieHttpDataSourceFactory(
+        context: Context,
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 15_000
+    ): DefaultHttpDataSource.Factory {
+        val appContext = context.applicationContext
+        val headers = mutableMapOf<String, String>()
+        YouTubeAuthStore.getCookies(appContext)?.let { headers["Cookie"] = it }
+        return DefaultHttpDataSource.Factory()
+            .setUserAgent(USER_AGENT)
+            .setDefaultRequestProperties(headers)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(connectTimeoutMs)
+            .setReadTimeoutMs(readTimeoutMs)
     }
 
     fun createHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
@@ -61,10 +112,23 @@ object MediaPlaybackFactory {
     }
 
     fun createCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
-        val cache = getMediaCache(context)
+        val appContext = context.applicationContext
+        val streamingCacheFactory = CacheDataSource.Factory()
+            .setCache(getMediaCache(appContext))
+            .setUpstreamDataSourceFactory(
+                createCookieHttpDataSourceFactory(
+                    context = appContext,
+                    connectTimeoutMs = 5_000,
+                    readTimeoutMs = 8_000
+                )
+            )
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+        // Check persistent offline download cache first (read-only so playback never modifies downloads)
         return CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(createHttpDataSourceFactory())
+            .setCache(getDownloadCache(appContext))
+            .setUpstreamDataSourceFactory(streamingCacheFactory)
+            .setCacheWriteDataSinkFactory(null)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 

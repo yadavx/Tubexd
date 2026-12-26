@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,8 +41,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Person
@@ -52,33 +55,50 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -92,8 +112,10 @@ import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
+import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtAccountInfo
 import com.example.ui.MusicUiState
+import com.example.ui.components.AppIcons
 import com.example.ui.components.MusicHomeSkeleton
 import com.example.ui.components.MusicListSkeleton
 import com.example.ui.theme.AlbumMaskShape
@@ -123,6 +145,7 @@ fun MusicScreen(
     musicState: MusicUiState,
     bottomContentPadding: PaddingValues,
     onRefreshHome: () -> Unit,
+    onPullRefreshSuspend: (suspend (subTab: Int, cookie: String?, forceRefresh: Boolean) -> Unit)? = null,
     onLoadMoreHome: () -> Unit,
     onSelectChip: (String?) -> Unit,
     onOpenSearch: () -> Unit,
@@ -155,6 +178,8 @@ fun MusicScreen(
     onRetryBrowsePage: () -> Unit = {},
     onShuffleSongs: (List<SongItem>) -> Unit = {},
     onDownloadMedia: (StreamMetadata, FormatType) -> Unit,
+    onDownloadSongs: (List<SongItem>) -> Unit = {},
+    onSaveCollectionAsPlaylist: (String, List<SongItem>) -> Unit = { _, _ -> },
     recentHistory: List<HistoryEntity> = emptyList(),
     accountInfo: YtAccountInfo? = null,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
@@ -200,6 +225,8 @@ fun MusicScreen(
                 onPlaySong = onPlaySong,
                 onStartRadio = onStartRadio,
                 onOpenArtist = onOpenArtist,
+                onDownloadAll = onDownloadSongs,
+                onSaveAsPlaylist = onSaveCollectionAsPlaylist,
                 onSongMore = { sheetSong = it }
             )
 
@@ -213,6 +240,8 @@ fun MusicScreen(
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
                 },
+                onDownloadAll = onDownloadSongs,
+                onSaveAsPlaylist = onSaveCollectionAsPlaylist,
                 onSongMore = { sheetSong = it }
             )
 
@@ -227,6 +256,8 @@ fun MusicScreen(
                 },
                 onShuffle = onShuffleSongs,
                 onStartRadio = onStartRadio,
+                onDownloadAll = onDownloadSongs,
+                onSaveAsPlaylist = onSaveCollectionAsPlaylist,
                 onOpenBrowseLink = onOpenBrowseLink,
                 onSongMore = { sheetSong = it }
             )
@@ -241,6 +272,8 @@ fun MusicScreen(
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
                 },
+                onDownloadAll = onDownloadSongs,
+                onSaveAsPlaylist = onSaveCollectionAsPlaylist,
                 onSongMore = { sheetSong = it }
             )
 
@@ -271,6 +304,7 @@ fun MusicScreen(
                         else -> onRefreshHome()
                     }
                 },
+                onPullRefreshSuspend = onPullRefreshSuspend,
                 onLoadMore = onLoadMoreHome,
                 onSelectSubTab = onSelectSubTab,
                 onSelectChip = onSelectChip,
@@ -328,6 +362,7 @@ fun MusicScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MusicHomeView(
     state: MusicUiState,
@@ -335,6 +370,7 @@ private fun MusicHomeView(
     accountInfo: YtAccountInfo?,
     bottomContentPadding: PaddingValues,
     onRefresh: () -> Unit,
+    onPullRefreshSuspend: (suspend (subTab: Int, cookie: String?, forceRefresh: Boolean) -> Unit)?,
     onLoadMore: () -> Unit,
     onSelectSubTab: (Int) -> Unit,
     onSelectChip: (String?) -> Unit,
@@ -385,6 +421,31 @@ private fun MusicHomeView(
         label = "home_header_height"
     )
     val headerTopInset = 116.dp
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isRefreshing by remember { mutableStateOf(false) }
+    var showAllListenAgain by remember { mutableStateOf(false) }
+    val pullState = rememberPullToRefreshState()
+
+    // Auto-refresh on login or logout without flashing spinner on cold startup
+    val authVersion by YouTubeAuthStore.authVersion.collectAsState()
+    var lastAuthVersion by remember { mutableIntStateOf(authVersion) }
+    LaunchedEffect(authVersion) {
+        if (authVersion != lastAuthVersion) {
+            lastAuthVersion = authVersion
+            isRefreshing = true
+            try {
+                val cookie = YouTubeAuthStore.getCookies(context)
+                if (onPullRefreshSuspend != null) {
+                    onPullRefreshSuspend(state.musicSubTab, cookie, true)
+                } else {
+                    onRefresh()
+                }
+            } finally {
+                isRefreshing = false
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -392,6 +453,38 @@ private fun MusicHomeView(
             .background(bgColor),
         contentAlignment = Alignment.TopCenter
     ) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            state = pullState,
+            onRefresh = {
+                if (isRefreshing) return@PullToRefreshBox
+                scope.launch {
+                    isRefreshing = true
+                    try {
+                        val cookie = YouTubeAuthStore.getCookies(context)
+                        if (onPullRefreshSuspend != null) {
+                            onPullRefreshSuspend(state.musicSubTab, cookie, true)
+                        } else {
+                            onRefresh()
+                        }
+                    } finally {
+                        isRefreshing = false
+                    }
+                }
+            },
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = headerTopInset),
+                    isRefreshing = isRefreshing,
+                    state = pullState,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
         // Scrollable content sits underneath the clean plain header
         when (state.musicSubTab) {
             1 -> {
@@ -486,62 +579,93 @@ private fun MusicHomeView(
                     ) {
                         if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
                             item(key = "home_listen_again") {
-                                val topRecent = remember(recentHistory) { recentHistory.take(12) }
+                                val topNine = remember(recentHistory) { recentHistory.take(9) }
+                                val rows = remember(topNine) { topNine.chunked(3) }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 8.dp, bottom = 6.dp)
+                                        .padding(top = 8.dp, bottom = 10.dp)
                                 ) {
-                                    Text(
-                                        text = "Listen again",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                    )
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        items(
-                                            items = topRecent,
-                                            key = { "listen_again_${it.videoUrl}" }
-                                        ) { hist ->
-                                            Column(
-                                                modifier = Modifier
-                                                    .width(124.dp)
-                                                    .clickable { onPlayHistory(hist, topRecent) }
-                                                    .testTag("listen_again_${hist.videoId}")
+                                        Text(
+                                            text = "Listen again",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        TextButton(
+                                            onClick = { showAllListenAgain = true },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("listen_again_see_all")
+                                        ) {
+                                            Text(
+                                                text = "See all",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        rows.forEach { rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                MusicArtwork(
-                                                    url = hist.thumbnailUrl,
-                                                    contentDescription = hist.title,
-                                                    maskShape = RoundedCornerShape(14.dp),
-                                                    modifier = Modifier
-                                                        .size(124.dp)
-                                                        .shadow(
-                                                            elevation = 6.dp,
-                                                            shape = RoundedCornerShape(14.dp),
-                                                            ambientColor = Color.Black.copy(alpha = 0.28f),
-                                                            spotColor = Color.Black.copy(alpha = 0.36f)
+                                                rowItems.forEach { hist ->
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clickable { onPlayHistory(hist, recentHistory) }
+                                                            .testTag("listen_again_${hist.videoId}")
+                                                    ) {
+                                                        MusicArtwork(
+                                                            url = hist.thumbnailUrl,
+                                                            contentDescription = hist.title,
+                                                            maskShape = RoundedCornerShape(14.dp),
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .aspectRatio(1f)
+                                                                .shadow(
+                                                                    elevation = 5.dp,
+                                                                    shape = RoundedCornerShape(14.dp),
+                                                                    ambientColor = Color.Black.copy(alpha = 0.24f),
+                                                                    spotColor = Color.Black.copy(alpha = 0.30f)
+                                                                )
                                                         )
-                                                )
-                                                Spacer(modifier = Modifier.height(6.dp))
-                                                Text(
-                                                    text = hist.title,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onBackground,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = hist.uploader,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                        Spacer(modifier = Modifier.height(5.dp))
+                                                        Text(
+                                                            text = hist.title,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onBackground,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = hist.uploader,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                repeat(3 - rowItems.size) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }
@@ -576,15 +700,41 @@ private fun MusicHomeView(
                 }
             }
         }
+        }
 
-        // Plain clean header collapsing smoothly on scroll-up to show ONLY "AS MUSIC"
+        // Full liquid glass frosted header extending from top edge through tag chips
+        val glassTopAlpha = if (isHeaderCollapsed) 0.78f else 0.64f
+        val glassMidAlpha = if (isHeaderCollapsed) 0.68f else 0.50f
+        val glassBottomAlpha = if (isHeaderCollapsed) 0.48f else 0.24f
+        val glassSurface = MaterialTheme.colorScheme.surfaceContainerHigh
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(bgColor)
-                .padding(bottom = if (isHeaderCollapsed) 6.dp else 2.dp),
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to glassSurface.copy(alpha = glassTopAlpha),
+                        0.55f to bgColor.copy(alpha = glassMidAlpha),
+                        0.88f to bgColor.copy(alpha = glassBottomAlpha),
+                        1.0f to Color.Transparent
+                    )
+                )
+                .padding(bottom = if (isHeaderCollapsed) 10.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.22f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -598,7 +748,7 @@ private fun MusicHomeView(
                     fontFamily = BrandFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = titleSizeSp.sp,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = (-0.5).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -630,7 +780,7 @@ private fun MusicHomeView(
                                 modifier = Modifier.testTag("music_settings_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Settings,
+                                    imageVector = AppIcons.Settings,
                                     contentDescription = stringResource(R.string.cd_settings),
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
@@ -722,9 +872,126 @@ private fun MusicHomeView(
                         }
                     }
                     HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+                        thickness = 0.6.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
                     )
+                }
+            }
+        }
+
+        if (showAllListenAgain) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showAllListenAgain = false },
+                sheetState = sheetState,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 24.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Listen again",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${recentHistory.size} recently played songs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (recentHistory.isNotEmpty()) {
+                            Button(
+                                onClick = {
+                                    showAllListenAgain = false
+                                    onPlayHistory(recentHistory.first(), recentHistory)
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("listen_again_sheet_play_all")
+                            ) {
+                                Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Play all")
+                            }
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 520.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(
+                            items = recentHistory,
+                            key = { idx, item -> "all_la_${idx}_${item.videoUrl}" }
+                        ) { _, hist ->
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        showAllListenAgain = false
+                                        onPlayHistory(hist, recentHistory)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MusicArtwork(
+                                        url = hist.thumbnailUrl,
+                                        contentDescription = hist.title,
+                                        maskShape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.size(52.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = hist.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = hist.uploader,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = AppIcons.PlayArrow,
+                                        contentDescription = "Play ${hist.title}",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -893,7 +1160,7 @@ private fun MusicSearchView(
                 modifier = Modifier.testTag("music_search_back")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = AppIcons.ArrowBack,
                     contentDescription = stringResource(R.string.cd_back),
                     tint = MaterialTheme.colorScheme.onBackground
                 )
@@ -961,7 +1228,7 @@ private fun MusicSearchView(
                 modifier = Modifier.testTag("music_search_submit")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = AppIcons.Search,
                     contentDescription = stringResource(R.string.cd_search),
                     tint = MaterialTheme.colorScheme.onBackground
                 )
@@ -1056,7 +1323,7 @@ private fun MusicSearchView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
+                            imageVector = AppIcons.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -1231,7 +1498,7 @@ private fun MusicSearchView(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Search,
+                                                imageVector = AppIcons.Search,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(12.dp)
@@ -1291,6 +1558,196 @@ private fun MusicSearchView(
 }
 
 @Composable
+private fun ExpressiveHeroBackdrop(
+    imageUrl: String?,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(380.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        if (!imageUrl.isNullOrBlank()) {
+            val hdUrl = imageUrl.toHdArtworkUrl(1080)
+            // Sharp full-width hero image filling the entire backdrop
+            AsyncImage(
+                model = hdUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Exact same full-size image blurred and progressively masked with DstIn
+            // so top stays crystal sharp and bottom melts smoothly with ZERO horizontal seam
+            AsyncImage(
+                model = hdUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.34f to Color.Transparent,
+                                0.60f to Color.Black.copy(alpha = 0.72f),
+                                0.84f to Color.Black,
+                                1.0f to Color.Black
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                    .blur(
+                        radius = 24.dp,
+                        edgeTreatment = BlurredEdgeTreatment.Rectangle
+                    )
+            )
+        }
+        // Subtle top scrim for crisp back button contrast
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        // Smooth multi-stop bottom mask fade into Material 3 background
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.32f to Color.Transparent,
+                        0.55f to bgColor.copy(alpha = 0.34f),
+                        0.76f to bgColor.copy(alpha = 0.80f),
+                        0.92f to bgColor.copy(alpha = 0.96f),
+                        1.0f to bgColor
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+private fun ExpressiveCollapsingTopBar(
+    title: String,
+    isCollapsed: Boolean,
+    onBack: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = MaterialTheme.colorScheme.background
+    val topBarAlpha by animateFloatAsState(
+        targetValue = if (isCollapsed) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "collapsing_bar_alpha"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .background(bgColor.copy(alpha = topBarAlpha * 0.97f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (isCollapsed) {
+                    Color.Transparent
+                } else {
+                    Color.Black.copy(alpha = 0.42f)
+                },
+                modifier = Modifier.size(48.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag(testTag)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = if (isCollapsed) MaterialTheme.colorScheme.onBackground else Color.White
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = isCollapsed,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 6.dp, end = 12.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (isCollapsed) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroTonalIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
+        modifier = Modifier.size(48.dp)
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag(testTag)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun MusicAlbumView(
     state: MusicUiState,
     bottomContentPadding: PaddingValues,
@@ -1299,102 +1756,165 @@ private fun MusicAlbumView(
     onPlaySong: (SongItem, List<SongItem>) -> Unit,
     onStartRadio: (SongItem) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onDownloadAll: (List<SongItem>) -> Unit,
+    onSaveAsPlaylist: (String, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val albumPage = state.activeAlbumPage
-    Column(
+    val listState = rememberLazyListState()
+    val isCollapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 230
+        }
+    }
+    val bgColor = MaterialTheme.colorScheme.background
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor)
     ) {
-        SubPageTopBar(title = "Album", onBack = onBack)
         when {
-            state.isLoadingAlbum -> CenteredLoader()
-            albumPage == null -> CenteredError(state.albumError ?: "Could not load album.", onRetry)
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
-            ) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        MusicArtwork(
-                            url = albumPage.album.thumbnail,
-                            contentDescription = stringResource(R.string.cd_album_art),
-                            maskShape = AlbumMaskShape,
-                            modifier = Modifier.size(204.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = albumPage.album.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        val artistText = albumPage.album.subtitleText()
-                        if (artistText.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val firstArtistId = albumPage.album.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
-                            Text(
-                                text = artistText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (firstArtistId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = if (firstArtistId != null) Modifier.clickable { onOpenArtist(firstArtistId) } else Modifier
-                            )
-                        }
-                        if (!albumPage.description.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = albumPage.description!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { albumPage.songs.firstOrNull()?.let { onPlaySong(it, albumPage.songs) } },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            state.isLoadingAlbum -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Album", onBack = onBack)
+                    CenteredLoader()
+                }
+            }
+            albumPage == null -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Album", onBack = onBack)
+                    CenteredError(state.albumError ?: "Could not load album.", onRetry)
+                }
+            }
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
+                ) {
+                    item(key = "album_hero") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bgColor)
+                        ) {
+                            ExpressiveHeroBackdrop(imageUrl = albumPage.album.thumbnail)
+                            Column(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("album_play_all_button")
+                                    .fillMaxWidth()
+                                    .padding(top = 248.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Play all")
-                            }
-                            OutlinedButton(
-                                onClick = { albumPage.songs.firstOrNull()?.let(onStartRadio) },
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("album_radio_button")
-                            ) {
-                                Icon(Icons.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Radio")
+                                Text(
+                                    text = albumPage.album.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val artistText = albumPage.album.subtitleText()
+                                if (artistText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val firstArtistId = albumPage.album.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        modifier = if (firstArtistId != null) {
+                                            Modifier.clickable { onOpenArtist(firstArtistId) }
+                                        } else Modifier
+                                    ) {
+                                        Text(
+                                            text = artistText,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (firstArtistId != null) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (!albumPage.description.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = albumPage.description!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                if (albumPage.songs.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Button(
+                                            onClick = { albumPage.songs.firstOrNull()?.let { onPlaySong(it, albumPage.songs) } },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.onBackground,
+                                                contentColor = MaterialTheme.colorScheme.background
+                                            ),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("album_play_all_button")
+                                        ) {
+                                            Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Play all", fontWeight = FontWeight.SemiBold)
+                                        }
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.QueueMusic,
+                                            contentDescription = "Start radio",
+                                            onClick = { albumPage.songs.firstOrNull()?.let(onStartRadio) },
+                                            testTag = "album_radio_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.Download,
+                                            contentDescription = "Download album",
+                                            onClick = { onDownloadAll(albumPage.songs) },
+                                            testTag = "album_download_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.PlaylistAdd,
+                                            contentDescription = "Save album as playlist",
+                                            onClick = { onSaveAsPlaylist(albumPage.album.title, albumPage.songs) },
+                                            testTag = "album_add_playlist_button"
+                                        )
+                                    }
+                                }
                             }
                         }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
                     }
-                    HorizontalDivider(modifier = Modifier.padding(top = 8.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    itemsIndexed(albumPage.songs, key = { idx, s -> "alb_${idx}_${s.id}" }) { idx, song ->
+                        MusicSongRow(
+                            song = song,
+                            trackNumber = idx + 1,
+                            onClick = { onPlaySong(song, albumPage.songs) },
+                            onMoreClick = { onSongMore(song) }
+                        )
+                    }
                 }
-                itemsIndexed(albumPage.songs, key = { idx, s -> "alb_${idx}_${s.id}" }) { idx, song ->
-                    MusicSongRow(
-                        song = song,
-                        trackNumber = idx + 1,
-                        onClick = { onPlaySong(song, albumPage.songs) },
-                        onMoreClick = { onSongMore(song) }
-                    )
-                }
+                ExpressiveCollapsingTopBar(
+                    title = albumPage.album.title,
+                    isCollapsed = isCollapsed,
+                    onBack = onBack,
+                    testTag = "music_album_back",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }
@@ -1409,6 +1929,8 @@ private fun MusicPlaylistView(
     onLoadMore: () -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
+    onDownloadAll: (List<SongItem>) -> Unit,
+    onSaveAsPlaylist: (String, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val page = state.activePlaylistPage
@@ -1421,6 +1943,11 @@ private fun MusicPlaylistView(
             total > 0 && lastVisible >= total - 4
         }
     }
+    val isCollapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 230
+        }
+    }
     LaunchedEffect(shouldLoadMore, state.hasMorePlaylist, state.activePlaylistItems.size) {
         if (shouldLoadMore && state.hasMorePlaylist) onLoadMore()
     }
@@ -1429,183 +1956,150 @@ private fun MusicPlaylistView(
     }
 
     val bgColor = MaterialTheme.colorScheme.background
-    val heroMaskShape = remember { RoundedCornerShape(22.dp) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor)
     ) {
         when {
             state.isLoadingPlaylist -> {
-                SubPageTopBar(title = "Playlist", onBack = onBack)
-                CenteredLoader()
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Playlist", onBack = onBack)
+                    CenteredLoader()
+                }
             }
 
             page == null -> {
-                SubPageTopBar(title = "Playlist", onBack = onBack)
-                CenteredError(state.playlistError ?: "Could not load playlist.", onRetry)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Playlist", onBack = onBack)
+                    CenteredError(state.playlistError ?: "Could not load playlist.", onRetry)
+                }
             }
 
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
-            ) {
-                item(key = "playlist_hero") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(bgColor)
-                    ) {
-                        // Full-bleed blurred playlist artwork backdrop
-                        if (!page.playlist.thumbnail.isNullOrBlank()) {
-                            AsyncImage(
-                                model = page.playlist.thumbnail.toHdArtworkUrl(720),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
+                ) {
+                    item(key = "playlist_hero") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bgColor)
+                        ) {
+                            ExpressiveHeroBackdrop(imageUrl = page.playlist.thumbnail)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(340.dp)
-                                    .blur(28.dp)
-                            )
-                        }
-                        // Soft gradient mask blending blurred art into theme background
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(340.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            bgColor.copy(alpha = 0.24f),
-                                            bgColor.copy(alpha = 0.72f),
-                                            bgColor
-                                        )
-                                    )
-                                )
-                        )
-
-                        // Floating circular back button
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.36f),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 10.dp, top = 8.dp)
-                        ) {
-                            IconButton(
-                                onClick = onBack,
-                                modifier = Modifier.testTag("music_playlist_back")
+                                    .padding(top = 248.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                    tint = Color.White
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 52.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Surface(
-                                shape = heroMaskShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.5.dp,
-                                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f)
-                                ),
-                                modifier = Modifier
-                                    .size(192.dp)
-                                    .shadow(elevation = 14.dp, shape = heroMaskShape)
-                            ) {
-                                MusicArtwork(
-                                    url = page.playlist.thumbnail,
-                                    contentDescription = page.playlist.title,
-                                    maskShape = heroMaskShape,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = page.playlist.title,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center
-                            )
-                            val meta = listOfNotNull(page.playlist.subtitleText(), page.countText).joinToString(" • ")
-                            if (meta.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-                                ) {
-                                    Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            if (!page.description.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = page.description!!,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
+                                    text = page.playlist.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                            if (songs.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Button(
-                                    onClick = { onPlayAll(songs) },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.onBackground,
-                                        contentColor = MaterialTheme.colorScheme.background
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("playlist_play_all_button")
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Play all (${songs.size})", fontWeight = FontWeight.SemiBold)
+                                val meta = listOfNotNull(page.playlist.subtitleText(), page.countText).joinToString(" • ")
+                                if (meta.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                                    ) {
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (!page.description.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = page.description!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                if (songs.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Button(
+                                            onClick = { onPlayAll(songs) },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.onBackground,
+                                                contentColor = MaterialTheme.colorScheme.background
+                                            ),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("playlist_play_all_button")
+                                        ) {
+                                            Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Play all (${songs.size})", fontWeight = FontWeight.SemiBold)
+                                        }
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.Download,
+                                            contentDescription = "Download playlist",
+                                            onClick = { onDownloadAll(songs) },
+                                            testTag = "playlist_download_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.PlaylistAdd,
+                                            contentDescription = "Save playlist to library",
+                                            onClick = { onSaveAsPlaylist(page.playlist.title, songs) },
+                                            testTag = "playlist_add_playlist_button"
+                                        )
+                                    }
                                 }
                             }
                         }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
                     }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    )
-                }
-                itemsIndexed(state.activePlaylistItems, key = { idx, item -> "pl_${idx}_${item.id}" }) { _, item ->
-                    MusicGenericRow(
-                        item = item,
-                        onClick = { onItemClick(item, songs) },
-                        onSongMore = onSongMore
-                    )
-                }
-                if (state.isLoadingMorePlaylist) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+                    itemsIndexed(state.activePlaylistItems, key = { idx, item -> "pl_${idx}_${item.id}" }) { _, item ->
+                        MusicGenericRow(
+                            item = item,
+                            onClick = { onItemClick(item, songs) },
+                            onSongMore = onSongMore
+                        )
+                    }
+                    if (state.isLoadingMorePlaylist) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+                        }
                     }
                 }
+                ExpressiveCollapsingTopBar(
+                    title = page.playlist.title,
+                    isCollapsed = isCollapsed,
+                    onBack = onBack,
+                    testTag = "music_playlist_back",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }
@@ -1621,34 +2115,47 @@ private fun MusicArtistView(
     onPlayAll: (List<SongItem>) -> Unit,
     onShuffle: (List<SongItem>) -> Unit,
     onStartRadio: (SongItem) -> Unit,
+    onDownloadAll: (List<SongItem>) -> Unit,
+    onSaveAsPlaylist: (String, List<SongItem>) -> Unit,
     onOpenBrowseLink: (BrowseLink) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val page = state.activeArtistPage
     var bioExpanded by remember(page?.artist?.id) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val isCollapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 230
+        }
+    }
+    val bgColor = MaterialTheme.colorScheme.background
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor)
     ) {
         when {
             state.isLoadingArtist -> {
-                SubPageTopBar(title = "Artist", onBack = onBack)
-                CenteredLoader()
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Artist", onBack = onBack)
+                    CenteredLoader()
+                }
             }
 
             page == null -> {
-                SubPageTopBar(title = "Artist", onBack = onBack)
-                CenteredError(state.artistError ?: "Could not load artist.", onRetry)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = "Artist", onBack = onBack)
+                    CenteredError(state.artistError ?: "Could not load artist.", onRetry)
+                }
             }
 
             else -> {
                 val allArtistSongs = remember(page.sections) {
                     page.sections.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
                 }
-                val bgColor = MaterialTheme.colorScheme.background
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
                 ) {
@@ -1658,104 +2165,41 @@ private fun MusicArtistView(
                                 .fillMaxWidth()
                                 .background(bgColor)
                         ) {
-                            // Full-bleed blurred hero artwork backdrop
-                            if (!page.artist.thumbnail.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = page.artist.thumbnail.toHdArtworkUrl(720),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(330.dp)
-                                        .blur(28.dp)
-                                )
-                            }
-                            // Soft gradient mask blending blurred hero into theme surface
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(330.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                bgColor.copy(alpha = 0.24f),
-                                                bgColor.copy(alpha = 0.70f),
-                                                bgColor
-                                            )
-                                        )
-                                    )
-                            )
-
-                            // Floating back button
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.36f),
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 10.dp, top = 8.dp)
-                            ) {
-                                IconButton(
-                                    onClick = onBack,
-                                    modifier = Modifier.testTag("music_artist_back")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = stringResource(R.string.cd_back),
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-
-                            // Circular masked Artist avatar + Name + Subscriber count + Bio + Actions
+                            ExpressiveHeroBackdrop(imageUrl = page.artist.thumbnail)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 52.dp, start = 20.dp, end = 20.dp, bottom = 12.dp),
+                                    .padding(top = 248.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Surface(
-                                    shape = ArtistMaskShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
-                                    modifier = Modifier
-                                        .size(148.dp)
-                                        .shadow(elevation = 14.dp, shape = ArtistMaskShape)
-                                ) {
-                                    MusicArtwork(
-                                        url = page.artist.thumbnail,
-                                        contentDescription = stringResource(R.string.cd_artist_avatar),
-                                        isCircular = true,
-                                        maskShape = ArtistMaskShape,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = page.artist.title,
-                                    style = MaterialTheme.typography.headlineMedium,
+                                    style = MaterialTheme.typography.headlineLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onBackground,
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (!page.subscriberCountText.isNullOrBlank()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
                                     ) {
                                         Text(
                                             text = page.subscriberCountText!!,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                         )
                                     }
                                 }
                                 if (allArtistSongs.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
@@ -1769,32 +2213,34 @@ private fun MusicArtistView(
                                                 .height(48.dp)
                                                 .testTag("artist_play_button")
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                            Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Play", fontWeight = FontWeight.SemiBold)
                                         }
-                                        OutlinedButton(
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.Shuffle,
+                                            contentDescription = stringResource(R.string.cd_shuffle),
                                             onClick = { onShuffle(allArtistSongs) },
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("artist_shuffle_button")
-                                        ) {
-                                            Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Shuffle")
-                                        }
-                                        OutlinedButton(
+                                            testTag = "artist_shuffle_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.QueueMusic,
+                                            contentDescription = "Start radio",
                                             onClick = { onStartRadio(allArtistSongs.first()) },
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("artist_radio_button")
-                                        ) {
-                                            Icon(Icons.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Radio")
-                                        }
+                                            testTag = "artist_radio_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.Download,
+                                            contentDescription = "Download songs",
+                                            onClick = { onDownloadAll(allArtistSongs) },
+                                            testTag = "artist_download_button"
+                                        )
+                                        HeroTonalIconButton(
+                                            icon = AppIcons.PlaylistAdd,
+                                            contentDescription = "Save artist songs as playlist",
+                                            onClick = { onSaveAsPlaylist("${page.artist.title} Mix", allArtistSongs) },
+                                            testTag = "artist_add_playlist_button"
+                                        )
                                     }
                                 }
                                 if (!page.description.isNullOrBlank()) {
@@ -1815,7 +2261,10 @@ private fun MusicArtistView(
                                 }
                             }
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
                     }
                     itemsIndexed(page.sections, key = { idx, s -> "art_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
                         MusicSectionBlock(
@@ -1827,6 +2276,13 @@ private fun MusicArtistView(
                         )
                     }
                 }
+                ExpressiveCollapsingTopBar(
+                    title = page.artist.title,
+                    isCollapsed = isCollapsed,
+                    onBack = onBack,
+                    testTag = "music_artist_back",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }
@@ -1841,35 +2297,145 @@ private fun MusicBrowseView(
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onOpenBrowseLink: (BrowseLink) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
+    onDownloadAll: (List<SongItem>) -> Unit,
+    onSaveAsPlaylist: (String, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val page = state.activeBrowsePage
-    Column(
+    val browseTitle = state.activeBrowseTitle ?: "Explore"
+    val listState = rememberLazyListState()
+    val isCollapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 200
+        }
+    }
+    val bgColor = MaterialTheme.colorScheme.background
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor)
     ) {
-        SubPageTopBar(
-            title = state.activeBrowseTitle ?: "Explore",
-            onBack = onBack
-        )
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         when {
-            state.isLoadingBrowse -> CenteredLoader()
-            page == null -> CenteredError(state.browseError ?: "Could not load page.", onRetry)
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 20.dp)
-            ) {
-                itemsIndexed(page.sections, key = { idx, s -> "br_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
-                    MusicSectionBlock(
-                        section = section,
-                        onItemClick = onItemClick,
-                        onSongMore = onSongMore,
-                        onOpenBrowseLink = onOpenBrowseLink,
-                        onPlayAllSongs = onPlayAll
-                    )
+            state.isLoadingBrowse -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = browseTitle, onBack = onBack)
+                    CenteredLoader()
                 }
+            }
+            page == null -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SubPageTopBar(title = browseTitle, onBack = onBack)
+                    CenteredError(state.browseError ?: "Could not load page.", onRetry)
+                }
+            }
+            else -> {
+                val allSongs = remember(page.sections) {
+                    page.sections.flatMap { it.items.filterIsInstance<SongItem>() }.distinctBy { it.id }
+                }
+                val heroThumb = remember(page.sections) {
+                    page.sections.asSequence()
+                        .flatMap { it.items.asSequence() }
+                        .mapNotNull { it.thumbnail?.takeIf { url -> url.isNotBlank() } }
+                        .firstOrNull()
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
+                ) {
+                    item(key = "browse_hero") {
+                        if (!heroThumb.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(bgColor)
+                            ) {
+                                ExpressiveHeroBackdrop(imageUrl = heroThumb)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 258.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = browseTitle,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (allSongs.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Button(
+                                                onClick = { onPlayAll(allSongs) },
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.onBackground,
+                                                    contentColor = MaterialTheme.colorScheme.background
+                                                ),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("browse_play_all_button")
+                                            ) {
+                                                Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Play all", fontWeight = FontWeight.SemiBold)
+                                            }
+                                            HeroTonalIconButton(
+                                                icon = AppIcons.Download,
+                                                contentDescription = "Download songs",
+                                                onClick = { onDownloadAll(allSongs) },
+                                                testTag = "browse_download_button"
+                                            )
+                                            HeroTonalIconButton(
+                                                icon = AppIcons.PlaylistAdd,
+                                                contentDescription = "Save as playlist",
+                                                onClick = { onSaveAsPlaylist(browseTitle, allSongs) },
+                                                testTag = "browse_add_playlist_button"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(62.dp))
+                            Text(
+                                text = browseTitle,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                    itemsIndexed(page.sections, key = { idx, s -> "br_sec_${idx}_${s.title.orEmpty()}" }) { _, section ->
+                        MusicSectionBlock(
+                            section = section,
+                            onItemClick = onItemClick,
+                            onSongMore = onSongMore,
+                            onOpenBrowseLink = onOpenBrowseLink,
+                            onPlayAllSongs = onPlayAll
+                        )
+                    }
+                }
+                ExpressiveCollapsingTopBar(
+                    title = browseTitle,
+                    isCollapsed = isCollapsed,
+                    onBack = onBack,
+                    testTag = "music_browse_back",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }
@@ -1886,7 +2452,7 @@ private fun SubPageTopBar(title: String, onBack: () -> Unit) {
     ) {
         IconButton(onClick = onBack, modifier = Modifier.testTag("music_subpage_back")) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                imageVector = AppIcons.ArrowBack,
                 contentDescription = stringResource(R.string.cd_back),
                 tint = MaterialTheme.colorScheme.onBackground
             )

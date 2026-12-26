@@ -48,6 +48,7 @@ class MyApp : Application() {
         database = AppDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
         mediaRepository = MediaRepository(
+            appContext = this,
             database = database,
             downloader = downloader,
             newPipeRepository = newPipeRepository,

@@ -1147,8 +1147,12 @@ private fun YtMusicUpNextTab(
 
     val safeIndex = currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
     val currentSong = queue.getOrNull(safeIndex)
-    val previouslyPlayed = if (queue.isNotEmpty() && safeIndex > 0) queue.subList(0, safeIndex) else emptyList()
-    val upNextSongs = if (queue.isNotEmpty() && safeIndex + 1 < queue.size) queue.subList(safeIndex + 1, queue.size) else emptyList()
+    val previouslyPlayed = remember(queue, safeIndex) {
+        if (queue.isNotEmpty() && safeIndex > 0) queue.subList(0, safeIndex).toList() else emptyList()
+    }
+    val upNextSongs = remember(queue, safeIndex) {
+        if (queue.isNotEmpty() && safeIndex + 1 < queue.size) queue.subList(safeIndex + 1, queue.size).toList() else emptyList()
+    }
     val existingUrls = remember(queue) { queue.map { it.sourceUrl }.toSet() }
     val extraRelated = remember(relatedQueue, existingUrls) { relatedQueue.filter { it.sourceUrl !in existingUrls } }
 

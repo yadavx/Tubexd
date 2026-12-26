@@ -46,6 +46,9 @@ object LrcLibClient {
     )
     private val topicSuffixRegex = Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE)
 
+    private val nonWordRegex = Regex("""[^\p{L}\p{N}\s]+""")
+    private val multiSpaceRegex = Regex("""\s+""")
+
     suspend fun fetchLyrics(
         trackTitle: String,
         artistName: String,
@@ -69,10 +72,10 @@ object LrcLibClient {
             }
         }
 
-        // 2. Search endpoint (/api/search) — pick best synced match by duration proximity
+        // 2. Search endpoint (/api/search) — only accept validated track matches
         val query = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
-        fetchSearch(query, durationSec)
-            ?: (if (cleanArtist.isNotBlank()) fetchSearch(cleanTitle, durationSec) else null)
+        fetchSearch(query, cleanTitle, cleanArtist, durationSec)
+            ?: (if (cleanArtist.isNotBlank()) fetchSearch(cleanTitle, cleanTitle, cleanArtist, durationSec) else null)
             ?: LrcLibLyrics()
     }
 
@@ -94,7 +97,9 @@ object LrcLibClient {
                 if (!res.isSuccessful) return null
                 val body = res.body?.string().orEmpty()
                 if (body.isBlank()) return null
-                parseItemObject(JSONObject(body))
+                val obj = JSONObject(body)
+                if (!matchesTrack(title, artist, durationSec, obj)) return null
+                parseItemObject(obj)
             }
         } catch (e: Exception) {
             Log.w(TAG, "fetchExact failed for '$title'", e)
@@ -102,7 +107,12 @@ object LrcLibClient {
         }
     }
 
-    private fun fetchSearch(query: String, targetDurationSec: Int): LrcLibLyrics? {
+    private fun fetchSearch(
+        query: String,
+        requestedTitle: String,
+        requestedArtist: String,
+        targetDurationSec: Int
+    ): LrcLibLyrics? {
         return try {
             val encQ = URLEncoder.encode(query, "UTF-8")
             val request = Request.Builder()
@@ -119,34 +129,122 @@ object LrcLibClient {
                 if (array.length() == 0) return null
 
                 var bestSynced: LrcLibLyrics? = null
-                var bestSyncedDiff = Int.MAX_VALUE
-                var firstPlain: LrcLibLyrics? = null
+                var bestSyncedScore = Int.MIN_VALUE
+                var bestPlain: LrcLibLyrics? = null
+                var bestPlainScore = Int.MIN_VALUE
 
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
-                    val parsed = parseItemObject(obj) ?: continue
-                    val itemDur = obj.optDouble("duration", -1.0).toInt()
-                    val diff = if (targetDurationSec > 0 && itemDur > 0) {
-                        abs(itemDur - targetDurationSec)
-                    } else {
-                        i * 10
-                    }
+                    val matchScore = scoreTrackMatch(requestedTitle, requestedArtist, targetDurationSec, obj)
+                    if (matchScore <= 0) continue
 
+                    val parsed = parseItemObject(obj) ?: continue
                     if (parsed.hasSynced) {
-                        if (bestSynced == null || diff < bestSyncedDiff) {
+                        if (matchScore > bestSyncedScore) {
                             bestSynced = parsed
-                            bestSyncedDiff = diff
+                            bestSyncedScore = matchScore
                         }
-                    } else if (firstPlain == null && parsed.hasAny) {
-                        firstPlain = parsed
+                    } else if (parsed.hasAny && matchScore > bestPlainScore) {
+                        bestPlain = parsed
+                        bestPlainScore = matchScore
                     }
                 }
-                bestSynced ?: firstPlain
+                bestSynced ?: bestPlain
             }
         } catch (e: Exception) {
             Log.w(TAG, "fetchSearch failed for '$query'", e)
             null
         }
+    }
+
+    private fun matchesTrack(
+        requestedTitle: String,
+        requestedArtist: String,
+        targetDurationSec: Int,
+        obj: JSONObject
+    ): Boolean = scoreTrackMatch(requestedTitle, requestedArtist, targetDurationSec, obj) > 0
+
+    private fun scoreTrackMatch(
+        requestedTitle: String,
+        requestedArtist: String,
+        targetDurationSec: Int,
+        obj: JSONObject
+    ): Int {
+        val candidateTitleRaw = obj.optString("trackName").ifBlank { obj.optString("name") }
+        val candidateArtistRaw = obj.optString("artistName")
+        val candTitle = normalizeForMatch(cleanTrackTitle(candidateTitleRaw))
+        val reqTitle = normalizeForMatch(requestedTitle)
+        if (reqTitle.isBlank() || candTitle.isBlank()) return 0
+
+        val reqTitleTokens = significantTokens(reqTitle)
+        val candTitleTokens = significantTokens(candTitle)
+
+        val exactTitle = reqTitle == candTitle
+        val containsTitle = !exactTitle &&
+            minOf(reqTitle.length, candTitle.length) >= 4 &&
+            (candTitle.contains(reqTitle) || reqTitle.contains(candTitle)) &&
+            (minOf(reqTitle.length, candTitle.length).toFloat() / maxOf(reqTitle.length, candTitle.length).toFloat()) >= 0.55f
+        val titleOverlapCount = reqTitleTokens.count { it in candTitleTokens }
+        val titleRecall = if (reqTitleTokens.isNotEmpty()) {
+            titleOverlapCount.toFloat() / reqTitleTokens.size.toFloat()
+        } else 0f
+
+        val titleMatches = exactTitle || containsTitle || (reqTitleTokens.size >= 2 && titleRecall >= 0.75f)
+        if (!titleMatches) return 0
+
+        val itemDur = obj.optDouble("duration", -1.0).toInt()
+        val durDiff = if (targetDurationSec > 0 && itemDur > 0) abs(itemDur - targetDurationSec) else -1
+
+        // Reject drastically different durations when we know the track duration
+        if (durDiff > 35) return 0
+
+        val reqArtist = normalizeForMatch(requestedArtist)
+        val candArtist = normalizeForMatch(candidateArtistRaw)
+        val artistMatches = when {
+            reqArtist.isBlank() -> true
+            candArtist.isBlank() -> exactTitle && durDiff in 0..8
+            candArtist.contains(reqArtist) || reqArtist.contains(candArtist) -> true
+            else -> {
+                val reqArtistTokens = significantTokens(reqArtist)
+                val candArtistTokens = significantTokens(candArtist)
+                reqArtistTokens.any { it in candArtistTokens }
+            }
+        }
+
+        // Allow label-uploaded tracks (e.g. uploader = "T-Series") ONLY when title is exact AND duration is very close
+        if (!artistMatches) {
+            if (!(exactTitle && durDiff in 0..4)) return 0
+        }
+
+        var score = 0
+        if (exactTitle) score += 100
+        else if (containsTitle) score += 70
+        else score += 45
+
+        if (artistMatches && reqArtist.isNotBlank()) score += 60
+        if (durDiff >= 0) {
+            score += when {
+                durDiff <= 2 -> 40
+                durDiff <= 6 -> 25
+                durDiff <= 15 -> 10
+                else -> -10
+            }
+        }
+        return score
+    }
+
+    private fun normalizeForMatch(text: String): String {
+        return text
+            .lowercase()
+            .replace(nonWordRegex, " ")
+            .replace(multiSpaceRegex, " ")
+            .trim()
+    }
+
+    private fun significantTokens(normalized: String): Set<String> {
+        val all = normalized.split(' ').filter { it.isNotBlank() }
+        val filtered = all.filter { it.length >= 2 }
+        return (if (filtered.isNotEmpty()) filtered else all).toSet()
     }
 
     private fun parseItemObject(obj: JSONObject): LrcLibLyrics? {

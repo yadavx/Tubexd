@@ -16,6 +16,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,12 +76,15 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.DownloadEntity
@@ -90,15 +95,22 @@ import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtAccountFetchResult
 import com.example.engine.YtAccountInfo
 import com.example.engine.fetchAndParseAccountInfo
+import com.example.ui.components.AddToPlaylistSheet
+import com.example.ui.components.AppIcons
 import com.example.ui.components.DownloadOptionsSheet
 import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.SongDownloadController
+import com.example.ui.screens.AuthChoiceScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MusicLyricsAndQueueSheet
 import com.example.ui.screens.MusicScreen
+import com.example.ui.screens.OnboardingPrefs
+import com.example.ui.screens.OnboardingStep
+import com.example.ui.screens.PermissionsOnboardingScreen
 import com.example.ui.screens.PlayerOverlay
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.YouTubeLoginScreen
 
 @Composable
@@ -122,8 +134,11 @@ fun StreamVaultApp(
     val context = LocalContext.current
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var loginIsRelogin by remember { mutableStateOf(false) }
+    var loginCompletesOnboarding by remember { mutableStateOf(false) }
     var authRevision by remember { mutableIntStateOf(0) }
     var accountInfo by remember { mutableStateOf(YouTubeAuthStore.getAccountInfo(context)) }
+    var onboardingStep by remember { mutableStateOf(OnboardingStep.SPLASH) }
+    var miniPlayerPlaylistTarget by remember { mutableStateOf<StreamMetadata?>(null) }
 
     LaunchedEffect(authRevision) {
         val cookie = YouTubeAuthStore.getCookies(context)
@@ -134,22 +149,6 @@ fun StreamVaultApp(
             if (result is YtAccountFetchResult.Success) {
                 accountInfo = result.info
                 YouTubeAuthStore.saveAccountInfo(context, result.info)
-            }
-        }
-    }
-
-    // Request POST_NOTIFICATIONS on Android 13+ so background media controls appear
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
@@ -236,13 +235,20 @@ fun StreamVaultApp(
     CompositionLocalProvider(LocalSongDownloadController provides songDownloadController) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
-            val showBottomBar = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin
+            val inOnboarding = onboardingStep != OnboardingStep.DONE
+            val showBottomBar = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin && !inOnboarding
             val showMiniPlayer = showBottomBar && uiState.activeMedia != null
             val floatingBarClearance = when {
-                showMiniPlayer -> 140.dp
-                showBottomBar -> 74.dp
+                showMiniPlayer -> 128.dp
+                showBottomBar -> 64.dp
                 else -> 0.dp
             }
+            val swipeThresholdPx = with(LocalDensity.current) { 78.dp.toPx() }
+            val canSwipeTabs = !inOnboarding &&
+                !uiState.isPlayerExpanded &&
+                !showYouTubeLogin &&
+                !hasMusicSubOverlay &&
+                uiState.currentDestination != AppDestination.SETTINGS
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
@@ -271,6 +277,54 @@ fun StreamVaultApp(
                             .weight(1f)
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
+                            .pointerInput(canSwipeTabs, uiState.currentDestination, uiState.musicState.isSearchOpen) {
+                                if (!canSwipeTabs) return@pointerInput
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+                                    var childConsumed = false
+                                    var lastX = down.position.x
+                                    var lastY = down.position.y
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (change.isConsumed) {
+                                            childConsumed = true
+                                        }
+                                        if (!change.pressed) break
+                                        totalDx += (change.position.x - lastX)
+                                        totalDy += (change.position.y - lastY)
+                                        lastX = change.position.x
+                                        lastY = change.position.y
+                                    }
+                                    if (!childConsumed &&
+                                        abs(totalDx) >= swipeThresholdPx &&
+                                        abs(totalDx) > abs(totalDy) * 1.45f
+                                    ) {
+                                        val isSearch = uiState.musicState.isSearchOpen
+                                        if (totalDx < 0f) {
+                                            // Swipe left: Home -> Library -> Search
+                                            when {
+                                                !isSearch && uiState.currentDestination == AppDestination.HOME ->
+                                                    viewModel.selectDestination(AppDestination.LIBRARY)
+                                                !isSearch && uiState.currentDestination == AppDestination.LIBRARY ->
+                                                    viewModel.openSearchScreen()
+                                            }
+                                        } else {
+                                            // Swipe right: Search -> Library -> Home
+                                            when {
+                                                isSearch -> {
+                                                    viewModel.closeMusicSearch()
+                                                    viewModel.selectDestination(AppDestination.LIBRARY)
+                                                }
+                                                uiState.currentDestination == AppDestination.LIBRARY ->
+                                                    viewModel.selectDestination(AppDestination.HOME)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                     ) {
                         val bottomPad = PaddingValues(
                             bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
@@ -282,6 +336,9 @@ fun StreamVaultApp(
                                 accountInfo = accountInfo,
                                 bottomContentPadding = bottomPad,
                                 onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },
+                                onPullRefreshSuspend = { subTab, cookie, forceRefresh ->
+                                    viewModel.refreshMusicFeedSuspend(subTab, cookie, forceRefresh)
+                                },
                                 onLoadMoreHome = viewModel::loadMoreMusicHomeSections,
                                 onSelectChip = viewModel::selectMusicChip,
                                 onOpenSearch = viewModel::openSearchScreen,
@@ -320,6 +377,8 @@ fun StreamVaultApp(
                                         viewModel.openDownloadSheet(meta)
                                     }
                                 },
+                                onDownloadSongs = viewModel::downloadSongList,
+                                onSaveCollectionAsPlaylist = viewModel::saveSongsAsPlaylist,
                                 onPlayHistory = { hist, queue ->
                                     viewModel.playHistoryItem(
                                         item = hist,
@@ -379,12 +438,14 @@ fun StreamVaultApp(
                             AppDestination.SETTINGS -> SettingsScreen(
                                 preferences = preferences,
                                 displayDownloadPath = uiState.displayDownloadPath,
+                                completedDownloadsCount = downloads.count { it.status == DownloadStatus.COMPLETED.name } + uiState.diskFiles.size,
                                 bottomContentPadding = bottomPad,
                                 onSelectTheme = viewModel::setThemeMode,
                                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                                 onSelectAudioQuality = viewModel::setAudioQuality,
                                 onOpenYouTubeLogin = {
                                     loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
+                                    loginCompletesOnboarding = false
                                     showYouTubeLogin = true
                                 },
                                 onYouTubeSignOut = {
@@ -395,6 +456,7 @@ fun StreamVaultApp(
                                         snackbarHostState.showSnackbar("Signed out of YouTube")
                                     }
                                 },
+                                onOpenDownloads = { viewModel.openLibraryDownloads() },
                                 onAccountInfoLoaded = { loaded -> accountInfo = loaded },
                                 authRevision = authRevision,
                                 onBack = { viewModel.selectDestination(AppDestination.HOME) }
@@ -411,8 +473,8 @@ fun StreamVaultApp(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (showMiniPlayer) {
@@ -423,7 +485,7 @@ fun StreamVaultApp(
                                 onExpand = viewModel::expandPlayer,
                                 onTogglePlayPause = viewModel.playerController::togglePlayPause,
                                 onPlayNext = viewModel::playNextInQueue,
-                                onClose = viewModel::closePlayer
+                                onAddToPlaylist = { miniPlayerPlaylistTarget = active }
                             )
                         }
                     }
@@ -494,11 +556,28 @@ fun StreamVaultApp(
                         onAddSongToPlaylist = viewModel::addSongToPlaylist,
                         onCreatePlaylistWithSong = { name, song -> viewModel.createPlaylist(name, song) },
                         equalizerState = equalizerState,
+                        audioQualityLabel = "${preferences.audioQuality.label} (${preferences.audioQuality.badge})",
                         onToggleEqEnabled = viewModel::setEqualizerEnabled,
                         onSelectEqPreset = viewModel::applyEqualizerPreset,
                         onEqBandLevelChange = viewModel::setEqualizerBandLevel
                     )
                 }
+            }
+
+            miniPlayerPlaylistTarget?.let { targetSong ->
+                AddToPlaylistSheet(
+                    song = targetSong,
+                    playlists = userPlaylists,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    cardColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onSurfaceColor = MaterialTheme.colorScheme.onSurface,
+                    mutedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onAccentColor = MaterialTheme.colorScheme.onPrimary,
+                    onAddToPlaylist = viewModel::addSongToPlaylist,
+                    onCreatePlaylistWithSong = { name, song -> viewModel.createPlaylist(name, song) },
+                    onDismiss = { miniPlayerPlaylistTarget = null }
+                )
             }
 
 
@@ -551,12 +630,48 @@ fun StreamVaultApp(
                 )
             }
 
+            // Onboarding Overlay: Splash -> Permissions -> Sign-in / Guest Choice
+            if (onboardingStep == OnboardingStep.SPLASH) {
+                SplashScreen(
+                    onFinished = {
+                        onboardingStep = if (OnboardingPrefs.hasCompleted(context)) {
+                            OnboardingStep.DONE
+                        } else {
+                            OnboardingStep.PERMISSIONS
+                        }
+                    }
+                )
+            } else if (onboardingStep == OnboardingStep.PERMISSIONS) {
+                PermissionsOnboardingScreen(
+                    onContinue = {
+                        onboardingStep = OnboardingStep.AUTH_CHOICE
+                    }
+                )
+            } else if (onboardingStep == OnboardingStep.AUTH_CHOICE && !showYouTubeLogin) {
+                AuthChoiceScreen(
+                    onSignInClick = {
+                        loginIsRelogin = false
+                        loginCompletesOnboarding = true
+                        showYouTubeLogin = true
+                    },
+                    onContinueAsGuest = {
+                        OnboardingPrefs.markCompleted(context)
+                        onboardingStep = OnboardingStep.DONE
+                    }
+                )
+            }
+
             // Full-screen YouTube Sign-In WebView
             if (showYouTubeLogin) {
                 YouTubeLoginScreen(
                     isRelogin = loginIsRelogin,
                     onLoginSuccess = {
                         showYouTubeLogin = false
+                        if (loginCompletesOnboarding) {
+                            loginCompletesOnboarding = false
+                            OnboardingPrefs.markCompleted(context)
+                            onboardingStep = OnboardingStep.DONE
+                        }
                         authRevision++
                         viewModel.loadMusicHome(forceRefresh = true)
                         scope.launch {
@@ -582,6 +697,7 @@ fun StreamVaultApp(
                     },
                     onBack = {
                         showYouTubeLogin = false
+                        loginCompletesOnboarding = false
                     }
                 )
             }
@@ -614,14 +730,14 @@ private fun AppBottomNavBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 360.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .widthIn(max = 310.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .height(54.dp),
+                .height(50.dp),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 3.dp,
@@ -663,7 +779,7 @@ private fun AppBottomNavBar(
                         val icon = when (dest) {
                             AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                             AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
-                            AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                            AppDestination.SETTINGS -> if (selected) AppIcons.Settings else Icons.Outlined.Settings
                         }
                         val contentColor by animateColorAsState(
                             targetValue = if (selected) {
@@ -762,7 +878,7 @@ private fun AppBottomNavBar(
         )
         Surface(
             modifier = Modifier
-                .size(54.dp)
+                .size(50.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSearch)
                 .testTag("nav_search_button"),
@@ -773,7 +889,7 @@ private fun AppBottomNavBar(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = AppIcons.Search,
                     contentDescription = "Search",
                     tint = searchFg,
                     modifier = Modifier.size(23.dp)
@@ -799,7 +915,7 @@ private fun AppNavigationRail(
         NavigationRailItem(
             selected = isSearchActive,
             onClick = onOpenSearch,
-            icon = { Icon(imageVector = Icons.Rounded.Search, contentDescription = "Search") },
+            icon = { Icon(imageVector = AppIcons.Search, contentDescription = "Search") },
             label = { Text("Search") },
             colors = NavigationRailItemDefaults.colors(
                 selectedIconColor = MaterialTheme.colorScheme.onPrimary,
@@ -813,7 +929,7 @@ private fun AppNavigationRail(
             val icon = when (dest) {
                 AppDestination.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
                 AppDestination.LIBRARY -> if (selected) Icons.Rounded.VideoLibrary else Icons.Outlined.VideoLibrary
-                AppDestination.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                AppDestination.SETTINGS -> if (selected) AppIcons.Settings else Icons.Outlined.Settings
             }
             NavigationRailItem(
                 selected = selected,

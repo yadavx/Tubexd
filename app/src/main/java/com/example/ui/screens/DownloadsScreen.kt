@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -168,7 +168,7 @@ fun DownloadsScreen(
                 top = if (embedded) 10.dp else 14.dp,
                 bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             if (!embedded) {
                 item(key = "downloads_title") {
@@ -177,36 +177,39 @@ fun DownloadsScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(bottom = 4.dp)
+                        modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
             }
 
-            // Slim Active Downloading Rows (only progress bar + percentage)
+            // Active Downloading Rows (grouped M3 Expressive start/end rounding)
             if (activeItems.isNotEmpty()) {
                 item(key = "hdr_active") {
                     SlimSectionLabel(title = "Downloading", count = activeItems.size)
                 }
-                items(items = activeItems, key = { "act_${it.processId}" }) { item ->
+                itemsIndexed(items = activeItems, key = { _, it -> "act_${it.processId}" }) { idx, item ->
                     SlimActiveDownloadRow(
                         entity = item,
+                        shape = downloadsGroupedShape(idx, activeItems.size),
                         onCancel = { onCancel(item.processId) }
                     )
                 }
             }
 
-            // Slim Completed Rows
+            // Completed Rows (grouped M3 Expressive start/end rounding)
             if (completedEntries.isNotEmpty()) {
                 item(key = "hdr_saved") {
                     SlimSectionLabel(title = "Downloaded", count = completedEntries.size)
                 }
-                items(items = completedEntries, key = { it.stableKey }) { entry ->
+                itemsIndexed(items = completedEntries, key = { _, it -> it.stableKey }) { idx, entry ->
+                    val shape = downloadsGroupedShape(idx, completedEntries.size)
                     when (entry) {
                         is SavedMediaEntry.Tracked -> SlimMediaRow(
                             title = entry.title,
                             subtitle = "${if (entry.isAudio) "M4A" else "MP4"} · ${FormatUtils.formatBytes(entry.sizeBytes)}",
                             thumbnailUrl = entry.entity.thumbnailUrl,
                             isAudio = entry.isAudio,
+                            shape = shape,
                             onClick = { onPlayOffline(entry.entity) },
                             onDelete = { pendingDelete = DeleteTarget.TrackedDownload(entry.entity) }
                         )
@@ -216,6 +219,7 @@ fun DownloadsScreen(
                             subtitle = "${entry.file.extension} · ${FormatUtils.formatBytes(entry.sizeBytes)}",
                             thumbnailUrl = null,
                             isAudio = entry.isAudio,
+                            shape = shape,
                             onClick = { onPlayLocalFile(entry.file) },
                             onDelete = { pendingDelete = DeleteTarget.DiskFile(entry.file) }
                         )
@@ -223,47 +227,61 @@ fun DownloadsScreen(
                 }
             }
 
-            // Slim Failed / Interrupted Rows
+            // Failed / Interrupted Rows (grouped M3 Expressive start/end rounding)
             if (failedItems.isNotEmpty()) {
                 item(key = "hdr_failed") {
                     SlimSectionLabel(title = "Failed", count = failedItems.size)
                 }
-                items(items = failedItems, key = { "err_${it.processId}" }) { item ->
+                itemsIndexed(items = failedItems, key = { _, it -> "err_${it.processId}" }) { idx, item ->
                     SlimFailedDownloadRow(
                         entity = item,
+                        shape = downloadsGroupedShape(idx, failedItems.size),
                         onRetry = { onRetry(item) },
                         onDelete = { pendingDelete = DeleteTarget.TrackedDownload(item) }
                     )
                 }
             }
 
-            // Clean minimal empty state
+            // Clean M3 Expressive empty state card
             if (activeItems.isEmpty() && completedEntries.isEmpty() && failedItems.isEmpty()) {
                 item(key = "downloads_empty") {
-                    Column(
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 48.dp, horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(top = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Download,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = "No downloads yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        TextButton(
-                            onClick = onGoDiscover,
-                            modifier = Modifier.testTag("empty_downloads_cta")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp, horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Explore Music", color = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                imageVector = AppIcons.Download,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Text(
+                                text = "No downloads yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Save songs for offline listening inside AS MUSIC.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = onGoDiscover,
+                                modifier = Modifier.testTag("empty_downloads_cta")
+                            ) {
+                                Text("Explore Music", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -328,9 +346,21 @@ private fun SlimSectionLabel(title: String, count: Int) {
     }
 }
 
+private fun downloadsGroupedShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 26.dp
+    val inner = 8.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
+}
+
 @Composable
 private fun SlimActiveDownloadRow(
     entity: DownloadEntity,
+    shape: RoundedCornerShape,
     onCancel: () -> Unit
 ) {
     val isAudio = entity.formatType == "AUDIO_MP3" || entity.formatType == FormatType.AUDIO_M4A.name
@@ -345,12 +375,12 @@ private fun SlimActiveDownloadRow(
             .fillMaxWidth()
             .testTag("active_download_card"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp)
+        shape = shape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FlatThumb(
@@ -415,22 +445,23 @@ private fun SlimMediaRow(
     subtitle: String,
     thumbnailUrl: String?,
     isAudio: Boolean,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .clickable(onClick = onClick)
             .testTag("completed_media_card"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp)
+        shape = shape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FlatThumb(thumbnailUrl = thumbnailUrl, isAudio = isAudio)
@@ -471,6 +502,7 @@ private fun SlimMediaRow(
 @Composable
 private fun SlimFailedDownloadRow(
     entity: DownloadEntity,
+    shape: RoundedCornerShape,
     onRetry: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -478,12 +510,12 @@ private fun SlimFailedDownloadRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp)
+        shape = shape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FlatThumb(thumbnailUrl = entity.thumbnailUrl, isAudio = isAudio)

@@ -2,6 +2,9 @@ package com.example.engine
 
 import android.content.Context
 import android.webkit.CookieManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
 
 object YouTubeAuthStore {
@@ -10,6 +13,9 @@ object YouTubeAuthStore {
     private const val KEY_ACCOUNT_NAME = "yt_account_name"
     private const val KEY_ACCOUNT_HANDLE = "yt_account_handle"
     private const val KEY_ACCOUNT_AVATAR = "yt_account_avatar"
+
+    private val _authVersion = MutableStateFlow(0)
+    val authVersion: StateFlow<Int> = _authVersion.asStateFlow()
 
     private val allowedHostSuffixes = listOf(
         "youtube.com",
@@ -27,6 +33,7 @@ object YouTubeAuthStore {
             .edit()
             .putString(KEY_COOKIES, sanitized)
             .apply()
+        _authVersion.value += 1
     }
 
     fun getCookies(context: Context): String? {
@@ -74,6 +81,7 @@ object YouTubeAuthStore {
             cookieManager.removeAllCookies(null)
             cookieManager.flush()
         }
+        _authVersion.value += 1
     }
 
     fun isLoggedIn(context: Context): Boolean = getCookies(context) != null

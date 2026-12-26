@@ -1,5 +1,12 @@
 package com.example.data.repository
 
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadRequest
 import com.example.data.local.AppDatabase
 import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
@@ -14,19 +21,26 @@ import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import com.example.engine.DirectMediaDownloader
+import com.example.player.MEDIA3_DOWNLOAD_URI_PREFIX
+import com.example.player.MusicDownloadManagerHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+@OptIn(UnstableApi::class)
 class MediaRepository(
+    private val appContext: Context,
     private val database: AppDatabase,
     private val downloader: DirectMediaDownloader,
     private val newPipeRepository: NewPipeRepository,
@@ -34,6 +48,128 @@ class MediaRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val progressPollers = ConcurrentHashMap<String, Job>()
+
+    private val media3DownloadListener = object : DownloadManager.Listener {
+        override fun onDownloadChanged(
+            downloadManager: DownloadManager,
+            download: Download,
+            finalException: Exception?
+        ) {
+            val id = download.request.id
+            when (download.state) {
+                Download.STATE_QUEUED -> {
+                    scope.launch {
+                        downloadDao.updateProgress(
+                            processId = id,
+                            progress = 0f,
+                            eta = -1L,
+                            speedLabel = "",
+                            totalSizeLabel = formatDownloadBytes(download.bytesDownloaded),
+                            line = "Queued for download...",
+                            status = DownloadStatus.QUEUED.name
+                        )
+                    }
+                }
+                Download.STATE_DOWNLOADING -> {
+                    startMedia3ProgressPoller(id)
+                }
+                Download.STATE_COMPLETED -> {
+                    progressPollers.remove(id)?.cancel()
+                    scope.launch {
+                        downloadDao.markCompleted(
+                            processId = id,
+                            filePath = "$MEDIA3_DOWNLOAD_URI_PREFIX$id",
+                            fileSizeBytes = download.bytesDownloaded
+                        )
+                    }
+                }
+                Download.STATE_FAILED -> {
+                    progressPollers.remove(id)?.cancel()
+                    scope.launch {
+                        val existing = downloadDao.getById(id)
+                        if (existing?.status == DownloadStatus.CANCELLED.name) return@launch
+                        downloadDao.markEnded(
+                            processId = id,
+                            status = DownloadStatus.FAILED.name,
+                            errorMessage = finalException?.message ?: "Download failed (code ${download.failureReason})",
+                            statusLine = "Failed"
+                        )
+                    }
+                }
+                Download.STATE_STOPPED -> {
+                    progressPollers.remove(id)?.cancel()
+                    scope.launch {
+                        downloadDao.markEnded(
+                            processId = id,
+                            status = DownloadStatus.CANCELLED.name,
+                            errorMessage = null,
+                            statusLine = "Stopped"
+                        )
+                    }
+                }
+                Download.STATE_REMOVING -> {
+                    progressPollers.remove(id)?.cancel()
+                }
+                else -> Unit
+            }
+        }
+
+        override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+            val id = download.request.id
+            progressPollers.remove(id)?.cancel()
+            scope.launch {
+                val existing = downloadDao.getById(id)
+                if (existing != null && existing.status != DownloadStatus.COMPLETED.name) {
+                    downloadDao.markEnded(
+                        processId = id,
+                        status = DownloadStatus.CANCELLED.name,
+                        errorMessage = null,
+                        statusLine = "Cancelled"
+                    )
+                }
+            }
+        }
+    }
+
+    init {
+        MusicDownloadManagerHolder.addListener(media3DownloadListener)
+    }
+
+    private fun startMedia3ProgressPoller(id: String) {
+        if (progressPollers[id]?.isActive == true) return
+        progressPollers[id] = scope.launch {
+            while (isActive) {
+                val dl = MusicDownloadManagerHolder.getDownload(appContext, id) ?: break
+                if (dl.state != Download.STATE_DOWNLOADING && dl.state != Download.STATE_QUEUED) break
+                val percent = dl.percentDownloaded.takeIf { it >= 0f }?.coerceIn(0f, 99.5f) ?: 0f
+                val sizeLabel = if (dl.contentLength > 0L) {
+                    formatDownloadBytes(dl.contentLength)
+                } else {
+                    formatDownloadBytes(dl.bytesDownloaded)
+                }
+                downloadDao.updateProgress(
+                    processId = id,
+                    progress = percent,
+                    eta = -1L,
+                    speedLabel = "",
+                    totalSizeLabel = sizeLabel,
+                    line = if (percent > 0f) "Downloading ${percent.toInt()}%" else "Downloading audio...",
+                    status = DownloadStatus.DOWNLOADING.name
+                )
+                delay(400L)
+            }
+            progressPollers.remove(id)
+        }
+    }
+
+    private fun formatDownloadBytes(bytes: Long): String = when {
+        bytes <= 0L -> ""
+        bytes >= 1_073_741_824L -> String.format(Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
+        bytes >= 1_048_576L -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
+        bytes >= 1_024L -> String.format(Locale.US, "%.0f KB", bytes / 1_024.0)
+        else -> "$bytes B"
+    }
 
     private val downloadDao = database.downloadDao()
     private val historyDao = database.historyDao()
@@ -326,17 +462,19 @@ class MediaRepository(
             }
 
             try {
-                val result = if (isAudio) {
+                if (isAudio) {
                     val videoId = YtMusicRepository.extractVideoId(config.metadata.sourceUrl)
                         .ifBlank { config.metadata.id }
-                    downloader.downloadM4aWithNewPipeTracked(
+                    val (streamUrl, _) = downloader.resolveAudioStreamUrl(
                         videoId = videoId,
-                        fileName = config.metadata.title.ifBlank { "song_$videoId" },
-                        processId = processId,
-                        folderName = "downloads",
-                        audioQuality = config.audioQuality,
-                        onProgress = onProgress
-                    )
+                        audioQuality = config.audioQuality
+                    ).getOrElse { err -> throw err }
+
+                    val request = DownloadRequest.Builder(processId, Uri.parse(streamUrl))
+                        .setCustomCacheKey(config.metadata.sourceUrl)
+                        .build()
+
+                    MusicDownloadManagerHolder.enqueueDownload(appContext, request)
                 } else {
                     val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
                         videoUrlOrId = config.metadata.sourceUrl,
@@ -352,28 +490,26 @@ class MediaRepository(
                         extension = ext,
                         processId = processId,
                         onProgress = onProgress
+                    ).fold(
+                        onSuccess = { file ->
+                            downloadDao.markCompleted(
+                                processId = processId,
+                                filePath = file.absolutePath,
+                                fileSizeBytes = file.length()
+                            )
+                        },
+                        onFailure = { error ->
+                            val existing = downloadDao.getById(processId)
+                            if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
+                            downloadDao.markEnded(
+                                processId = processId,
+                                status = DownloadStatus.FAILED.name,
+                                errorMessage = error.message ?: "Download failed",
+                                statusLine = "Failed"
+                            )
+                        }
                     )
                 }
-
-                result.fold(
-                    onSuccess = { file ->
-                        downloadDao.markCompleted(
-                            processId = processId,
-                            filePath = file.absolutePath,
-                            fileSizeBytes = file.length()
-                        )
-                    },
-                    onFailure = { error ->
-                        val existing = downloadDao.getById(processId)
-                        if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
-                        downloadDao.markEnded(
-                            processId = processId,
-                            status = DownloadStatus.FAILED.name,
-                            errorMessage = error.message ?: "Download failed",
-                            statusLine = "Failed"
-                        )
-                    }
-                )
             } catch (_: CancellationException) {
                 downloadDao.markEnded(
                     processId = processId,
@@ -407,6 +543,10 @@ class MediaRepository(
                 errorMessage = null,
                 statusLine = "Cancelled"
             )
+            progressPollers.remove(processId)?.cancel()
+            if (processId.startsWith("audio_")) {
+                runCatching { MusicDownloadManagerHolder.removeDownload(appContext, processId) }
+            }
             downloader.cancelDownload(processId)
             activeJobs.remove(processId)?.cancel()
         }
@@ -414,9 +554,14 @@ class MediaRepository(
 
     suspend fun deleteDownload(entity: DownloadEntity, deleteLocalFile: Boolean = true) {
         if (deleteLocalFile && !entity.filePath.isNullOrBlank()) {
-            runCatching {
-                val file = File(entity.filePath)
-                if (file.exists()) file.delete()
+            if (entity.filePath.startsWith(MEDIA3_DOWNLOAD_URI_PREFIX)) {
+                val downloadId = entity.filePath.removePrefix(MEDIA3_DOWNLOAD_URI_PREFIX)
+                runCatching { MusicDownloadManagerHolder.removeDownload(appContext, downloadId) }
+            } else {
+                runCatching {
+                    val file = File(entity.filePath)
+                    if (file.exists()) file.delete()
+                }
             }
         }
         downloadDao.deleteById(entity.processId)

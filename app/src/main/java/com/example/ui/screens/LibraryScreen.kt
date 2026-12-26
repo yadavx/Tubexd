@@ -86,13 +86,24 @@ import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
 
 private fun libraryGroupedShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 20.dp
-    val inner = 6.dp
+    val outer = 26.dp
+    val inner = 8.dp
     return when {
         count <= 1 -> RoundedCornerShape(outer)
         index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
         index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
         else -> RoundedCornerShape(inner)
+    }
+}
+
+private fun libraryGridTileShape(position: Int): RoundedCornerShape {
+    val outer = 28.dp
+    val inner = 10.dp
+    return when (position) {
+        0 -> RoundedCornerShape(topStart = outer, topEnd = inner, bottomStart = inner, bottomEnd = inner)
+        1 -> RoundedCornerShape(topStart = inner, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        2 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = inner)
+        else -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = inner, bottomEnd = outer)
     }
 }
 
@@ -230,106 +241,87 @@ fun LibraryScreen(
             }
         }
 
-        // Scrollable M3 Expressive tab pills (Downloads | Liked | Playlists | History)
+        // Large Double-Line Material 3 Expressive 2x2 Category Grid (start-rounded / end-rounded)
         if (!(selectedTab == 2 && activePlaylist != null)) {
-            val tabs = listOf(
-                Triple(0, "Downloads", Icons.Rounded.DownloadDone),
-                Triple(1, "Liked", Icons.Rounded.Favorite),
-                Triple(2, "Playlists", Icons.Rounded.QueueMusic),
-                Triple(3, "History", Icons.Rounded.History)
+            val savedCount = downloads.count { it.status == "COMPLETED" } + diskFiles.size
+            val row1 = listOf(
+                Triple(0, "Downloads", if (activeDownloadCount > 0) "$activeDownloadCount active" else "$savedCount saved"),
+                Triple(1, "Liked", "${bookmarks.size} liked")
             )
-            Row(
+            val row2 = listOf(
+                Triple(2, "Playlists", if (playlists.size == 1) "1 playlist" else "${playlists.size} playlists"),
+                Triple(3, "History", "${history.size} played")
+            )
+            val iconFor: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { id ->
+                when (id) {
+                    0 -> Icons.Rounded.DownloadDone
+                    1 -> Icons.Rounded.Favorite
+                    2 -> Icons.Rounded.QueueMusic
+                    else -> Icons.Rounded.History
+                }
+            }
+            val tagFor: (Int) -> String = { id ->
+                when (id) {
+                    0 -> "library_tab_downloads"
+                    1 -> "library_tab_bookmarks"
+                    2 -> "library_tab_playlists"
+                    else -> "library_tab_history"
+                }
+            }
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 760.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                tabs.forEach { (tabId, label, icon) ->
-                    val isSelected = selectedTab == tabId
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    row1.forEachIndexed { idx, (tabId, label, subtitle) ->
+                        LibraryExpressiveTile(
+                            label = label,
+                            subtitle = subtitle,
+                            icon = iconFor(tabId),
+                            selected = selectedTab == tabId,
+                            badgeCount = if (tabId == 0) activeDownloadCount else 0,
+                            shape = libraryGridTileShape(idx),
+                            onClick = {
                                 if (tabId != 2) openPlaylistId = null
                                 onSelectTab(tabId)
-                            }
-                            .testTag(
-                                when (tabId) {
-                                    0 -> "library_tab_downloads"
-                                    1 -> "library_tab_bookmarks"
-                                    2 -> "library_tab_playlists"
-                                    else -> "library_tab_history"
-                                }
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1
-                            )
-                            if (tabId == 0 && activeDownloadCount > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    Text(
-                                        text = activeDownloadCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                            if (tabId == 2 && playlists.isNotEmpty()) {
-                                Text(
-                                    text = playlists.size.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                    }
-                                )
-                            }
-                        }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(tagFor(tabId))
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    row2.forEachIndexed { idx, (tabId, label, subtitle) ->
+                        LibraryExpressiveTile(
+                            label = label,
+                            subtitle = subtitle,
+                            icon = iconFor(tabId),
+                            selected = selectedTab == tabId,
+                            badgeCount = 0,
+                            shape = libraryGridTileShape(idx + 2),
+                            onClick = {
+                                if (tabId != 2) openPlaylistId = null
+                                onSelectTab(tabId)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(tagFor(tabId))
+                        )
                     }
                 }
             }
         }
-
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        )
 
         AnimatedContent(
             targetState = selectedTab to activePlaylist?.id,
@@ -404,7 +396,7 @@ fun LibraryScreen(
                                 top = 12.dp,
                                 bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             if (listItems.isEmpty()) {
                                 item {
@@ -420,12 +412,13 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = listItems,
-                                    key = { "${tab}_${it.videoUrl}" }
-                                ) { item ->
+                                    key = { _, it -> "${tab}_${it.videoUrl}" }
+                                ) { index, item ->
                                     LibraryItemRow(
                                         item = item,
+                                        shape = libraryGroupedShape(index, listItems.size),
                                         onPlay = { onPlayHistory(item) },
                                         onRemove = {
                                             if (isBookmarks) {
@@ -884,8 +877,115 @@ private fun UserPlaylistDetailView(
 }
 
 @Composable
+private fun LibraryExpressiveTile(
+    label: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    badgeCount: Int,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = shape,
+        color = bgColor,
+        modifier = modifier
+            .height(78.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (badgeCount > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Text(
+                                text = badgeCount.toString(),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LibraryItemRow(
     item: HistoryEntity,
+    shape: RoundedCornerShape,
     onPlay: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -896,20 +996,20 @@ private fun LibraryItemRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .clickable(onClick = onPlay)
             .testTag("library_item_row"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp)
+        shape = shape
     ) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 if (!item.thumbnailUrl.isNullOrBlank()) {

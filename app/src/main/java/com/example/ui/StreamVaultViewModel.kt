@@ -30,7 +30,9 @@ import com.example.player.EqPreset
 import com.example.player.EqualizerController
 import com.example.player.EqualizerState
 import com.example.player.ExoPlayerController
+import com.example.player.MEDIA3_DOWNLOAD_URI_PREFIX
 import com.example.player.MediaPlaybackBridge
+import com.example.player.MusicDownloadManagerHolder
 import com.example.player.PlayerPlaybackState
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumPage
@@ -383,23 +385,26 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
         }
-        // Hydrate cached Music Home immediately so the app opens with zero loading flash
-        val cachedHome = MusicHomeCache.load(application)
-        if (cachedHome != null) {
-            _uiState.update { state ->
-                state.copy(
-                    exploreSections = cachedHome.sections,
-                    musicState = state.musicState.copy(
-                        chips = if (cachedHome.chips.isNotEmpty()) cachedHome.chips else state.musicState.chips,
-                        sections = cachedHome.sections,
-                        isLoadingHome = false,
-                        homeError = null
-                    )
-                )
+        // Hydrate cached Music Home off the main thread so startup stays jank-free and shows content immediately
+        viewModelScope.launch {
+            val cachedHome = withContext(Dispatchers.IO) {
+                MusicHomeCache.load(application)
             }
+            if (cachedHome != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        exploreSections = cachedHome.sections,
+                        musicState = state.musicState.copy(
+                            chips = if (cachedHome.chips.isNotEmpty()) cachedHome.chips else state.musicState.chips,
+                            sections = cachedHome.sections,
+                            isLoadingHome = false,
+                            homeError = null
+                        )
+                    )
+                }
+            }
+            loadMusicHome(silentRefresh = cachedHome != null)
         }
-        loadHomeFeed()
-        loadMusicHome(silentRefresh = cachedHome != null)
     }
 
     private val http403RetriedUrls = mutableSetOf<String>()
@@ -408,6 +413,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private var selectedKioskNextPage: Page? = null
     private var selectedKioskId: String? = null
     private var suggestionJob: Job? = null
+    private var lyricsJob: Job? = null
     private var channelTabHandlers: Map<String, ListLinkHandler> = emptyMap()
     private var channelNextPage: Page? = null
 
@@ -1094,6 +1100,19 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         userPlaylistsStore.removeSongFromPlaylist(playlistId, songId)
     }
 
+    fun saveSongsAsPlaylist(name: String, songs: List<SongItem>) {
+        if (songs.isEmpty()) {
+            viewModelScope.launch { _events.emit("No songs to save") }
+            return
+        }
+        val cleanName = name.trim().ifBlank { "Saved Playlist" }
+        val metaSongs = songs.map { it.toStreamMetadata().copy(isAudioOnly = true) }
+        val saved = userPlaylistsStore.createPlaylistWithSongs(cleanName, metaSongs)
+        viewModelScope.launch {
+            _events.emit("Saved \"${saved.name}\" (${saved.songs.size} songs) to Library")
+        }
+    }
+
     fun playUserPlaylist(playlist: UserPlaylist, startIndex: Int = 0, shuffle: Boolean = false) {
         if (playlist.songs.isEmpty()) return
         val ordered = if (shuffle) playlist.songs.shuffled() else playlist.songs
@@ -1109,7 +1128,14 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         playMetadata(target, startPositionMs = 0L, queue = ordered.map { it.copy(isAudioOnly = true) }, preferAudio = true)
         val videoId = YtMusicRepository.extractVideoId(target.sourceUrl.ifBlank { target.id })
         if (videoId.isNotBlank()) {
-            loadRadioAndLyrics(videoId = videoId, replacePlaybackQueue = false, appendToPlaybackQueue = false)
+            loadRadioAndLyrics(
+                videoId = videoId,
+                replacePlaybackQueue = false,
+                appendToPlaybackQueue = false,
+                trackTitle = target.title,
+                trackArtist = target.uploader,
+                trackDurationMs = target.durationSec * 1000L
+            )
         }
     }
 
@@ -1258,6 +1284,11 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             repository.getCachedStreamUrl(normalized, preferAudio)
         } else null
 
+        val nextVideoId = YtMusicRepository.extractVideoId(normalized.ifBlank { previewItem.id })
+        if (nextVideoId.isNotBlank() && _uiState.value.musicState.lyricsVideoId != nextVideoId) {
+            resetLyricsForTrack(nextVideoId)
+        }
+
         if (!cachedUrl.isNullOrBlank()) {
             val instantMedia = previewItem.copy(
                 directPlayUrl = cachedUrl,
@@ -1282,17 +1313,29 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 currentIndex = st.currentQueueIndex,
                 preferAudio = preferAudio || instantMedia.isAudioOnly
             )
+            val seedId = YtMusicRepository.extractVideoId(instantMedia.sourceUrl.ifBlank { instantMedia.id })
+            if (seedId.isNotBlank() && (instantMedia.isAudioOnly || preferAudio)) {
+                startLyricsFetch(
+                    videoId = seedId,
+                    trackTitle = instantMedia.title,
+                    trackArtist = instantMedia.uploader,
+                    trackDurationMs = instantMedia.durationSec * 1000L,
+                    browseId = null
+                )
+            }
             if (st.autoPlayNext &&
                 (instantMedia.isAudioOnly || preferAudio) &&
                 st.currentQueueIndex >= 0 &&
                 st.currentQueueIndex >= st.playbackQueue.lastIndex - 2
             ) {
-                val seedId = YtMusicRepository.extractVideoId(instantMedia.sourceUrl.ifBlank { instantMedia.id })
                 if (seedId.isNotBlank()) {
                     loadRadioAndLyrics(
                         videoId = seedId,
                         replacePlaybackQueue = false,
-                        appendToPlaybackQueue = true
+                        appendToPlaybackQueue = true,
+                        trackTitle = instantMedia.title,
+                        trackArtist = instantMedia.uploader,
+                        trackDurationMs = instantMedia.durationSec * 1000L
                     )
                 }
             }
@@ -1377,18 +1420,30 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 currentIndex = st.currentQueueIndex,
                                 preferAudio = preferAudio || mergedInfo.isAudioOnly
                             )
+                            val seedId = YtMusicRepository.extractVideoId(mergedInfo.sourceUrl.ifBlank { mergedInfo.id })
+                            if (seedId.isNotBlank() && (mergedInfo.isAudioOnly || preferAudio)) {
+                                startLyricsFetch(
+                                    videoId = seedId,
+                                    trackTitle = mergedInfo.title,
+                                    trackArtist = mergedInfo.uploader,
+                                    trackDurationMs = mergedInfo.durationSec * 1000L,
+                                    browseId = activeLyricsBrowseId
+                                )
+                            }
                             // Infinite Auto-Play: fetch more Radio tracks when near the end of the queue
                             if (st.autoPlayNext &&
                                 (mergedInfo.isAudioOnly || preferAudio) &&
                                 st.currentQueueIndex >= 0 &&
                                 st.currentQueueIndex >= st.playbackQueue.lastIndex - 2
                             ) {
-                                val seedId = YtMusicRepository.extractVideoId(mergedInfo.sourceUrl.ifBlank { mergedInfo.id })
                                 if (seedId.isNotBlank()) {
                                     loadRadioAndLyrics(
                                         videoId = seedId,
                                         replacePlaybackQueue = false,
-                                        appendToPlaybackQueue = true
+                                        appendToPlaybackQueue = true,
+                                        trackTitle = mergedInfo.title,
+                                        trackArtist = mergedInfo.uploader,
+                                        trackDurationMs = mergedInfo.durationSec * 1000L
                                     )
                                 }
                             }
@@ -1618,14 +1673,31 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         playOfflineMetadata(metadata)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun playOfflineMetadata(
         item: StreamMetadata,
         startPositionMs: Long = 0L,
         queue: List<StreamMetadata>? = null
     ) {
         val path = item.localFilePath ?: return
-        val started = playerController.playLocalFile(path, startPositionMs)
+        val started = if (path.startsWith(MEDIA3_DOWNLOAD_URI_PREFIX)) {
+            val downloadId = path.removePrefix(MEDIA3_DOWNLOAD_URI_PREFIX)
+            val download = MusicDownloadManagerHolder.getDownload(getApplication(), downloadId)
+            if (download != null) {
+                playerController.playMedia3Download(
+                    uri = download.request.uri,
+                    customCacheKey = download.request.customCacheKey,
+                    startPositionMs = startPositionMs
+                )
+                true
+            } else {
+                false
+            }
+        } else {
+            playerController.playLocalFile(path, startPositionMs)
+        }
         if (started) {
+            resetLyricsForTrack(item.id)
             val resolvedQueue = queue?.takeIf { it.isNotEmpty() } ?: listOf(item)
             val resolvedIndex = resolvedQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
             _uiState.update {
@@ -1773,6 +1845,30 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    fun downloadSongList(songs: List<SongItem>) {
+        if (songs.isEmpty()) {
+            _events.tryEmit("No songs to download")
+            return
+        }
+        val prefs = preferences.value
+        val uniqueSongs = songs.distinctBy { it.id }
+        uniqueSongs.forEach { song ->
+            val meta = song.toStreamMetadata().copy(isAudioOnly = true)
+            repository.enqueueDownload(
+                DownloadRequestConfig(
+                    metadata = meta,
+                    formatType = FormatType.AUDIO_M4A,
+                    videoQuality = prefs.defaultVideoQuality,
+                    audioQuality = prefs.audioQuality
+                )
+            )
+        }
+        _events.tryEmit(
+            if (uniqueSongs.size == 1) "Started download: ${uniqueSongs.first().title.take(36)}"
+            else "Queued ${uniqueSongs.size} songs for download"
+        )
+    }
+
     fun setDownloadFilter(filter: DownloadFilter) {
         _uiState.update { it.copy(downloadFilter = filter) }
     }
@@ -1909,48 +2005,95 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         if (!forceRefresh && !silentRefresh && ms.sections.isNotEmpty() && params == ms.selectedChipParams) return
         musicHomeContinuation = null
         viewModelScope.launch {
-            if (!silentRefresh) {
+            fetchMusicHomeInternal(params = params, forceRefresh = forceRefresh, silentRefresh = silentRefresh)
+        }
+    }
+
+    suspend fun refreshMusicFeedSuspend(
+        subTab: Int,
+        cookie: String? = null,
+        forceRefresh: Boolean = true
+    ) {
+        // cookie parameter is kept in sync with YouTubeAuthStore (attached dynamically by YtMusicRepository interceptor)
+        when (subTab) {
+            1 -> {
+                val ms = _uiState.value.musicState
+                if (ms.isLoadingCharts) return
+                fetchMusicChartsInternal(
+                    countryCode = YtMusicRepository.INDIA_COUNTRY_CODE,
+                    forceRefresh = forceRefresh,
+                    keepExisting = true
+                )
+            }
+            2 -> {
+                val ms = _uiState.value.musicState
+                if (ms.isLoadingMoods) return
+                fetchMusicMoodsInternal(
+                    forceRefresh = forceRefresh,
+                    keepExisting = true
+                )
+            }
+            else -> {
+                val ms = _uiState.value.musicState
+                if (!forceRefresh && ms.isLoadingHome) return
+                musicHomeContinuation = null
+                fetchMusicHomeInternal(
+                    params = ms.selectedChipParams,
+                    forceRefresh = forceRefresh,
+                    silentRefresh = ms.sections.isNotEmpty()
+                )
+            }
+        }
+    }
+
+    private suspend fun fetchMusicHomeInternal(
+        params: String?,
+        forceRefresh: Boolean,
+        silentRefresh: Boolean
+    ) {
+        if (!silentRefresh) {
+            updateMusic {
+                it.copy(
+                    selectedChipParams = params,
+                    isLoadingHome = true,
+                    homeError = null,
+                    sections = if (forceRefresh || params != it.selectedChipParams) emptyList() else it.sections
+                )
+            }
+        } else {
+            updateMusic { it.copy(selectedChipParams = params, isLoadingHome = true, homeError = null) }
+        }
+        val result = ytMusicRepository.getHome(params)
+        result.fold(
+            onSuccess = { page ->
+                musicHomeContinuation = page.continuation
+                val filteredSections = page.sections.filter { s -> s.items.isNotEmpty() }
+                val nextChips = if (page.chips.isNotEmpty()) page.chips else _uiState.value.musicState.chips
+                if (params == null && filteredSections.isNotEmpty()) {
+                    MusicHomeCache.save(getApplication(), nextChips, filteredSections)
+                }
+                updateMusic { current ->
+                    current.copy(
+                        chips = if (page.chips.isNotEmpty()) page.chips else current.chips,
+                        sections = if (filteredSections.isNotEmpty() || !silentRefresh) filteredSections else current.sections,
+                        isLoadingHome = false,
+                        hasMoreHome = page.continuation != null,
+                        homeError = if (filteredSections.isEmpty() && current.sections.isEmpty()) "No YouTube Music shelves returned." else null
+                    )
+                }
+            },
+            onFailure = { err ->
                 updateMusic {
                     it.copy(
-                        selectedChipParams = params,
-                        isLoadingHome = true,
-                        homeError = null,
-                        sections = if (forceRefresh || params != it.selectedChipParams) emptyList() else it.sections
+                        isLoadingHome = false,
+                        hasMoreHome = false,
+                        homeError = if (it.sections.isEmpty()) {
+                            err.message ?: "Unable to load YouTube Music right now."
+                        } else null
                     )
                 }
             }
-            val result = ytMusicRepository.getHome(params)
-            result.fold(
-                onSuccess = { page ->
-                    musicHomeContinuation = page.continuation
-                    val filteredSections = page.sections.filter { s -> s.items.isNotEmpty() }
-                    val nextChips = if (page.chips.isNotEmpty()) page.chips else _uiState.value.musicState.chips
-                    if (params == null && filteredSections.isNotEmpty()) {
-                        MusicHomeCache.save(getApplication(), nextChips, filteredSections)
-                    }
-                    updateMusic { current ->
-                        current.copy(
-                            chips = if (page.chips.isNotEmpty()) page.chips else current.chips,
-                            sections = if (filteredSections.isNotEmpty() || !silentRefresh) filteredSections else current.sections,
-                            isLoadingHome = false,
-                            hasMoreHome = page.continuation != null,
-                            homeError = if (filteredSections.isEmpty() && current.sections.isEmpty()) "No YouTube Music shelves returned." else null
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    updateMusic {
-                        it.copy(
-                            isLoadingHome = false,
-                            hasMoreHome = false,
-                            homeError = if (it.sections.isEmpty()) {
-                                err.message ?: "Unable to load YouTube Music right now."
-                            } else null
-                        )
-                    }
-                }
-            )
-        }
+        )
     }
 
     fun selectMusicChip(params: String?) {
@@ -2346,38 +2489,48 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         if (ms.isLoadingCharts) return
         if (!forceRefresh && ms.chartsSections.isNotEmpty()) return
         viewModelScope.launch {
-            updateMusic {
-                it.copy(
-                    isLoadingCharts = true,
-                    chartsError = null,
-                    chartsSections = if (forceRefresh) emptyList() else it.chartsSections
-                )
-            }
-            val result = ytMusicRepository.getCharts(countryCode)
-            result.fold(
-                onSuccess = { page ->
-                    val sections = page.sections.filter { s -> s.items.isNotEmpty() }
-                    updateMusic {
-                        it.copy(
-                            chartsSections = sections,
-                            isLoadingCharts = false,
-                            chartsError = if (sections.isEmpty()) "No India charts available right now." else null
-                        )
-                    }
-                    _uiState.update { state ->
-                        if (sections.isNotEmpty()) state.copy(exploreChartsSections = sections) else state
-                    }
-                },
-                onFailure = { err ->
-                    updateMusic {
-                        it.copy(
-                            isLoadingCharts = false,
-                            chartsError = err.message ?: "Could not load India charts."
-                        )
-                    }
-                }
+            fetchMusicChartsInternal(countryCode = countryCode, forceRefresh = forceRefresh, keepExisting = false)
+        }
+    }
+
+    private suspend fun fetchMusicChartsInternal(
+        countryCode: String,
+        forceRefresh: Boolean,
+        keepExisting: Boolean
+    ) {
+        updateMusic {
+            it.copy(
+                isLoadingCharts = true,
+                chartsError = null,
+                chartsSections = if (forceRefresh && !keepExisting) emptyList() else it.chartsSections
             )
         }
+        val result = ytMusicRepository.getCharts(countryCode)
+        result.fold(
+            onSuccess = { page ->
+                val sections = page.sections.filter { s -> s.items.isNotEmpty() }
+                updateMusic {
+                    it.copy(
+                        chartsSections = if (sections.isNotEmpty() || !keepExisting) sections else it.chartsSections,
+                        isLoadingCharts = false,
+                        chartsError = if (sections.isEmpty() && it.chartsSections.isEmpty()) "No India charts available right now." else null
+                    )
+                }
+                _uiState.update { state ->
+                    if (sections.isNotEmpty()) state.copy(exploreChartsSections = sections) else state
+                }
+            },
+            onFailure = { err ->
+                updateMusic {
+                    it.copy(
+                        isLoadingCharts = false,
+                        chartsError = if (it.chartsSections.isEmpty()) {
+                            err.message ?: "Could not load India charts."
+                        } else null
+                    )
+                }
+            }
+        )
     }
 
     fun loadMusicMoods(forceRefresh: Boolean = false) {
@@ -2385,35 +2538,44 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         if (ms.isLoadingMoods) return
         if (!forceRefresh && ms.moodsSections.isNotEmpty()) return
         viewModelScope.launch {
-            updateMusic {
-                it.copy(
-                    isLoadingMoods = true,
-                    moodsError = null,
-                    moodsSections = if (forceRefresh) emptyList() else it.moodsSections
-                )
-            }
-            val result = ytMusicRepository.getMoodsAndGenres()
-            result.fold(
-                onSuccess = { page ->
-                    val sections = page.sections.filter { s -> s.items.isNotEmpty() }
-                    updateMusic {
-                        it.copy(
-                            moodsSections = sections,
-                            isLoadingMoods = false,
-                            moodsError = if (sections.isEmpty()) "No moods or genres returned." else null
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    updateMusic {
-                        it.copy(
-                            isLoadingMoods = false,
-                            moodsError = err.message ?: "Could not load moods and genres."
-                        )
-                    }
-                }
+            fetchMusicMoodsInternal(forceRefresh = forceRefresh, keepExisting = false)
+        }
+    }
+
+    private suspend fun fetchMusicMoodsInternal(
+        forceRefresh: Boolean,
+        keepExisting: Boolean
+    ) {
+        updateMusic {
+            it.copy(
+                isLoadingMoods = true,
+                moodsError = null,
+                moodsSections = if (forceRefresh && !keepExisting) emptyList() else it.moodsSections
             )
         }
+        val result = ytMusicRepository.getMoodsAndGenres()
+        result.fold(
+            onSuccess = { page ->
+                val sections = page.sections.filter { s -> s.items.isNotEmpty() }
+                updateMusic {
+                    it.copy(
+                        moodsSections = if (sections.isNotEmpty() || !keepExisting) sections else it.moodsSections,
+                        isLoadingMoods = false,
+                        moodsError = if (sections.isEmpty() && it.moodsSections.isEmpty()) "No moods or genres returned." else null
+                    )
+                }
+            },
+            onFailure = { err ->
+                updateMusic {
+                    it.copy(
+                        isLoadingMoods = false,
+                        moodsError = if (it.moodsSections.isEmpty()) {
+                            err.message ?: "Could not load moods and genres."
+                        } else null
+                    )
+                }
+            }
+        )
     }
 
     fun openMusicBrowseLink(link: BrowseLink) {
@@ -2516,7 +2678,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         loadRadioAndLyrics(
             videoId = song.id,
             replacePlaybackQueue = shouldFillRadio,
-            appendToPlaybackQueue = false
+            appendToPlaybackQueue = false,
+            trackTitle = meta.title,
+            trackArtist = meta.uploader,
+            trackDurationMs = meta.durationSec * 1000L
         )
     }
 
@@ -2527,7 +2692,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         loadRadioAndLyrics(
             videoId = song.id,
             replacePlaybackQueue = true,
-            appendToPlaybackQueue = false
+            appendToPlaybackQueue = false,
+            trackTitle = meta.title,
+            trackArtist = meta.uploader,
+            trackDurationMs = meta.durationSec * 1000L
         )
     }
 
@@ -2540,7 +2708,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             loadRadioAndLyrics(
                 videoId = seedId,
                 replacePlaybackQueue = _uiState.value.autoPlayNext,
-                appendToPlaybackQueue = false
+                appendToPlaybackQueue = false,
+                trackTitle = audioItem.title,
+                trackArtist = audioItem.uploader,
+                trackDurationMs = audioItem.durationSec * 1000L
             )
         }
     }
@@ -2555,7 +2726,14 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         if (videoId.isNotBlank()) {
-            loadRadioAndLyrics(videoId = videoId, replacePlaybackQueue = false, appendToPlaybackQueue = false)
+            loadRadioAndLyrics(
+                videoId = videoId,
+                replacePlaybackQueue = false,
+                appendToPlaybackQueue = false,
+                trackTitle = media.title,
+                trackArtist = media.uploader,
+                trackDurationMs = media.durationSec * 1000L
+            )
         }
     }
 
@@ -2569,17 +2747,75 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 lyricsQueueInitialTab = initialTab
             )
         }
-        loadRadioAndLyrics(videoId = song.id, replacePlaybackQueue = initialTab == 0 || initialTab == 2)
+        loadRadioAndLyrics(
+            videoId = song.id,
+            replacePlaybackQueue = initialTab == 0 || initialTab == 2,
+            trackTitle = meta.title,
+            trackArtist = meta.uploader,
+            trackDurationMs = meta.durationSec * 1000L
+        )
     }
 
     fun closeLyricsQueueSheet() {
         updateMusic { it.copy(isLyricsQueueSheetOpen = false) }
     }
 
+    private fun resetLyricsForTrack(videoId: String?) {
+        lyricsJob?.cancel()
+        lyricsJob = null
+        activeLyricsBrowseId = null
+        updateMusic {
+            if (videoId != null && it.lyricsVideoId == videoId && it.lyricsData.hasAny) it
+            else it.copy(
+                lyricsVideoId = videoId,
+                lyricsData = MusicLyricsData(),
+                isLoadingLyrics = false
+            )
+        }
+    }
+
+    private fun startLyricsFetch(
+        videoId: String,
+        trackTitle: String,
+        trackArtist: String,
+        trackDurationMs: Long,
+        browseId: String? = null
+    ) {
+        if (videoId.isBlank()) return
+        val currentMs = _uiState.value.musicState
+        if (currentMs.lyricsVideoId == videoId && (currentMs.isLoadingLyrics || currentMs.lyricsData.hasAny)) {
+            return
+        }
+        lyricsJob?.cancel()
+        updateMusic {
+            it.copy(
+                isLoadingLyrics = true,
+                lyricsVideoId = videoId,
+                lyricsData = MusicLyricsData()
+            )
+        }
+        lyricsJob = viewModelScope.launch {
+            val lyrics = ytMusicRepository.getLyrics(
+                videoId = videoId,
+                lyricsBrowseId = browseId,
+                trackTitle = trackTitle,
+                artistName = trackArtist,
+                durationMs = trackDurationMs
+            )
+            updateMusic { current ->
+                if (current.lyricsVideoId != videoId) current
+                else current.copy(lyricsData = lyrics, isLoadingLyrics = false)
+            }
+        }
+    }
+
     private fun loadRadioAndLyrics(
         videoId: String,
         replacePlaybackQueue: Boolean,
-        appendToPlaybackQueue: Boolean = false
+        appendToPlaybackQueue: Boolean = false,
+        trackTitle: String = "",
+        trackArtist: String = "",
+        trackDurationMs: Long = 0L
     ) {
         if (videoId.isBlank()) return
         val ms = _uiState.value.musicState
@@ -2598,27 +2834,19 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 updateMusic { it.copy(isLoadingRadio = true, radioError = null) }
             }
             if (needLyrics) {
-                updateMusic { it.copy(isLoadingLyrics = true, lyricsVideoId = videoId, lyricsData = MusicLyricsData()) }
                 val activeSnapshot = _uiState.value.activeMedia
                 val isCurrentTrack = activeSnapshot != null &&
                     YtMusicRepository.extractVideoId(activeSnapshot.sourceUrl.ifBlank { activeSnapshot.id }) == videoId
-                val trackTitle = if (isCurrentTrack) activeSnapshot?.title.orEmpty() else ""
-                val trackArtist = if (isCurrentTrack) activeSnapshot?.uploader.orEmpty() else ""
-                val trackDurationMs = if (isCurrentTrack) (activeSnapshot?.durationSec ?: 0L) * 1000L else 0L
-                val initialBrowseId = activeLyricsBrowseId
-                viewModelScope.launch {
-                    val lyrics = ytMusicRepository.getLyrics(
-                        videoId = videoId,
-                        lyricsBrowseId = initialBrowseId,
-                        trackTitle = trackTitle,
-                        artistName = trackArtist,
-                        durationMs = trackDurationMs
-                    )
-                    updateMusic { current ->
-                        if (current.lyricsVideoId != videoId) current
-                        else current.copy(lyricsData = lyrics, isLoadingLyrics = false)
-                    }
-                }
+                val resolvedTitle = trackTitle.ifBlank { if (isCurrentTrack) activeSnapshot?.title.orEmpty() else "" }
+                val resolvedArtist = trackArtist.ifBlank { if (isCurrentTrack) activeSnapshot?.uploader.orEmpty() else "" }
+                val resolvedDurationMs = if (trackDurationMs > 0L) trackDurationMs else if (isCurrentTrack) (activeSnapshot?.durationSec ?: 0L) * 1000L else 0L
+                startLyricsFetch(
+                    videoId = videoId,
+                    trackTitle = resolvedTitle,
+                    trackArtist = resolvedArtist,
+                    trackDurationMs = resolvedDurationMs,
+                    browseId = activeLyricsBrowseId
+                )
             }
 
             var browseIdForLyrics = activeLyricsBrowseId

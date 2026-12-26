@@ -230,6 +230,8 @@ class YtMusicRepository(
             }.onFailure { Log.w(TAG, "getMoreQueue failed", it) }
         }
 
+    private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, MusicLyricsData>()
+
     // 6. Lyrics & Time-Synced Lyrics (LRCLIB primary + YouTube Music fallback)
     suspend fun getLyrics(
         videoId: String,
@@ -239,6 +241,13 @@ class YtMusicRepository(
         durationMs: Long = 0L
     ): MusicLyricsData =
         withContext(Dispatchers.IO) {
+            val cacheKey = videoId.trim()
+            if (cacheKey.isNotEmpty()) {
+                lyricsCache[cacheKey]?.let { cached ->
+                    if (cached.hasAny) return@withContext cached
+                }
+            }
+
             val lrcResult = if (trackTitle.isNotBlank()) {
                 runCatching {
                     LrcLibClient.fetchLyrics(
@@ -252,26 +261,36 @@ class YtMusicRepository(
             }
 
             if (lrcResult?.hasSynced == true) {
-                return@withContext MusicLyricsData(
+                val result = MusicLyricsData(
                     plainText = lrcResult.plainLyrics,
                     lrcLines = lrcResult.syncedLines
                 )
+                if (cacheKey.isNotEmpty()) lyricsCache[cacheKey] = result
+                return@withContext result
             }
 
-            val synced = runCatching {
-                ytMusic.syncedLyricsForVideo(videoId)?.lines.orEmpty()
-            }.getOrDefault(emptyList())
+            val synced = if (cacheKey.isNotEmpty()) {
+                runCatching {
+                    ytMusic.syncedLyricsForVideo(cacheKey)?.lines.orEmpty()
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
 
             val plain = lrcResult?.plainLyrics?.takeIf { it.isNotBlank() } ?: runCatching {
                 val viaBrowse = lyricsBrowseId?.takeIf { it.isNotBlank() }?.let { ytMusic.lyrics(it)?.text }
-                viaBrowse ?: ytMusic.lyricsForVideo(videoId)?.text
+                viaBrowse ?: if (cacheKey.isNotEmpty()) ytMusic.lyricsForVideo(cacheKey)?.text else null
             }.getOrNull()
 
-            MusicLyricsData(
+            val result = MusicLyricsData(
                 plainText = plain,
                 syncedLines = synced,
                 lrcLines = lrcResult?.syncedLines.orEmpty()
             )
+            if (cacheKey.isNotEmpty() && result.hasAny) {
+                lyricsCache[cacheKey] = result
+            }
+            result
         }
 
     companion object {

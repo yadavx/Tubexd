@@ -6,63 +6,508 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
+/**
+ * Bundled vector icons from Google Fonts Material Symbols Rounded (fonts.google.com/icons).
+ * All icons use a 24x24 viewport and tint dynamically with MaterialTheme colors.
+ */
 object AppIcons {
-    /**
-     * Material Symbols Outlined: download (24dp, opsz 24, wght 400, FILL 0, GRAD 0)
-     */
-    val Download: ImageVector
-        get() {
-            if (_download != null) return _download!!
-            _download = ImageVector.Builder(
-                name = "download",
-                defaultWidth = 24.dp,
-                defaultHeight = 24.dp,
-                viewportWidth = 24f,
-                viewportHeight = 24f
-            ).apply {
-                path(
-                    fill = SolidColor(Color.Black),
-                    fillAlpha = 1f,
-                    stroke = null,
-                    strokeAlpha = 1f,
-                    strokeLineWidth = 1f,
-                    strokeLineCap = StrokeCap.Butt,
-                    strokeLineJoin = StrokeJoin.Bevel,
-                    strokeLineMiter = 1f,
-                    pathFillType = PathFillType.NonZero
-                ) {
-                    moveTo(12f, 16f)
-                    lineTo(7f, 11f)
-                    lineTo(8.4f, 9.55f)
-                    lineToRelative(2.6f, 2.6f)
-                    verticalLineTo(4f)
-                    horizontalLineToRelative(2f)
-                    verticalLineToRelative(8.15f)
-                    lineToRelative(2.6f, -2.6f)
-                    lineTo(17f, 11f)
-                    lineToRelative(-5f, 5f)
-                    close()
-                    moveTo(6f, 20f)
-                    quadTo(5.18f, 20f, 4.59f, 19.41f)
-                    reflectiveQuadTo(4f, 18f)
-                    verticalLineTo(15f)
-                    horizontalLineTo(6f)
-                    verticalLineToRelative(3f)
-                    horizontalLineTo(18f)
-                    verticalLineTo(15f)
-                    horizontalLineToRelative(2f)
-                    verticalLineToRelative(3f)
-                    quadToRelative(0f, 0.82f, -0.59f, 1.41f)
-                    reflectiveQuadTo(18f, 20f)
-                    horizontalLineTo(6f)
-                    close()
-                }
-            }.build()
-            return _download!!
+    private inline fun materialSymbol(
+        name: String,
+        autoMirror: Boolean = false,
+        crossinline block: PathBuilder.() -> Unit
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+        autoMirror = autoMirror
+    ).apply {
+        path(
+            fill = SolidColor(Color.Black),
+            fillAlpha = 1f,
+            stroke = null,
+            strokeAlpha = 1f,
+            strokeLineWidth = 1f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            strokeLineMiter = 1f,
+            pathFillType = PathFillType.NonZero
+        ) {
+            block()
         }
+    }.build()
 
-    private var _download: ImageVector? = null
+    // Material Symbols Rounded: download (arrow + rounded tray)
+    val Download: ImageVector by lazy {
+        materialSymbol("ms_download") {
+            moveTo(12f, 15.575f)
+            quadToRelative(-0.2f, 0f, -0.375f, -0.062f)
+            reflectiveQuadToRelative(-0.325f, -0.213f)
+            lineToRelative(-3.6f, -3.6f)
+            quadToRelative(-0.3f, -0.3f, -0.288f, -0.7f)
+            reflectiveQuadToRelative(0.288f, -0.7f)
+            quadToRelative(0.3f, -0.3f, 0.713f, -0.312f)
+            reflectiveQuadToRelative(0.712f, 0.287f)
+            lineTo(11f, 12.15f)
+            verticalLineTo(5f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(12f, 4f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(13f, 5f)
+            verticalLineToRelative(7.15f)
+            lineToRelative(1.875f, -1.875f)
+            quadToRelative(0.3f, -0.3f, 0.713f, -0.287f)
+            reflectiveQuadToRelative(0.712f, 0.312f)
+            quadToRelative(0.275f, 0.3f, 0.288f, 0.7f)
+            reflectiveQuadToRelative(-0.288f, 0.7f)
+            lineToRelative(-3.6f, 3.6f)
+            quadToRelative(-0.15f, 0.15f, -0.325f, 0.213f)
+            reflectiveQuadToRelative(-0.375f, 0.062f)
+            close()
+            moveTo(6f, 20f)
+            quadToRelative(-0.825f, 0f, -1.412f, -0.587f)
+            reflectiveQuadTo(4f, 18f)
+            verticalLineToRelative(-2f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(5f, 15f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(6f, 16f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(12f)
+            verticalLineToRelative(-2f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(19f, 15f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(20f, 16f)
+            verticalLineToRelative(2f)
+            quadToRelative(0f, 0.825f, -0.587f, 1.413f)
+            reflectiveQuadTo(18f, 20f)
+            horizontalLineTo(6f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: playlist_add
+    val PlaylistAdd: ImageVector by lazy {
+        materialSymbol("ms_playlist_add", autoMirror = true) {
+            moveTo(4f, 16f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 15f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 14f)
+            horizontalLineToRelative(6f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(11f, 15f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(10f, 16f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(4f, 12f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 11f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 10f)
+            horizontalLineToRelative(10f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(15f, 11f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(14f, 12f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(4f, 8f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 7f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 6f)
+            horizontalLineToRelative(10f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(15f, 7f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(14f, 8f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(16f, 16f)
+            horizontalLineToRelative(-2f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(13f, 15f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(14f, 14f)
+            horizontalLineToRelative(2f)
+            verticalLineToRelative(-2f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(17f, 11f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(18f, 12f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(2f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(21f, 15f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(20f, 16f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(2f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(17f, 19f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(16f, 18f)
+            verticalLineToRelative(-2f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: shuffle
+    val Shuffle: ImageVector by lazy {
+        materialSymbol("ms_shuffle") {
+            moveTo(14f, 19f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(15f, 18f)
+            horizontalLineToRelative(1.6f)
+            lineToRelative(-3.175f, -3.175f)
+            quadToRelative(-0.3f, -0.3f, -0.288f, -0.7f)
+            reflectiveQuadToRelative(0.313f, -0.725f)
+            quadToRelative(0.3f, -0.275f, 0.7f, -0.275f)
+            reflectiveQuadToRelative(0.7f, 0.275f)
+            lineTo(18f, 16.575f)
+            verticalLineTo(15f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(19f, 14f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(20f, 15f)
+            verticalLineToRelative(4f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(19f, 20f)
+            horizontalLineToRelative(-4f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(14f, 19f)
+            close()
+            moveTo(4.3f, 19.7f)
+            quadToRelative(-0.3f, -0.3f, -0.3f, -0.7f)
+            reflectiveQuadToRelative(0.3f, -0.7f)
+            lineTo(16.6f, 6f)
+            horizontalLineTo(15f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(14f, 5f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(15f, 4f)
+            horizontalLineToRelative(4f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(20f, 5f)
+            verticalLineToRelative(4f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(19f, 10f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(18f, 9f)
+            verticalLineTo(7.425f)
+            lineTo(5.7f, 19.7f)
+            quadToRelative(-0.3f, 0.3f, -0.7f, 0.3f)
+            reflectiveQuadToRelative(-0.7f, -0.3f)
+            close()
+            moveTo(4.3f, 4.3f)
+            quadToRelative(0.3f, -0.3f, 0.7f, -0.3f)
+            reflectiveQuadToRelative(0.7f, 0.3f)
+            lineToRelative(4.875f, 4.875f)
+            quadToRelative(0.3f, 0.3f, 0.288f, 0.7f)
+            reflectiveQuadToRelative(-0.313f, 0.725f)
+            quadToRelative(-0.3f, 0.275f, -0.7f, 0.275f)
+            reflectiveQuadToRelative(-0.7f, -0.275f)
+            lineTo(4.3f, 5.725f)
+            quadToRelative(-0.3f, -0.3f, -0.3f, -0.712f)
+            reflectiveQuadToRelative(0.3f, -0.713f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: queue_music
+    val QueueMusic: ImageVector by lazy {
+        materialSymbol("ms_queue_music") {
+            moveTo(15f, 18.5f)
+            quadToRelative(-1.05f, 0f, -1.775f, -0.725f)
+            reflectiveQuadTo(12.5f, 16f)
+            quadToRelative(0f, -1.05f, 0.725f, -1.775f)
+            reflectiveQuadTo(15f, 13.5f)
+            quadToRelative(0.45f, 0f, 0.85f, 0.163f)
+            reflectiveQuadToRelative(0.65f, 0.437f)
+            verticalLineTo(7f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(17.5f, 6f)
+            horizontalLineTo(20f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(21f, 7f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(20f, 8f)
+            horizontalLineToRelative(-1.5f)
+            verticalLineToRelative(8f)
+            quadToRelative(0f, 1.05f, -0.725f, 1.775f)
+            reflectiveQuadTo(15f, 18.5f)
+            close()
+            moveTo(4f, 16f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 15f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 14f)
+            horizontalLineToRelative(6f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(11f, 15f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(10f, 16f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(4f, 12f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 11f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 10f)
+            horizontalLineToRelative(10f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(15f, 11f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(14f, 12f)
+            horizontalLineTo(4f)
+            close()
+            moveTo(4f, 8f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(3f, 7f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(4f, 6f)
+            horizontalLineToRelative(10f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(15f, 7f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(14f, 8f)
+            horizontalLineTo(4f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: play_arrow (filled)
+    val PlayArrow: ImageVector by lazy {
+        materialSymbol("ms_play_arrow") {
+            moveTo(8f, 17.175f)
+            verticalLineTo(6.825f)
+            quadToRelative(0f, -0.425f, 0.3f, -0.712f)
+            reflectiveQuadTo(9f, 5.825f)
+            quadToRelative(0.125f, 0f, 0.263f, 0.038f)
+            reflectiveQuadToRelative(0.262f, 0.112f)
+            lineToRelative(8.15f, 5.175f)
+            quadToRelative(0.225f, 0.15f, 0.338f, 0.375f)
+            reflectiveQuadTo(18.125f, 12f)
+            quadToRelative(0f, 0.25f, -0.112f, 0.475f)
+            reflectiveQuadToRelative(-0.338f, 0.375f)
+            lineToRelative(-8.15f, 5.175f)
+            quadToRelative(-0.125f, 0.075f, -0.262f, 0.113f)
+            reflectiveQuadTo(9f, 18.175f)
+            quadToRelative(-0.4f, 0f, -0.7f, -0.288f)
+            reflectiveQuadTo(8f, 17.175f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: arrow_back
+    val ArrowBack: ImageVector by lazy {
+        materialSymbol("ms_arrow_back", autoMirror = true) {
+            moveTo(7.825f, 13f)
+            lineToRelative(4.9f, 4.9f)
+            quadToRelative(0.3f, 0.3f, 0.288f, 0.7f)
+            reflectiveQuadToRelative(-0.313f, 0.7f)
+            quadToRelative(-0.3f, 0.275f, -0.7f, 0.288f)
+            reflectiveQuadToRelative(-0.7f, -0.288f)
+            lineToRelative(-6.6f, -6.6f)
+            quadToRelative(-0.15f, -0.15f, -0.213f, -0.325f)
+            reflectiveQuadTo(4.425f, 12f)
+            quadToRelative(0f, -0.2f, 0.062f, -0.375f)
+            reflectiveQuadToRelative(0.213f, -0.325f)
+            lineToRelative(6.6f, -6.6f)
+            quadToRelative(0.275f, -0.275f, 0.688f, -0.275f)
+            reflectiveQuadToRelative(0.712f, 0.275f)
+            quadToRelative(0.3f, 0.3f, 0.3f, 0.713f)
+            reflectiveQuadToRelative(-0.3f, 0.712f)
+            lineTo(7.825f, 11f)
+            horizontalLineTo(19f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(20f, 12f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(19f, 13f)
+            horizontalLineTo(7.825f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: add
+    val Add: ImageVector by lazy {
+        materialSymbol("ms_add") {
+            moveTo(11f, 13f)
+            horizontalLineTo(6f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(5f, 12f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(6f, 11f)
+            horizontalLineToRelative(5f)
+            verticalLineTo(6f)
+            quadToRelative(0f, -0.425f, 0.288f, -0.712f)
+            reflectiveQuadTo(12f, 5f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(13f, 6f)
+            verticalLineToRelative(5f)
+            horizontalLineToRelative(5f)
+            quadToRelative(0.425f, 0f, 0.713f, 0.288f)
+            reflectiveQuadTo(19f, 12f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(18f, 13f)
+            horizontalLineToRelative(-5f)
+            verticalLineToRelative(5f)
+            quadToRelative(0f, 0.425f, -0.287f, 0.712f)
+            reflectiveQuadTo(12f, 19f)
+            quadToRelative(-0.425f, 0f, -0.712f, -0.288f)
+            reflectiveQuadTo(11f, 18f)
+            verticalLineToRelative(-5f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: search
+    val Search: ImageVector by lazy {
+        materialSymbol("ms_search") {
+            moveTo(9.5f, 16f)
+            quadToRelative(-2.725f, 0f, -4.612f, -1.888f)
+            reflectiveQuadTo(3f, 9.5f)
+            quadToRelative(0f, -2.725f, 1.888f, -4.612f)
+            reflectiveQuadTo(9.5f, 3f)
+            quadToRelative(2.725f, 0f, 4.613f, 1.888f)
+            reflectiveQuadTo(16f, 9.5f)
+            quadToRelative(0f, 1.1f, -0.35f, 2.075f)
+            reflectiveQuadToRelative(-0.95f, 1.725f)
+            lineToRelative(5.6f, 5.6f)
+            quadToRelative(0.275f, 0.275f, 0.275f, 0.7f)
+            reflectiveQuadToRelative(-0.275f, 0.7f)
+            quadToRelative(-0.275f, 0.275f, -0.7f, 0.275f)
+            reflectiveQuadToRelative(-0.7f, -0.275f)
+            lineToRelative(-5.6f, -5.6f)
+            quadToRelative(-0.75f, 0.6f, -1.725f, 0.95f)
+            reflectiveQuadTo(9.5f, 16f)
+            close()
+            moveTo(9.5f, 14f)
+            quadToRelative(1.875f, 0f, 3.188f, -1.312f)
+            reflectiveQuadTo(14f, 9.5f)
+            quadToRelative(0f, -1.875f, -1.312f, -3.188f)
+            reflectiveQuadTo(9.5f, 5f)
+            quadToRelative(-1.875f, 0f, -3.188f, 1.312f)
+            reflectiveQuadTo(5f, 9.5f)
+            quadToRelative(0f, 1.875f, 1.312f, 3.188f)
+            reflectiveQuadTo(9.5f, 14f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: more_vert
+    val MoreVert: ImageVector by lazy {
+        materialSymbol("ms_more_vert") {
+            moveTo(12f, 20f)
+            quadToRelative(-0.825f, 0f, -1.412f, -0.587f)
+            reflectiveQuadTo(10f, 18f)
+            quadToRelative(0f, -0.825f, 0.588f, -1.412f)
+            reflectiveQuadTo(12f, 16f)
+            quadToRelative(0.825f, 0f, 1.413f, 0.588f)
+            reflectiveQuadTo(14f, 18f)
+            quadToRelative(0f, 0.825f, -0.587f, 1.413f)
+            reflectiveQuadTo(12f, 20f)
+            close()
+            moveTo(12f, 14f)
+            quadToRelative(-0.825f, 0f, -1.412f, -0.587f)
+            reflectiveQuadTo(10f, 12f)
+            quadToRelative(0f, -0.825f, 0.588f, -1.412f)
+            reflectiveQuadTo(12f, 10f)
+            quadToRelative(0.825f, 0f, 1.413f, 0.588f)
+            reflectiveQuadTo(14f, 12f)
+            quadToRelative(0f, 0.825f, -0.587f, 1.413f)
+            reflectiveQuadTo(12f, 14f)
+            close()
+            moveTo(12f, 8f)
+            quadToRelative(-0.825f, 0f, -1.412f, -0.587f)
+            reflectiveQuadTo(10f, 6f)
+            quadToRelative(0f, -0.825f, 0.588f, -1.412f)
+            reflectiveQuadTo(12f, 4f)
+            quadToRelative(0.825f, 0f, 1.413f, 0.588f)
+            reflectiveQuadTo(14f, 6f)
+            quadToRelative(0f, 0.825f, -0.587f, 1.413f)
+            reflectiveQuadTo(12f, 8f)
+            close()
+        }
+    }
+
+    // Material Symbols Rounded: settings
+    val Settings: ImageVector by lazy {
+        materialSymbol("ms_settings") {
+            moveTo(10.825f, 22f)
+            quadToRelative(-0.675f, 0f, -1.162f, -0.45f)
+            reflectiveQuadToRelative(-0.588f, -1.1f)
+            lineToRelative(-0.275f, -1.975f)
+            quadToRelative(-0.425f, -0.175f, -0.812f, -0.4f)
+            reflectiveQuadToRelative(-0.738f, -0.475f)
+            lineToRelative(-1.825f, 0.775f)
+            quadToRelative(-0.625f, 0.275f, -1.25f, 0.038f)
+            reflectiveQuadToRelative(-0.975f, -0.813f)
+            lineTo(2.025f, 15.55f)
+            quadToRelative(-0.35f, -0.575f, -0.2f, -1.225f)
+            reflectiveQuadToRelative(0.675f, -1.075f)
+            lineToRelative(1.6f, -1.225f)
+            quadToRelative(-0.025f, -0.225f, -0.025f, -0.45f)
+            reflectiveQuadToRelative(0.025f, -0.45f)
+            lineTo(2.5f, 9.9f)
+            quadToRelative(-0.525f, -0.425f, -0.675f, -1.075f)
+            reflectiveQuadToRelative(0.2f, -1.225f)
+            lineTo(3.2f, 5.55f)
+            quadToRelative(0.35f, -0.575f, 0.975f, -0.812f)
+            reflectiveQuadToRelative(1.25f, 0.037f)
+            lineToRelative(1.825f, 0.775f)
+            quadToRelative(0.35f, -0.25f, 0.738f, -0.475f)
+            reflectiveQuadToRelative(0.812f, -0.4f)
+            lineToRelative(0.275f, -1.975f)
+            quadToRelative(0.1f, -0.65f, 0.588f, -1.1f)
+            reflectiveQuadTo(10.825f, 2f)
+            horizontalLineToRelative(2.35f)
+            quadToRelative(0.675f, 0f, 1.163f, 0.45f)
+            reflectiveQuadToRelative(0.587f, 1.1f)
+            lineToRelative(0.275f, 1.975f)
+            quadToRelative(0.425f, 0.175f, 0.813f, 0.4f)
+            reflectiveQuadToRelative(0.737f, 0.475f)
+            lineToRelative(1.825f, -0.775f)
+            quadToRelative(0.625f, -0.275f, 1.25f, -0.038f)
+            reflectiveQuadToRelative(0.975f, 0.813f)
+            lineToRelative(1.175f, 2.05f)
+            quadToRelative(0.35f, 0.575f, 0.2f, 1.225f)
+            reflectiveQuadToRelative(-0.675f, 1.075f)
+            lineToRelative(-1.6f, 1.225f)
+            quadToRelative(0.025f, 0.225f, 0.025f, 0.45f)
+            reflectiveQuadToRelative(-0.025f, 0.45f)
+            lineToRelative(1.6f, 1.225f)
+            quadToRelative(0.525f, 0.425f, 0.675f, 1.075f)
+            reflectiveQuadToRelative(-0.2f, 1.225f)
+            lineToRelative(-1.175f, 2.05f)
+            quadToRelative(-0.35f, 0.575f, -0.975f, 0.812f)
+            reflectiveQuadToRelative(-1.25f, -0.037f)
+            lineToRelative(-1.825f, -0.775f)
+            quadToRelative(-0.35f, 0.25f, -0.737f, 0.475f)
+            reflectiveQuadToRelative(-0.813f, 0.4f)
+            lineToRelative(-0.275f, 1.975f)
+            quadToRelative(-0.1f, 0.65f, -0.587f, 1.1f)
+            reflectiveQuadTo(13.175f, 22f)
+            horizontalLineToRelative(-2.35f)
+            close()
+            moveTo(12f, 15.5f)
+            quadToRelative(1.45f, 0f, 2.475f, -1.025f)
+            reflectiveQuadTo(15.5f, 12f)
+            quadToRelative(0f, -1.45f, -1.025f, -2.475f)
+            reflectiveQuadTo(12f, 8.5f)
+            quadToRelative(-1.45f, 0f, -2.475f, 1.025f)
+            reflectiveQuadTo(8.5f, 12f)
+            quadToRelative(0f, 1.45f, 1.025f, 2.475f)
+            reflectiveQuadTo(12f, 15.5f)
+            close()
+        }
+    }
 }

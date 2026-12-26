@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -256,7 +257,7 @@ fun VideoResultCard(
                 modifier = Modifier.testTag("video_more_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    imageVector = AppIcons.MoreVert,
                     contentDescription = "More options",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -471,7 +472,8 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onPlayNext: () -> Unit = {},
-    onClose: () -> Unit,
+    onAddToPlaylist: () -> Unit = {},
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val progress = if (playbackState.durationMs > 0L) {
@@ -662,7 +664,7 @@ fun MiniPlayerBar(
                             )
                         } else {
                             Icon(
-                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else AppIcons.PlayArrow,
                                 contentDescription = stringResource(R.string.cd_play_pause),
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(22.dp)
@@ -696,16 +698,18 @@ fun MiniPlayerBar(
                 }
             }
 
-            // Close mini-player button
+            // Add to playlist (+) button replacing remove icon (48.dp touch target)
             IconButton(
-                onClick = onClose,
-                modifier = Modifier.testTag("mini_player_close")
+                onClick = onAddToPlaylist,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("mini_player_add_playlist")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.cd_close_player),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier.size(20.dp)
+                    imageVector = AppIcons.Add,
+                    contentDescription = "Add to playlist",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }

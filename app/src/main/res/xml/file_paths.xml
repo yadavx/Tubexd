@@ -7,6 +7,9 @@
         name="app_downloads"
         path="Download/MyYTApp/" />
     <external-files-path
+        name="app_music_downloads"
+        path="Music/downloads/" />
+    <external-files-path
         name="app_downloads_root"
         path="." />
     <files-path

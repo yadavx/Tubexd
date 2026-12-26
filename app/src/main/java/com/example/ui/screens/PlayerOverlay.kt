@@ -48,8 +48,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.BluetoothAudio
@@ -217,6 +219,7 @@ fun PlayerOverlay(
     onAddSongToPlaylist: (String, StreamMetadata) -> Unit = { _, _ -> },
     onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit = { _, _ -> },
     equalizerState: EqualizerState = EqualizerState(),
+    audioQualityLabel: String = "High (MAX)",
     onToggleEqEnabled: (Boolean) -> Unit = {},
     onSelectEqPreset: (EqPreset) -> Unit = {},
     onEqBandLevelChange: (Short, Short) -> Unit = { _, _ -> },
@@ -263,6 +266,7 @@ fun PlayerOverlay(
         onAddSongToPlaylist = onAddSongToPlaylist,
         onCreatePlaylistWithSong = onCreatePlaylistWithSong,
         equalizerState = equalizerState,
+        audioQualityLabel = audioQualityLabel,
         onToggleEqEnabled = onToggleEqEnabled,
         onSelectEqPreset = onSelectEqPreset,
         onEqBandLevelChange = onEqBandLevelChange,
@@ -313,6 +317,7 @@ private fun SpotifyNowPlayingScreen(
     onAddSongToPlaylist: (String, StreamMetadata) -> Unit,
     onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit,
     equalizerState: EqualizerState,
+    audioQualityLabel: String,
     onToggleEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (EqPreset) -> Unit,
     onEqBandLevelChange: (Short, Short) -> Unit,
@@ -386,16 +391,11 @@ private fun SpotifyNowPlayingScreen(
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val event = awaitPointerEvent(PointerEventPass.Final)
                         event.changes.forEach { it.consume() }
                     }
                 }
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            ),
+            },
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -712,7 +712,7 @@ private fun SpotifyNowPlayingScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
+                                            imageVector = AppIcons.MoreVert,
                                             contentDescription = "More song options",
                                             tint = onBgColor,
                                             modifier = Modifier.size(22.dp)
@@ -902,7 +902,7 @@ private fun SpotifyNowPlayingScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else AppIcons.PlayArrow,
                                             contentDescription = stringResource(R.string.cd_play_pause),
                                             tint = onPrimaryColor,
                                             modifier = Modifier.size(38.dp)
@@ -960,7 +960,7 @@ private fun SpotifyNowPlayingScreen(
                                 )
 
                                 SegmentedPillAction(
-                                    icon = Icons.Rounded.Shuffle,
+                                    icon = AppIcons.Shuffle,
                                     contentDescription = "Shuffle",
                                     isActive = isShuffleEnabled,
                                     shape = startSegShape,
@@ -1000,7 +1000,7 @@ private fun SpotifyNowPlayingScreen(
                                     modifier = Modifier.testTag("player_audio_bookmark_button")
                                 )
                                 SegmentedPillAction(
-                                    icon = Icons.Rounded.QueueMusic,
+                                    icon = AppIcons.QueueMusic,
                                     contentDescription = "Open Up Next queue",
                                     isActive = false,
                                     shape = endSegShape,
@@ -1060,7 +1060,7 @@ private fun SpotifyNowPlayingScreen(
                                 modifier = Modifier.testTag("queue_header_shuffle")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
+                                    imageVector = AppIcons.Shuffle,
                                     contentDescription = "Shuffle queue",
                                     tint = if (isShuffleEnabled) primaryColor else mutedInk,
                                     modifier = Modifier.size(22.dp)
@@ -1126,7 +1126,7 @@ private fun SpotifyNowPlayingScreen(
         val primaryActions = buildList<Triple<ImageVector, String, () -> Unit>> {
             add(
                 Triple(
-                    Icons.Rounded.QueueMusic,
+                    AppIcons.QueueMusic,
                     "Up Next queue"
                 ) {
                     showMoreSheet = false
@@ -1136,7 +1136,7 @@ private fun SpotifyNowPlayingScreen(
             )
             add(
                 Triple(
-                    Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    AppIcons.PlaylistAdd,
                     "Save to playlist"
                 ) {
                     showMoreSheet = false
@@ -1273,6 +1273,30 @@ private fun SpotifyNowPlayingScreen(
     if (showSongInfoSheet) {
         val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val artistList = remember(media.uploader) { parseArtistNames(media.uploader) }
+        val detailRows = remember(media, playbackState.durationMs, audioQualityLabel) {
+            buildList<Pair<String, String>> {
+                if (media.uploader.isNotBlank()) add("Uploader / Channel" to media.uploader)
+                add(
+                    "Quality" to if (!media.localFilePath.isNullOrBlank()) {
+                        "Offline Audio • M4A"
+                    } else if (media.isAudioOnly) {
+                        "$audioQualityLabel • M4A Audio"
+                    } else {
+                        "$audioQualityLabel • Stream"
+                    }
+                )
+                val durText = FormatUtils.formatMillis(
+                    playbackState.durationMs.takeIf { it > 0L } ?: (media.durationSec * 1000L)
+                ).takeIf { playbackState.durationMs > 0L || media.durationSec > 0L }
+                if (!durText.isNullOrBlank()) add("Duration" to durText)
+                if (media.viewCount > 0L) add("Views" to FormatUtils.formatViewCount(media.viewCount))
+                if (!media.metaText.isNullOrBlank()) add("Album / Info" to media.metaText)
+                if (!media.fileSizeLabel.isNullOrBlank()) add("File Size" to media.fileSizeLabel)
+                if (!media.extractor.isNullOrBlank()) add("Source" to media.extractor)
+                if (media.id.isNotBlank()) add("Track ID" to media.id)
+                if (media.isLive) add("Stream Type" to "Live broadcast")
+            }
+        }
         ModalBottomSheet(
             onDismissRequest = { showSongInfoSheet = false },
             sheetState = infoSheetState,
@@ -1283,6 +1307,7 @@ private fun SpotifyNowPlayingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
@@ -1310,8 +1335,8 @@ private fun SpotifyNowPlayingScreen(
                         MusicArtwork(
                             url = media.thumbnailUrl,
                             contentDescription = stringResource(R.string.cd_audio_art),
-                            maskShape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(58.dp)
+                            maskShape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.size(64.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -1320,19 +1345,93 @@ private fun SpotifyNowPlayingScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = onBgColor,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val metaBits = listOfNotNull(
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = media.uploader,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val badgeBits = listOfNotNull(
                                 FormatUtils.formatMillis(playbackState.durationMs).takeIf { playbackState.durationMs > 0L },
-                                if (!media.localFilePath.isNullOrBlank()) "Offline M4A" else "M4A Audio"
+                                if (!media.localFilePath.isNullOrBlank()) "Offline M4A" else audioQualityLabel
                             ).joinToString(" · ")
                             Text(
-                                text = metaBits,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedInk
+                                text = badgeBits,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = primaryColor,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                }
+
+                if (detailRows.isNotEmpty()) {
+                    Text(
+                        text = "Details",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = mutedInk,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        detailRows.forEachIndexed { idx, (label, value) ->
+                            val rowShape = expressiveSheetRowShape(idx, detailRows.size)
+                            Surface(
+                                shape = rowShape,
+                                color = palette.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = mutedInk,
+                                        modifier = Modifier.width(120.dp)
+                                    )
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = onBgColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (media.description.isNotBlank()) {
+                    Text(
+                        text = "Caption / Description",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = mutedInk,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = palette.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = media.description.trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = onBgColor.copy(alpha = 0.88f),
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(14.dp)
+                        )
                     }
                 }
 
@@ -1586,23 +1685,16 @@ private fun WavyProgressSeekBar(
     modifier: Modifier = Modifier
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
-    val waveTransition = rememberInfiniteTransition(label = "seekbar_wave")
-    val phase by waveTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "seekbar_phase"
-    )
-    val amplitudeFactor by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = tween(durationMillis = 300),
-        label = "seekbar_amp"
-    )
-
+    var isDragging by remember { mutableStateOf(false) }
     var lastDragFraction by remember { mutableFloatStateOf(clampedProgress) }
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.28f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "seekbar_thumb_scale"
+    )
 
     Canvas(
         modifier = modifier
@@ -1616,6 +1708,7 @@ private fun WavyProgressSeekBar(
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        isDragging = true
                         val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         lastDragFraction = frac
                         onProgressChange(frac)
@@ -1627,74 +1720,55 @@ private fun WavyProgressSeekBar(
                         onProgressChange(frac)
                     },
                     onDragEnd = {
+                        isDragging = false
                         onProgressChangeFinished(lastDragFraction)
                     },
                     onDragCancel = {
+                        isDragging = false
                         onProgressChangeFinished(lastDragFraction)
                     }
                 )
             }
     ) {
         val centerY = size.height / 2f
-        val thumbRadius = 9.dp.toPx()
-        val usableStart = thumbRadius * 0.6f
-        val usableEnd = size.width - thumbRadius * 0.6f
+        val baseThumbRadius = 7.5.dp.toPx()
+        val thumbRadius = baseThumbRadius * thumbScale
+        val usableStart = baseThumbRadius
+        val usableEnd = size.width - baseThumbRadius
         val usableWidth = (usableEnd - usableStart).coerceAtLeast(1f)
         val thumbX = usableStart + usableWidth * clampedProgress
-        val trackStroke = 4.dp.toPx()
+        val trackStroke = 4.5.dp.toPx()
 
-        // Inactive straight track + tiny end marker dot
-        if (thumbX + thumbRadius + 5.dp.toPx() < usableEnd) {
+        // Normal full inactive straight track
+        drawLine(
+            color = inactiveColor,
+            start = Offset(usableStart, centerY),
+            end = Offset(usableEnd, centerY),
+            strokeWidth = trackStroke,
+            cap = StrokeCap.Round
+        )
+
+        // Clean active straight track
+        if (thumbX > usableStart + 1f) {
             drawLine(
-                color = inactiveColor,
-                start = Offset(thumbX + thumbRadius + 5.dp.toPx(), centerY),
-                end = Offset(usableEnd, centerY),
+                color = activeColor,
+                start = Offset(usableStart, centerY),
+                end = Offset(thumbX, centerY),
                 strokeWidth = trackStroke,
                 cap = StrokeCap.Round
             )
         }
-        drawCircle(
-            color = activeColor.copy(alpha = 0.55f),
-            radius = 2.4.dp.toPx(),
-            center = Offset(usableEnd, centerY)
-        )
 
-        // Active wavy track
-        val activeEnd = (thumbX - thumbRadius * 0.4f).coerceAtLeast(usableStart)
-        if (activeEnd > usableStart + 1f) {
-            val wavelength = 34.dp.toPx()
-            val maxAmplitude = 3.6.dp.toPx() * amplitudeFactor
-            val path = Path()
-            val stepPx = 3f
-            var x = usableStart
-            var first = true
-            while (x <= activeEnd) {
-                val rel = (x - usableStart) / wavelength
-                val y = centerY + (sin(rel * 2.0 * PI - phase) * maxAmplitude).toFloat()
-                if (first) {
-                    path.moveTo(x, y)
-                    first = false
-                } else {
-                    path.lineTo(x, y)
-                }
-                x += stepPx
-            }
-            val endRel = (activeEnd - usableStart) / wavelength
-            val endY = centerY + (sin(endRel * 2.0 * PI - phase) * maxAmplitude).toFloat()
-            path.lineTo(activeEnd, endY)
-
-            drawPath(
-                path = path,
-                color = activeColor,
-                style = Stroke(
-                    width = trackStroke,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
+        // Subtle outer glow ring on running circular thumb when playing or scrubbing
+        if (isPlaying || isDragging) {
+            drawCircle(
+                color = activeColor.copy(alpha = if (isDragging) 0.28f else 0.16f),
+                radius = thumbRadius + 4.dp.toPx(),
+                center = Offset(thumbX, centerY)
             )
         }
 
-        // Circular thumb dot
+        // Crisp running circular thumb
         drawCircle(
             color = activeColor,
             radius = thumbRadius,

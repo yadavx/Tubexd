@@ -1,6 +1,6 @@
 {
-  "name": "Tubexd",
-  "description": "Modern Material 3 video streaming and offline MP4/MP3 media downloader powered by yt-dlp, FFmpeg, and Media3 ExoPlayer.",
+  "name": "AS MUSIC",
+  "description": "Modern Material 3 Expressive music streaming, synced lyrics, playlists, and offline audio player.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

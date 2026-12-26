@@ -138,6 +138,26 @@ class ExoPlayerController(context: Context) {
         return true
     }
 
+    fun playMedia3Download(uri: Uri, customCacheKey: String?, startPositionMs: Long = 0L) {
+        _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = false)
+        val item = MediaItem.Builder()
+            .setUri(uri)
+            .apply {
+                if (!customCacheKey.isNullOrBlank()) {
+                    setCustomCacheKey(customCacheKey)
+                }
+            }
+            .build()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        exoPlayer.setMediaItem(item)
+        if (startPositionMs > 0L) {
+            exoPlayer.seekTo(startPositionMs)
+        }
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()

@@ -62,6 +62,9 @@ suspend fun downloadM4aWithNewPipe(
         val request = Request.Builder()
             .url(stream.content)
             .header("User-Agent", DEFAULT_DOWNLOAD_USER_AGENT)
+            .apply {
+                context?.let { YouTubeAuthStore.getCookies(it) }?.let { header("Cookie", it) }
+            }
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -114,6 +117,28 @@ class DirectMediaDownloader(private val context: Context) {
 
     fun getDisplayDownloadPath(): String = "Music/downloads"
 
+    suspend fun resolveAudioStreamUrl(
+        videoId: String,
+        audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val info = StreamInfo.getInfo(
+                ServiceList.YouTube,
+                "https://www.youtube.com/watch?v=$videoId"
+            )
+            val m4aCandidates = info.audioStreams
+                .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
+                .ifEmpty { info.audioStreams }
+            val stream = when (audioQuality) {
+                AudioQualityPreset.HIGH -> m4aCandidates.maxByOrNull { it.averageBitrate }
+                AudioQualityPreset.MEDIUM -> m4aCandidates.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
+                AudioQualityPreset.LOW -> m4aCandidates.minByOrNull { it.averageBitrate }
+            } ?: throw IllegalStateException("No downloadable audio stream available for this song.")
+            val ext = stream.format?.suffix?.lowercase(Locale.US)?.ifBlank { "m4a" } ?: "m4a"
+            stream.content to ext
+        }
+    }
+
     /**
      * Direct NewPipe M4A download integrated with cancellation, atomic `.part` writes,
      * reliable app-external Music/downloads storage, MediaScanner indexing, and progress snapshots.
@@ -149,6 +174,9 @@ class DirectMediaDownloader(private val context: Context) {
             val request = Request.Builder()
                 .url(stream.content)
                 .header("User-Agent", USER_AGENT)
+                .apply {
+                    YouTubeAuthStore.getCookies(context)?.let { header("Cookie", it) }
+                }
                 .build()
 
             val call = client.newCall(request)
@@ -300,6 +328,9 @@ class DirectMediaDownloader(private val context: Context) {
             val request = Request.Builder()
                 .url(streamUrl)
                 .header("User-Agent", USER_AGENT)
+                .apply {
+                    YouTubeAuthStore.getCookies(context)?.let { header("Cookie", it) }
+                }
                 .build()
 
             val call = client.newCall(request)

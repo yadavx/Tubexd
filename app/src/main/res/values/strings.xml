@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Tubexd</string>
-    <string name="cd_app_logo">Tubexd logo</string>
+    <string name="app_name">AS MUSIC</string>
+    <string name="cd_app_logo">AS MUSIC logo</string>
     <string name="cd_search">Search or paste link</string>
     <string name="cd_paste_link">Paste URL from clipboard</string>
     <string name="cd_clear_input">Clear input</string>
@@ -18,7 +18,7 @@
     <string name="cd_video_thumbnail">Video thumbnail</string>
     <string name="cd_audio_art">Audio cover artwork</string>
     <string name="cd_empty_illustration">Empty media vault illustration</string>
-    <string name="cd_hero_banner">Tubexd studio backdrop</string>
+    <string name="cd_hero_banner">AS MUSIC studio backdrop</string>
     <string name="cd_previous_video">Previous video in queue</string>
     <string name="cd_next_video">Next video in queue</string>
     <string name="cd_auto_next">Toggle auto-scroll to next short</string>
@@ -32,4 +32,6 @@
     <string name="cd_refresh">Refresh</string>
     <string name="cd_shuffle">Shuffle songs</string>
     <string name="cd_more_options">More options</string>
+    <string name="download_channel_name">Music downloads</string>
+    <string name="download_channel_description">Shows progress for offline song downloads</string>
 </resources>

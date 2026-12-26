@@ -104,7 +104,7 @@ fun AddToPlaylistSheet(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        imageVector = AppIcons.PlaylistAdd,
                         contentDescription = null,
                         tint = onAccentColor,
                         modifier = Modifier.padding(9.dp)
@@ -143,7 +143,7 @@ fun AddToPlaylistSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = AppIcons.Add,
                         contentDescription = null,
                         tint = onAccentColor
                     )
@@ -201,7 +201,7 @@ fun AddToPlaylistSheet(
                                         )
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Rounded.QueueMusic,
+                                            imageVector = AppIcons.QueueMusic,
                                             contentDescription = null,
                                             tint = mutedTextColor,
                                             modifier = Modifier.size(22.dp)

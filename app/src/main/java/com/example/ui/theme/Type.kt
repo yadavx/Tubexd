@@ -8,14 +8,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Uploaded Fredoka Expanded — rounded bold brand wordmark & display
+// Google Font Plus Jakarta Sans — bold geometric brand wordmark & display
 val BrandFontFamily = FontFamily(
-    Font(R.font.fredoka_expanded_light, FontWeight.Light),
-    Font(R.font.fredoka_regular, FontWeight.Normal),
-    Font(R.font.fredoka_medium, FontWeight.Medium),
-    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
-    Font(R.font.fredoka_expanded_bold, FontWeight.Bold),
-    Font(R.font.fredoka_expanded_bold, FontWeight.ExtraBold)
+    Font(R.font.plus_jakarta_sans, FontWeight.Light),
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
 )
 
 // Uploaded Fredoka Condensed — expressive headlines & section headers

@@ -45,6 +45,24 @@ class UserPlaylistsStore(context: Context) {
     }
 
     @Synchronized
+    fun createPlaylistWithSongs(name: String, songs: List<StreamMetadata>): UserPlaylist {
+        val cleanName = name.trim().ifBlank { "My Playlist" }
+        val normalizedSongs = songs
+            .distinctBy { it.id.ifBlank { it.sourceUrl } }
+            .map { it.copy(isAudioOnly = true) }
+        val newPlaylist = UserPlaylist(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            songs = normalizedSongs,
+            createdAt = System.currentTimeMillis()
+        )
+        val updated = listOf(newPlaylist) + _playlists.value
+        _playlists.value = updated
+        saveToDisk(updated)
+        return newPlaylist
+    }
+
+    @Synchronized
     fun renamePlaylist(playlistId: String, newName: String) {
         val cleanName = newName.trim()
         if (cleanName.isBlank()) return
