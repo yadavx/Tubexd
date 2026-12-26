@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
             }
 
-            val hdArtworkUrl = uiState.activeMedia?.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+            val hdArtworkUrl = remember(uiState.activeMedia?.thumbnailUrl) {
+                uiState.activeMedia?.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+            }
             var extractedCoverPalette by remember { mutableStateOf<CoverPalette?>(null) }
 
             LaunchedEffect(hdArtworkUrl, baseDarkTheme) {

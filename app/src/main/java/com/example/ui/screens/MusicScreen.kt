@@ -1231,7 +1231,7 @@ private fun MusicSearchView(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(MusicSearchFilterTabs) { (filter, label) ->
+            items(MusicSearchFilterTabs, key = { it.first.name }) { (filter, label) ->
                 val selected = state.searchFilter == filter
                 Surface(
                     modifier = Modifier

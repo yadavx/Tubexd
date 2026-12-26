@@ -500,17 +500,21 @@ fun MiniPlayerBar(
         }
     }
 
-    // Animated circular wavy seek ring phase
-    val waveTransition = rememberInfiniteTransition(label = "mini_ring_wave")
-    val wavePhase by waveTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "mini_ring_phase"
-    )
+    // Animated circular wavy seek ring phase (runs only while actively playing)
+    val wavePhaseAnim = remember { Animatable(0f) }
+    LaunchedEffect(isRunning) {
+        if (isRunning) {
+            val twoPi = (2.0 * PI).toFloat()
+            while (true) {
+                wavePhaseAnim.snapTo(0f)
+                wavePhaseAnim.animateTo(
+                    targetValue = twoPi,
+                    animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
+                )
+            }
+        }
+    }
+    val wavePhase = wavePhaseAnim.value
     val waveAmpFactor by animateFloatAsState(
         targetValue = if (isRunning) 1f else 0f,
         animationSpec = tween(durationMillis = 320),

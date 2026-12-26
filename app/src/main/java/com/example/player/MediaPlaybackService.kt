@@ -17,7 +17,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.content.ContextCompat
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.example.MainActivity
@@ -334,13 +334,12 @@ class MediaPlaybackService : Service() {
 
     private suspend fun loadArtworkBitmap(url: String): Bitmap? {
         return try {
-            val loader = ImageLoader(this)
             val request = ImageRequest.Builder(this)
                 .data(url)
                 .size(512, 512)
                 .allowHardware(false)
                 .build()
-            val result = loader.execute(request)
+            val result = imageLoader.execute(request)
             if (result is SuccessResult) {
                 (result.drawable as? BitmapDrawable)?.bitmap
             } else null

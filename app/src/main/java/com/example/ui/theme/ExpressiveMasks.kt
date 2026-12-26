@@ -14,6 +14,9 @@ val AlbumMaskShape: Shape = RoundedCornerShape(8.dp)
 val FlatArtworkShape: Shape = RoundedCornerShape(8.dp)
 val NowPlayingHeroMaskShape: Shape = RoundedCornerShape(14.dp)
 
+private val GOOGLE_WH_SIZE_REGEX = Regex("=w\\d+-h\\d+[^?&#]*")
+private val GOOGLE_S_SIZE_REGEX = Regex("=s\\d+[^?&#]*")
+
 /**
  * Upgrades Google/YouTube Music/ytimg thumbnail URLs to high resolution (HD)
  * so artwork and blurred backgrounds render sharply.
@@ -23,8 +26,8 @@ fun String?.toHdArtworkUrl(targetSize: Int = 720): String? {
     return when {
         raw.contains("googleusercontent.com") || raw.contains("ggpht.com") -> {
             val sizeReplaced = raw
-                .replace(Regex("=w\\d+-h\\d+[^?&#]*"), "=w$targetSize-h$targetSize-l90-rj")
-                .replace(Regex("=s\\d+[^?&#]*"), "=s$targetSize-c-k-c0x00ffffff-no-rj")
+                .replace(GOOGLE_WH_SIZE_REGEX, "=w$targetSize-h$targetSize-l90-rj")
+                .replace(GOOGLE_S_SIZE_REGEX, "=s$targetSize-c-k-c0x00ffffff-no-rj")
             if (sizeReplaced != raw) sizeReplaced else raw
         }
         raw.contains("i.ytimg.com/vi/") -> {

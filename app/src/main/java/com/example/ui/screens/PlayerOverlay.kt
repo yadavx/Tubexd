@@ -8,10 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -121,18 +118,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import coil.ImageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.sin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -368,7 +357,7 @@ private fun SpotifyNowPlayingScreen(
         label = "now_playing_art_scale"
     )
 
-    val hdArtworkUrl = media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080)
+    val hdArtworkUrl = remember(media.thumbnailUrl) { media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080) }
     val palette = LocalCoverPalette.current ?: DefaultCoverPalette
     val bgColor = palette.background
     val onBgColor = palette.onBackground
@@ -1124,17 +1113,22 @@ private fun SpotifyNowPlayingScreen(
 
                     PlayerSubView.LYRICS -> {
                         // Dedicated Full-Screen Animated Glowing Lyrics Screen with Mini Controls
-                        val ambientTransition = rememberInfiniteTransition(label = "lyrics_screen_glow")
-                        val glowPulse by ambientTransition.animateFloat(
-                            initialValue = 0.20f,
-                            targetValue = 0.36f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 2400, easing = LinearEasing),
-                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                            ),
-                            label = "lyrics_ambient_alpha"
-                        )
-                        val liveGlowAlpha = if (playbackState.isPlaying) glowPulse else 0.14f
+                        val ambientGlowAnim = remember { androidx.compose.animation.core.Animatable(0.20f) }
+                        LaunchedEffect(playbackState.isPlaying) {
+                            if (playbackState.isPlaying) {
+                                while (true) {
+                                    ambientGlowAnim.animateTo(
+                                        targetValue = 0.36f,
+                                        animationSpec = tween(durationMillis = 2400, easing = LinearEasing)
+                                    )
+                                    ambientGlowAnim.animateTo(
+                                        targetValue = 0.20f,
+                                        animationSpec = tween(durationMillis = 2400, easing = LinearEasing)
+                                    )
+                                }
+                            }
+                        }
+                        val liveGlowAlpha = if (playbackState.isPlaying) ambientGlowAnim.value else 0.14f
 
                         Box(
                             modifier = Modifier
@@ -1816,11 +1810,14 @@ private fun SpotifyNowPlayingScreen(
     }
 }
 
+private val ARTIST_FEAT_REGEX = Regex("(?i)\\b(feat\\.?|ft\\.?|featuring)\\b")
+private val ARTIST_COLLAB_X_REGEX = Regex("\\s+[x×]\\s+")
+
 private fun parseArtistNames(raw: String): List<String> {
     if (raw.isBlank()) return emptyList()
     return raw
-        .replace(Regex("(?i)\\b(feat\\.?|ft\\.?|featuring)\\b"), ",")
-        .replace(Regex("\\s+[x×]\\s+"), ",")
+        .replace(ARTIST_FEAT_REGEX, ",")
+        .replace(ARTIST_COLLAB_X_REGEX, ",")
         .split(",", "&")
         .map { it.trim().trim('(', ')', '[', ']') }
         .filter { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }

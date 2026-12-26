@@ -2,12 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -126,7 +122,7 @@ fun MusicArtwork(
     modifier: Modifier = Modifier
 ) {
     val shape = maskShape ?: if (isCircular) ArtistMaskShape else RoundedCornerShape(8.dp)
-    val hdUrl = url.toHdArtworkUrl(targetSize = 720)
+    val hdUrl = remember(url) { url.toHdArtworkUrl(targetSize = 720) }
     Box(
         modifier = modifier
             .clip(shape)
@@ -1583,21 +1579,40 @@ fun YtMusicLyricsTab(
             val syncedLines = lyricsData.activeSyncedLines
             val listState = rememberLazyListState()
             val activeIndex = remember(currentPositionMs, syncedLines) {
-                syncedLines.indexOfLast { line ->
-                    currentPositionMs >= line.startMillis
-                }.coerceAtLeast(0)
+                if (syncedLines.isEmpty()) {
+                    0
+                } else {
+                    var low = 0
+                    var high = syncedLines.lastIndex
+                    var ans = 0
+                    while (low <= high) {
+                        val mid = (low + high) ushr 1
+                        if (syncedLines[mid].startMillis <= currentPositionMs) {
+                            ans = mid
+                            low = mid + 1
+                        } else {
+                            high = mid - 1
+                        }
+                    }
+                    ans
+                }
             }
-            val glowTransition = rememberInfiniteTransition(label = "lyric_active_glow")
-            val pulseGlow by glowTransition.animateFloat(
-                initialValue = 0.22f,
-                targetValue = 0.42f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1600, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "lyric_glow_pulse"
-            )
-            val effectiveGlow = if (isPlaying) pulseGlow else 0.16f
+            val pulseGlowAnim = remember { androidx.compose.animation.core.Animatable(0.22f) }
+            LaunchedEffect(isPlaying) {
+                if (isPlaying) {
+                    while (true) {
+                        pulseGlowAnim.animateTo(
+                            targetValue = 0.42f,
+                            animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
+                        )
+                        pulseGlowAnim.animateTo(
+                            targetValue = 0.22f,
+                            animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
+                        )
+                    }
+                }
+            }
+            val effectiveGlow = if (isPlaying) pulseGlowAnim.value else 0.16f
 
             LaunchedEffect(activeIndex) {
                 if (activeIndex >= 0 && syncedLines.isNotEmpty()) {

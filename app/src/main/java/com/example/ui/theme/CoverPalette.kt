@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
@@ -130,13 +130,12 @@ suspend fun extractCoverPalette(
     }
 
     runCatching {
-        val loader = ImageLoader(context)
         val request = ImageRequest.Builder(context)
             .data(imageUrl)
             .allowHardware(false)
             .size(72, 72)
             .build()
-        val result = loader.execute(request) as? SuccessResult ?: return@runCatching null
+        val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
         val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
 
         var bestScore = -1f
@@ -147,10 +146,18 @@ suspend fun extractCoverPalette(
         var count = 0
         val hsv = FloatArray(3)
 
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
         val step = 2
-        for (y in 0 until bitmap.height step step) {
-            for (x in 0 until bitmap.width step step) {
-                val pixel = bitmap.getPixel(x, y)
+        var y = 0
+        while (y < height) {
+            val rowOffset = y * width
+            var x = 0
+            while (x < width) {
+                val pixel = pixels[rowOffset + x]
                 val r = android.graphics.Color.red(pixel)
                 val g = android.graphics.Color.green(pixel)
                 val b = android.graphics.Color.blue(pixel)
@@ -170,7 +177,9 @@ suspend fun extractCoverPalette(
                         bestColor = pixel
                     }
                 }
+                x += step
             }
+            y += step
         }
 
         if (count == 0) return@runCatching null

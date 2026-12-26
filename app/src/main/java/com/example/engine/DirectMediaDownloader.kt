@@ -20,6 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private const val DEFAULT_DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+private val INVALID_FILE_CHARS_REGEX = Regex("""[\\/:*?"<>|]""")
+private val MULTI_SPACE_REGEX = Regex("""\s+""")
+private val defaultDownloadOkHttpClient: OkHttpClient by lazy { OkHttpClient() }
 
 /**
  * Direct M4A song downloader powered by NewPipeExtractor + OkHttp.
@@ -32,7 +35,7 @@ suspend fun downloadM4aWithNewPipe(
     folderName: String = "downloads",
     context: Context? = null,
     audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
-    client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = defaultDownloadOkHttpClient,
     onProgress: (percent: Int) -> Unit = {}
 ): File? = withContext(Dispatchers.IO) {
     try {
@@ -56,7 +59,7 @@ suspend fun downloadM4aWithNewPipe(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         }
         val dir = File(baseDir, folderName).apply { if (!exists()) mkdirs() }
-        val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        val safeName = fileName.replace(INVALID_FILE_CHARS_REGEX, "_").trim()
         val outFile = File(dir, "$safeName.$ext")
 
         val request = Request.Builder()
@@ -422,8 +425,8 @@ class DirectMediaDownloader(private val context: Context) {
     }
 
     private fun sanitizeFileName(raw: String): String {
-        return raw.replace(Regex("""[\\/:*?"<>|]"""), "_")
-            .replace(Regex("""\s+"""), " ")
+        return raw.replace(INVALID_FILE_CHARS_REGEX, "_")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
             .take(100)
     }
