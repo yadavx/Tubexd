@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -62,6 +63,8 @@ import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
 import com.example.data.model.LocalMediaFile
 import com.example.ui.DownloadFilter
+import com.example.ui.components.LocalNowPlayingTrackState
+import com.example.ui.components.ThreeBarWaveAnimation
 import com.example.ui.theme.FlatArtworkShape
 import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
@@ -358,6 +361,8 @@ fun DownloadsScreen(
                             thumbnailUrl = entry.entity.thumbnailUrl,
                             isAudio = entry.isAudio,
                             shape = shape,
+                            mediaId = entry.entity.processId,
+                            filePath = entry.entity.filePath,
                             onClick = { onPlayOffline(entry.entity) },
                             onLongClick = { pendingDelete = DeleteTarget.TrackedDownload(entry.entity) },
                             onDelete = { pendingDelete = DeleteTarget.TrackedDownload(entry.entity) }
@@ -369,6 +374,7 @@ fun DownloadsScreen(
                             thumbnailUrl = null,
                             isAudio = entry.isAudio,
                             shape = shape,
+                            filePath = entry.file.absolutePath,
                             onClick = { onPlayLocalFile(entry.file) },
                             onLongClick = { pendingDelete = DeleteTarget.DiskFile(entry.file) },
                             onDelete = { pendingDelete = DeleteTarget.DiskFile(entry.file) }
@@ -649,8 +655,13 @@ private fun SlimMediaRow(
     shape: RoundedCornerShape,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    mediaId: String? = null,
+    filePath: String? = null
 ) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    val isActive = nowPlaying.matches(id = mediaId, filePath = filePath)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -660,7 +671,11 @@ private fun SlimMediaRow(
                 onLongClick = onLongClick
             )
             .testTag("completed_media_card"),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
         shape = shape
     ) {
         Row(
@@ -669,14 +684,39 @@ private fun SlimMediaRow(
                 .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlatThumb(thumbnailUrl = thumbnailUrl, isAudio = isAudio)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(FlatArtworkShape),
+                contentAlignment = Alignment.Center
+            ) {
+                FlatThumb(thumbnailUrl = thumbnailUrl, isAudio = isAudio)
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ThreeBarWaveAnimation(
+                            isPlaying = nowPlaying.isPlaying,
+                            color = Color.White,
+                            maxHeight = 16.dp
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -684,9 +724,21 @@ private fun SlimMediaRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isActive) {
+                ThreeBarWaveAnimation(
+                    isPlaying = nowPlaying.isPlaying,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxHeight = 14.dp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
             IconButton(

@@ -24,6 +24,7 @@ enum class ThemeMode(val label: String) {
 
 enum class PlayerStyle(val label: String) {
     EXPRESSIVE("Expressive"),
+    MINIMAL("Minimal"),
     CLASSIC("Classic")
 }
 
@@ -81,7 +82,9 @@ data class AppPreferences(
     val playerStyle: PlayerStyle = PlayerStyle.EXPRESSIVE,
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
     val audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
-    val embedThumbnail: Boolean = true
+    val embedThumbnail: Boolean = true,
+    val crossfadeSeconds: Int = 0,
+    val skipSilence: Boolean = false
 )
 
 data class DownloadRequestConfig(

@@ -120,6 +120,7 @@ data class MusicUiState(
     val isSearchOpen: Boolean = false,
     val searchQuery: String = "",
     val activeSearchQuery: String = "",
+    val isAllSearchSelected: Boolean = true,
     val searchFilter: SearchFilter = SearchFilter.SONGS,
     val searchResults: List<YTItem> = emptyList(),
     val searchSuggestions: List<String> = emptyList(),
@@ -286,6 +287,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
         // Attach hardware/software Equalizer as soon as ExoPlayer acquires an audio session
         attachEqualizerListener()
+        viewModelScope.launch {
+            preferences.collect { prefs ->
+                playerController.setCrossfadeSeconds(prefs.crossfadeSeconds)
+                playerController.setSkipSilenceEnabled(prefs.skipSilence)
+            }
+        }
         viewModelScope.launch {
             var lastSyncKey = ""
             var lastSyncTimeMs = 0L
@@ -1732,6 +1739,24 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         playOfflineMetadata(metadata)
     }
 
+    fun playDeviceAudioQueue(tracks: List<StreamMetadata>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val ordered = if (shuffle) {
+            tracks.shuffled()
+        } else {
+            tracks
+        }
+        val safeIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val first = ordered[safeIndex]
+        _uiState.update {
+            it.copy(
+                isShuffleEnabled = shuffle,
+                queueSourceLabel = "Playing from Local Device"
+            )
+        }
+        playOfflineMetadata(first, queue = ordered)
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun playOfflineMetadata(
         item: StreamMetadata,
@@ -2017,6 +2042,17 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { repository.setPlayerStyle(style) }
     }
 
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 12)
+        playerController.setCrossfadeSeconds(clamped)
+        viewModelScope.launch { repository.setCrossfadeSeconds(clamped) }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        playerController.setSkipSilenceEnabled(enabled)
+        viewModelScope.launch { repository.setSkipSilence(enabled) }
+    }
+
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
@@ -2293,19 +2329,30 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun selectMusicSearchAll() {
+        val q = _uiState.value.musicState.activeSearchQuery
+            .ifBlank { _uiState.value.musicState.searchQuery }
+            .trim()
+        updateMusic { it.copy(isAllSearchSelected = true) }
+        if (q.isNotBlank()) {
+            submitMusicSearch(q, SearchFilter.SONGS, forceAll = true)
+        }
+    }
+
     fun selectMusicSearchFilter(filter: SearchFilter) {
         val q = _uiState.value.musicState.activeSearchQuery
             .ifBlank { _uiState.value.musicState.searchQuery }
             .trim()
-        updateMusic { it.copy(searchFilter = filter) }
+        updateMusic { it.copy(isAllSearchSelected = false, searchFilter = filter) }
         if (q.isNotBlank()) {
-            submitMusicSearch(q, filter)
+            submitMusicSearch(q, filter, forceAll = false)
         }
     }
 
     fun submitMusicSearch(
         rawQuery: String = _uiState.value.musicState.searchQuery,
-        filter: SearchFilter = _uiState.value.musicState.searchFilter
+        filter: SearchFilter = _uiState.value.musicState.searchFilter,
+        forceAll: Boolean = _uiState.value.musicState.isAllSearchSelected
     ) {
         val query = rawQuery.trim()
         if (query.isBlank()) return
@@ -2325,6 +2372,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 it.copy(
                     searchQuery = query,
                     activeSearchQuery = query,
+                    isAllSearchSelected = forceAll,
                     searchFilter = filter,
                     isSearching = true,
                     searchResults = emptyList(),
@@ -2333,34 +2381,90 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     searchError = null
                 )
             }
-            val result = ytMusicRepository.search(query, filter)
-            result.fold(
-                onSuccess = { page ->
-                    val items = if (page.items.isNotEmpty()) {
-                        page.items
+            if (forceAll) {
+                coroutineScope {
+                    val songsDeferred = async { ytMusicRepository.search(query, SearchFilter.SONGS) }
+                    val artistsDeferred = async { ytMusicRepository.search(query, SearchFilter.ARTISTS) }
+                    val albumsDeferred = async { ytMusicRepository.search(query, SearchFilter.ALBUMS) }
+
+                    val songsResult = songsDeferred.await()
+                    val artistsResult = artistsDeferred.await()
+                    val albumsResult = albumsDeferred.await()
+
+                    val songsPage = songsResult.getOrNull()
+                    val songsList = songsPage?.let { p ->
+                        if (p.items.isNotEmpty()) p.items else p.sections.flatMap { it.items }
+                    }.orEmpty()
+                    val artistsList = artistsResult.getOrNull()?.let { p ->
+                        if (p.items.isNotEmpty()) p.items else p.sections.flatMap { it.items }
+                    }.orEmpty()
+                    val albumsList = albumsResult.getOrNull()?.let { p ->
+                        if (p.items.isNotEmpty()) p.items else p.sections.flatMap { it.items }
+                    }.orEmpty()
+
+                    val merged = mutableListOf<YTItem>()
+                    val seenIds = HashSet<String>()
+                    fun addItem(item: YTItem) {
+                        if (seenIds.add(item.id)) merged.add(item)
+                    }
+                    // Top songs first, then artists, albums, and remaining songs
+                    songsList.take(4).forEach(::addItem)
+                    artistsList.take(2).forEach(::addItem)
+                    albumsList.take(2).forEach(::addItem)
+                    songsList.drop(4).forEach(::addItem)
+                    artistsList.drop(2).forEach(::addItem)
+                    albumsList.drop(2).forEach(::addItem)
+
+                    if (merged.isEmpty() && songsResult.isFailure) {
+                        updateMusic {
+                            it.copy(
+                                isSearching = false,
+                                hasMoreSearch = false,
+                                searchError = songsResult.exceptionOrNull()?.message ?: "Music search failed. Please retry."
+                            )
+                        }
                     } else {
-                        page.sections.flatMap { it.items }
-                    }
-                    musicSearchContinuation = page.continuation
-                    updateMusic {
-                        it.copy(
-                            isSearching = false,
-                            searchResults = items,
-                            hasMoreSearch = page.continuation != null,
-                            searchError = if (items.isEmpty()) "No results found for \"$query\"." else null
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    updateMusic {
-                        it.copy(
-                            isSearching = false,
-                            hasMoreSearch = false,
-                            searchError = err.message ?: "Music search failed. Please retry."
-                        )
+                        musicSearchContinuation = songsPage?.continuation
+                        updateMusic {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = merged,
+                                hasMoreSearch = songsPage?.continuation != null,
+                                searchError = if (merged.isEmpty()) "No results found for \"$query\"." else null
+                            )
+                        }
                     }
                 }
-            )
+            } else {
+                val result = ytMusicRepository.search(query, filter)
+                result.fold(
+                    onSuccess = { page ->
+                        val items = if (page.items.isNotEmpty()) {
+                            page.items
+                        } else {
+                            page.sections.flatMap { it.items }
+                        }
+                        musicSearchContinuation = page.continuation
+                        updateMusic {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = items,
+                                hasMoreSearch = page.continuation != null,
+                                searchError = if (items.isEmpty()) "No results found for \"$query\"." else null
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        updateMusic {
+                            it.copy(
+                                isSearching = false,
+                                hasMoreSearch = false,
+                                searchError = err.message ?: "Music search failed. Please retry."
+                            )
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -2785,7 +2889,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun startRadioFromSong(song: SongItem) {
         val meta = song.toStreamMetadata().copy(isAudioOnly = true)
-        _uiState.update { it.copy(queueSourceLabel = "Playing from Radio") }
+        _uiState.update {
+            it.copy(
+                queueSourceLabel = "Playing from Radio",
+                isPlayerExpanded = true
+            )
+        }
         playMetadata(meta, startPositionMs = 0L, queue = listOf(meta), preferAudio = true)
         loadRadioAndLyrics(
             videoId = song.id,

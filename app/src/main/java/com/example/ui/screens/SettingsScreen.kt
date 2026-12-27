@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,29 +45,44 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +99,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.pointerInput
 import coil.compose.AsyncImage
+import coil.imageLoader
 import com.example.R
 import com.example.ui.components.AppIcons
 import com.example.data.model.AppPreferences
@@ -89,6 +113,11 @@ import com.example.engine.YtAccountFetchResult
 import com.example.engine.YtAccountInfo
 import com.example.engine.fetchAndParseAccountInfo
 import com.example.ui.theme.toHdArtworkUrl
+import com.example.util.FormatUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private val GroupOuterRadius = 26.dp
 private val GroupInnerRadius = 8.dp
@@ -127,6 +156,11 @@ fun SettingsScreen(
     onSelectPlayerStyle: (com.example.data.model.PlayerStyle) -> Unit = {},
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
     onSelectAudioQuality: (AudioQualityPreset) -> Unit = {},
+    autoPlayNext: Boolean = true,
+    onToggleAutoPlayNext: () -> Unit = {},
+    onSetCrossfadeSeconds: (Int) -> Unit = {},
+    onToggleSkipSilence: (Boolean) -> Unit = {},
+    onToggleEmbedThumbnail: (Boolean) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
     onYouTubeSignOut: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -136,8 +170,20 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var activeSubPage by remember { mutableStateOf(SettingsSubPage.NONE) }
+    var cacheSizeBytes by remember { mutableLongStateOf(0L) }
+    var cacheStatusText by remember { mutableStateOf<String?>(null) }
     var localAuthRefresh by remember { mutableIntStateOf(0) }
     var profileRefreshTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeSubPage) {
+        if (activeSubPage == SettingsSubPage.NONE) {
+            cacheSizeBytes = withContext(Dispatchers.IO) {
+                computeFolderSizeBytes(context.cacheDir)
+            }
+        }
+    }
     val isSignedIn = remember(authRevision, localAuthRefresh) {
         YouTubeAuthStore.isLoggedIn(context)
     }
@@ -180,6 +226,7 @@ fun SettingsScreen(
         isLoadingAccount = false
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var notifPermissionGranted by remember {
         mutableStateOf(
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -189,14 +236,64 @@ fun SettingsScreen(
                 ) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var localAudioGranted by remember { mutableStateOf(hasDeviceAudioPermission(context)) }
+    var localAudioDeniedOnce by remember { mutableStateOf(false) }
+
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         notifPermissionGranted = granted
     }
+    val localAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        localAudioGranted = granted
+        localAudioDeniedOnce = !granted
+    }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                localAudioGranted = hasDeviceAudioPermission(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPermissionGranted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    AnimatedContent(
+        targetState = activeSubPage,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "settings_subpage",
+        modifier = modifier.fillMaxSize()
+    ) { subPage ->
+        when (subPage) {
+            SettingsSubPage.ABOUT -> AboutCreditsSubScreen(
+                bottomContentPadding = bottomContentPadding,
+                onOpenLicenses = { activeSubPage = SettingsSubPage.LICENSES },
+                onOpenFeedback = { activeSubPage = SettingsSubPage.FEEDBACK },
+                onBack = { activeSubPage = SettingsSubPage.NONE }
+            )
+
+            SettingsSubPage.LICENSES -> LicensesSubScreen(
+                bottomContentPadding = bottomContentPadding,
+                onBack = { activeSubPage = SettingsSubPage.NONE }
+            )
+
+            SettingsSubPage.FEEDBACK -> FeedbackSubScreen(
+                bottomContentPadding = bottomContentPadding,
+                onBack = { activeSubPage = SettingsSubPage.NONE }
+            )
+
+            SettingsSubPage.NONE -> {
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -209,7 +306,7 @@ fun SettingsScreen(
                 top = 8.dp,
                 bottom = bottomContentPadding.calculateBottomPadding() + 28.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item(key = "settings_header") {
                 Row(
@@ -488,7 +585,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Choose Expressive cookie art or Classic player",
+                                    text = "Choose Expressive, Minimal, or Classic player",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -550,15 +647,16 @@ fun SettingsScreen(
                 }
             }
 
-            // Music Quality Group
+            // Playback & Audio Group (Compact Pixel UI Expressive with Switches & Crossfade)
             item(key = "group_audio_quality") {
-                ExpressiveSettingsGroup(label = "Playback & Quality") {
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
+                ExpressiveSettingsGroup(label = "Playback & Audio") {
+                    // 0: Audio Quality
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -572,7 +670,7 @@ fun SettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Audio Quality",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -591,18 +689,8 @@ fun SettingsScreen(
                                 presets.forEachIndexed { idx, preset ->
                                     val selected = preferences.audioQuality == preset
                                     val segShape = when (idx) {
-                                        0 -> RoundedCornerShape(
-                                            topStart = 50.dp,
-                                            bottomStart = 50.dp,
-                                            topEnd = 8.dp,
-                                            bottomEnd = 8.dp
-                                        )
-                                        presets.lastIndex -> RoundedCornerShape(
-                                            topStart = 8.dp,
-                                            bottomStart = 8.dp,
-                                            topEnd = 50.dp,
-                                            bottomEnd = 50.dp
-                                        )
+                                        0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                        presets.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
                                         else -> RoundedCornerShape(8.dp)
                                     }
                                     Surface(
@@ -613,22 +701,14 @@ fun SettingsScreen(
                                             .clickable { onSelectAudioQuality(preset) }
                                             .testTag("audio_quality_${preset.name.lowercase()}"),
                                         shape = if (selected) CircleShape else segShape,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        }
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = "${preset.label} · ${preset.badge}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1
                                             )
                                         }
@@ -637,36 +717,327 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    // 1: Crossfade (M3 Switch + compact slider)
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                        val crossfadeOn = preferences.crossfadeSeconds > 0
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("settings_crossfade_item")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.Tune,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Crossfade",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (crossfadeOn) {
+                                            "Smooth ${preferences.crossfadeSeconds}s fade between tracks"
+                                        } else {
+                                            "Off · Instant transitions"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = crossfadeOn,
+                                    onCheckedChange = { on ->
+                                        onSetCrossfadeSeconds(if (on) 4 else 0)
+                                    },
+                                    modifier = Modifier.testTag("settings_crossfade_switch")
+                                )
+                            }
+                            AnimatedVisibility(visible = crossfadeOn) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "1s",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Slider(
+                                        value = preferences.crossfadeSeconds.toFloat().coerceIn(1f, 12f),
+                                        onValueChange = { onSetCrossfadeSeconds(it.toInt().coerceIn(1, 12)) },
+                                        valueRange = 1f..12f,
+                                        steps = 10,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_crossfade_slider")
+                                    )
+                                    Text(
+                                        text = "${preferences.crossfadeSeconds}s",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2: Skip Silence
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                        CompactSwitchRow(
+                            icon = Icons.Rounded.FastForward,
+                            badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = "Skip Silence",
+                            subtitle = "Trim quiet pauses automatically",
+                            checked = preferences.skipSilence,
+                            onCheckedChange = onToggleSkipSilence,
+                            testTag = "settings_skip_silence_switch"
+                        )
+                    }
+
+                    // 3: Auto-play Next
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                        CompactSwitchRow(
+                            icon = Icons.Rounded.AutoMode,
+                            badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            title = "Auto-play Next",
+                            subtitle = "Continue radio with similar songs",
+                            checked = autoPlayNext,
+                            onCheckedChange = { onToggleAutoPlayNext() },
+                            testTag = "settings_autoplay_switch"
+                        )
+                    }
                 }
             }
 
-            // Features & App Info Group (M3 Expressive start-rounded / end-rounded)
+            // Downloads & Storage Group (Compact Pixel switches + cache clear)
             item(key = "group_features") {
-                ExpressiveSettingsGroup(label = "Features") {
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
+                ExpressiveSettingsGroup(label = "Downloads & Storage") {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 5)) {
+                        CompactActionRow(
+                            icon = Icons.Rounded.DownloadDone,
+                            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = "Offline Downloads",
+                            subtitle = if (completedDownloadsCount == 1) "1 song saved offline" else "$completedDownloadsCount songs saved offline",
+                            testTag = "settings_downloads_row",
+                            onClick = onOpenDownloads
+                        )
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 5)) {
+                        CompactSwitchRow(
+                            icon = Icons.Rounded.Image,
+                            badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            badgeTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            title = "Embed Cover Art",
+                            subtitle = "Save artwork inside downloaded audio",
+                            checked = preferences.embedThumbnail,
+                            onCheckedChange = onToggleEmbedThumbnail,
+                            testTag = "settings_embed_art_switch"
+                        )
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 5)) {
+                        CompactActionRow(
+                            icon = Icons.Rounded.CleaningServices,
+                            badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = "Clear Cache",
+                            subtitle = cacheStatusText ?: "Cached images & temp · ${FormatUtils.formatBytes(cacheSizeBytes)}",
+                            testTag = "settings_clear_cache_row",
+                            onClick = {
+                                scope.launch {
+                                    val freed = withContext(Dispatchers.IO) {
+                                        val before = computeFolderSizeBytes(context.cacheDir)
+                                        context.cacheDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                                        before
+                                    }
+                                    runCatching { context.imageLoader.memoryCache?.clear() }
+                                    cacheSizeBytes = 0L
+                                    cacheStatusText = "Cleared ${FormatUtils.formatBytes(freed)}"
+                                }
+                            }
+                        )
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(3, 5)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClick = onOpenDownloads)
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("settings_downloads_row"),
+                                .clickable {
+                                    if (localAudioGranted || localAudioDeniedOnce) {
+                                        openAppDetailsSettings(context)
+                                    } else {
+                                        localAudioLauncher.launch(deviceAudioPermission())
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                                .testTag("settings_local_audio_permission_row"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             ExpressiveIconBadge(
-                                icon = Icons.Rounded.DownloadDone,
+                                icon = Icons.Rounded.LibraryMusic,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Offline Downloads",
+                                    text = "Local Device Audio",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (completedDownloadsCount == 1) "1 song saved offline" else "$completedDownloadsCount songs saved offline",
+                                    text = when {
+                                        localAudioGranted -> "Permission allowed · tap to manage"
+                                        localAudioDeniedOnce -> "Denied · tap to open app settings"
+                                        else -> "Allow access to play songs on phone"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    localAudioGranted -> "On"
+                                    localAudioDeniedOnce -> "Settings"
+                                    else -> "Allow"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (localAudioGranted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(4, 5)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !notifPermissionGranted) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                                .testTag("settings_notifications_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ExpressiveIconBadge(
+                                icon = Icons.Rounded.NotificationsActive,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Notifications",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (notifPermissionGranted) "Controls & download alerts on" else "Tap to allow alerts",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = if (notifPermissionGranted) "On" else "Allow",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (notifPermissionGranted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // About, Licenses & Feedback Group (Developer Credits moved inside About; Feedback last with Telegram DP)
+            item(key = "group_about_support") {
+                ExpressiveSettingsGroup(label = "About") {
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
+                        CompactActionRow(
+                            icon = Icons.Rounded.Info,
+                            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = "About & Developer Credits",
+                            subtitle = "AS MUSIC v1.0 · Yadav X Ahir · Ashish",
+                            testTag = "settings_about_row",
+                            onClick = { activeSubPage = SettingsSubPage.ABOUT }
+                        )
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
+                        CompactActionRow(
+                            icon = Icons.Rounded.Code,
+                            badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                            badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            title = "Licenses",
+                            subtitle = "Open-source libraries, downloads & fonts",
+                            testTag = "settings_licenses_row",
+                            onClick = { activeSubPage = SettingsSubPage.LICENSES }
+                        )
+                    }
+                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { activeSubPage = SettingsSubPage.FEEDBACK }
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                                .testTag("settings_feedback_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(modifier = Modifier.size(40.dp)) {
+                                Image(
+                                    painter = painterResource(R.drawable.dev_dp_yadavxahir),
+                                    contentDescription = "Telegram feedback DP",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .align(Alignment.TopStart)
+                                        .clip(CircleShape)
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surfaceContainerLow),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .align(Alignment.BottomEnd)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AppIcons.Telegram,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Feedback",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "@YADAVXAHIR · t.me/YADAVXAHIR",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -678,245 +1049,104 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !notifPermissionGranted) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("settings_notifications_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconBadge(
-                                icon = Icons.Rounded.NotificationsActive,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Notifications",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (notifPermissionGranted) {
-                                        "Playback controls & download alerts allowed"
-                                    } else {
-                                        "Tap to allow playback & download alerts"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = if (notifPermissionGranted) "On" else "Allow",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (notifPermissionGranted) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
-                            )
-                        }
-                    }
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconBadge(
-                                icon = Icons.Rounded.Info,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "AS MUSIC",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Material 3 Expressive audio player",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "v1.0",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Developer Credit Group (M3 Expressive luxury spotlight + grouped link rows)
-            item(key = "group_developer_credit") {
-                val openExternalUrl: (String) -> Unit = { url ->
-                    runCatching {
-                        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    }
-                }
-                ExpressiveSettingsGroup(label = "Developer Credit") {
-                    // Hero Creator Banner
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 16.dp, vertical = 16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                // Overlapping Dual Developer DP Avatars
-                                Box(modifier = Modifier.width(68.dp).height(44.dp)) {
-                                    Image(
-                                        painter = painterResource(R.drawable.dev_dp_yadavxahir),
-                                        contentDescription = "Yadav X Ahir avatar",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                                    )
-                                    Image(
-                                        painter = painterResource(R.drawable.dev_dp_ashish),
-                                        contentDescription = "Ashish Ahir avatar",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .offset(x = 24.dp)
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        ) {
-                                            Text(
-                                                text = "CREATORS",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 9.5.sp,
-                                                letterSpacing = 0.8.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Rounded.Verified,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = "Yadav X Ahir · Ashish",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Design, UI & Engineering · AS MUSIC",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Telegram Link Row (623 avatar)
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
-                        DeveloperSocialRow(
-                            avatarRes = R.drawable.dev_dp_yadavxahir,
-                            avatarContentDescription = "YADAVXAHIR Telegram DP",
-                            socialIcon = AppIcons.Telegram,
-                            socialBadgeColor = MaterialTheme.colorScheme.primaryContainer,
-                            socialIconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            handle = "@YADAVXAHIR",
-                            platform = "Telegram",
-                            subtitle = "t.me/YADAVXAHIR",
-                            testTag = "dev_credit_telegram",
-                            onClick = { openExternalUrl("https://t.me/YADAVXAHIR") }
-                        )
-                    }
-
-                    // Instagram Link Row (8202 avatar)
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
-                        DeveloperSocialRow(
-                            avatarRes = R.drawable.dev_dp_ashish,
-                            avatarContentDescription = "ashish_ahir_br08 Instagram DP",
-                            socialIcon = AppIcons.Instagram,
-                            socialBadgeColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            socialIconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            handle = "@ashish_ahir_br08",
-                            platform = "Instagram",
-                            subtitle = "instagram.com/_ashish_ahir_br08",
-                            testTag = "dev_credit_instagram",
-                            onClick = {
-                                openExternalUrl("https://www.instagram.com/_ashish_ahir_br08?gwpx=MW4xYTludnQ2NHF0NA==")
-                            }
-                        )
-                    }
-
-                    // GitHub Link Row (623 avatar)
-                    ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
-                        DeveloperSocialRow(
-                            avatarRes = R.drawable.dev_dp_yadavxahir,
-                            avatarContentDescription = "Dev0yadavx GitHub DP",
-                            socialIcon = AppIcons.GitHub,
-                            socialBadgeColor = MaterialTheme.colorScheme.secondaryContainer,
-                            socialIconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            handle = "Dev0yadavx",
-                            platform = "GitHub",
-                            subtitle = "github.com/Dev0Yadavx",
-                            testTag = "dev_credit_github",
-                            onClick = { openExternalUrl("https://github.com/Dev0Yadavx?tab=repositories") }
-                        )
-                    }
                 }
             }
         }
     }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactSwitchRow(
+    icon: ImageVector,
+    badgeColor: Color,
+    badgeTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ExpressiveIconBadge(icon = icon, containerColor = badgeColor, iconTint = badgeTint)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+private fun CompactActionRow(
+    icon: ImageVector,
+    badgeColor: Color,
+    badgeTint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ExpressiveIconBadge(icon = icon, containerColor = badgeColor, iconTint = badgeTint)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun computeFolderSizeBytes(dir: File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    var total = 0L
+    dir.walkTopDown().forEach { f ->
+        if (f.isFile) total += f.length()
+    }
+    return total
 }
 
 @Composable

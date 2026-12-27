@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -82,6 +86,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
+import com.example.data.repository.MusicLyricsData
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.AppIcons
 import com.example.ui.theme.CoverPalette
@@ -133,6 +138,7 @@ internal fun ExpressiveCookieNowPlayingContent(
     isBookmarked: Boolean,
     isShuffleEnabled: Boolean,
     repeatMode: RepeatMode,
+    lyricsData: MusicLyricsData = MusicLyricsData(),
     palette: CoverPalette,
     sleepTimerRemainingSec: Long?,
     onMinimize: () -> Unit,
@@ -346,9 +352,84 @@ internal fun ExpressiveCookieNowPlayingContent(
                     .padding(vertical = 2.dp)
                     .testTag("expressive_artist_name")
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Compact live Lyrics preview pill (tap to open full Lyrics screen)
+            val currentLyricPreview = remember(lyricsData, playbackState.currentPositionMs) {
+                if (lyricsData.hasSynced) {
+                    val lines = lyricsData.activeSyncedLines
+                    var low = 0
+                    var high = lines.lastIndex
+                    var ans = 0
+                    while (low <= high) {
+                        val mid = (low + high) ushr 1
+                        if (lines[mid].startMillis <= playbackState.currentPositionMs) {
+                            ans = mid
+                            low = mid + 1
+                        } else {
+                            high = mid - 1
+                        }
+                    }
+                    lines.getOrNull(ans)?.text?.takeIf { it.isNotBlank() } ?: "♪"
+                } else {
+                    lyricsData.plainText?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+                        ?: "Tap for lyrics"
+                }
+            }
+            Surface(
+                onClick = onOpenLyrics,
+                shape = RoundedCornerShape(14.dp),
+                color = onBgColor.copy(alpha = 0.08f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("expressive_compact_lyrics")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (playbackState.isPlaying && lyricsData.hasSynced) {
+                                    palette.primary
+                                } else {
+                                    mutedInk.copy(alpha = 0.55f)
+                                }
+                            )
+                    )
+                    AnimatedContent(
+                        targetState = currentLyricPreview,
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                        label = "expressive_lyric_line",
+                        modifier = Modifier.weight(1f)
+                    ) { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = onBgColor.copy(alpha = if (lyricsData.hasSynced) 0.90f else 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Open lyrics",
+                        tint = mutedInk,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Asymmetric Transport Row 1: Wide Play/Pause Pill + Next Circle
         Row(
@@ -556,7 +637,7 @@ internal fun ExpressiveCookieNowPlayingContent(
 }
 
 @Composable
-private fun ExpressiveMinimalSeekBar(
+internal fun ExpressiveMinimalSeekBar(
     fraction: Float,
     activeColor: Color,
     inactiveColor: Color,

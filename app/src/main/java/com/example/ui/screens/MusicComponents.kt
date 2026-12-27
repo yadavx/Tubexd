@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.ui.components.LocalNowPlayingTrackState
+import com.example.ui.components.ThreeBarWaveAnimation
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -155,11 +157,26 @@ fun MusicSongRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    val isActive = nowPlaying.matches(id = song.id)
+    val rowBg = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        Color.Transparent
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = if (isActive) 6.dp else 0.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(rowBg)
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+            .padding(
+                start = if (isActive) 10.dp else 14.dp,
+                end = if (isActive) 2.dp else 4.dp,
+                top = 8.dp,
+                bottom = 8.dp
+            )
             .testTag("music_song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -168,26 +185,59 @@ fun MusicSongRow(
                 modifier = Modifier.width(30.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = trackNumber.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (isActive) {
+                    ThreeBarWaveAnimation(
+                        isPlaying = nowPlaying.isPlaying,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxHeight = 14.dp
+                    )
+                } else {
+                    Text(
+                        text = trackNumber.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         } else {
-            MusicArtwork(
-                url = song.thumbnail,
-                contentDescription = stringResource(R.string.cd_audio_art),
-                modifier = Modifier.size(52.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                MusicArtwork(
+                    url = song.thumbnail,
+                    contentDescription = stringResource(R.string.cd_audio_art),
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ThreeBarWaveAnimation(
+                            isPlaying = nowPlaying.isPlaying,
+                            color = Color.White,
+                            maxHeight = 16.dp
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -197,7 +247,11 @@ fun MusicSongRow(
                     Icon(
                         imageVector = Icons.Rounded.Explicit,
                         contentDescription = "Explicit",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isActive) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier
                             .size(14.dp)
                             .padding(end = 3.dp)
@@ -209,11 +263,23 @@ fun MusicSongRow(
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (isActive && trackNumber == null) {
+            ThreeBarWaveAnimation(
+                isPlaying = nowPlaying.isPlaying,
+                color = MaterialTheme.colorScheme.primary,
+                maxHeight = 14.dp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
         }
         IconButton(
             onClick = onMoreClick,
@@ -222,7 +288,11 @@ fun MusicSongRow(
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "More song options",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isActive) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -237,35 +307,87 @@ fun MusicChartSongRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    val isActive = nowPlaying.matches(id = song.id)
+    val rowBg = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        Color.Transparent
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = if (isActive) 6.dp else 0.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(rowBg)
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
+            .padding(
+                start = if (isActive) 10.dp else 14.dp,
+                end = if (isActive) 2.dp else 4.dp,
+                top = 7.dp,
+                bottom = 7.dp
+            )
             .testTag("music_chart_song_${rank}_${song.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = rank.toString(),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(26.dp)
-        )
+        Box(
+            modifier = Modifier.width(26.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isActive) {
+                ThreeBarWaveAnimation(
+                    isPlaying = nowPlaying.isPlaying,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxHeight = 14.dp
+                )
+            } else {
+                Text(
+                    text = rank.toString(),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
         Spacer(modifier = Modifier.width(8.dp))
-        MusicArtwork(
-            url = song.thumbnail,
-            contentDescription = stringResource(R.string.cd_audio_art),
-            modifier = Modifier.size(50.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            MusicArtwork(
+                url = song.thumbnail,
+                contentDescription = stringResource(R.string.cd_audio_art),
+                modifier = Modifier.fillMaxSize()
+            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.48f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ThreeBarWaveAnimation(
+                        isPlaying = nowPlaying.isPlaying,
+                        color = Color.White,
+                        maxHeight = 15.dp
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onBackground
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -275,7 +397,11 @@ fun MusicChartSongRow(
                     Icon(
                         imageVector = Icons.Rounded.Explicit,
                         contentDescription = "Explicit",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isActive) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier
                             .size(14.dp)
                             .padding(end = 3.dp)
@@ -287,7 +413,11 @@ fun MusicChartSongRow(
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -300,7 +430,11 @@ fun MusicChartSongRow(
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.cd_more_options),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isActive) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.size(20.dp)
             )
         }

@@ -422,37 +422,68 @@ private fun SpotifyNowPlayingScreen(
             ) { subView ->
                 when (subView) {
                     PlayerSubView.NONE -> {
-                    if (playerStyle == PlayerStyle.EXPRESSIVE) {
-                        ExpressiveCookieNowPlayingContent(
-                            media = media,
-                            hdArtworkUrl = hdArtworkUrl,
-                            playbackState = playbackState,
-                            isResolvingStream = isResolvingStream,
-                            isBookmarked = isBookmarked,
-                            isShuffleEnabled = isShuffleEnabled,
-                            repeatMode = repeatMode,
-                            palette = palette,
-                            sleepTimerRemainingSec = sleepTimerRemainingSec,
-                            onMinimize = onMinimize,
-                            onOpenSleepTimer = { showSleepTimerSheet = true },
-                            onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
-                            onOpenMore = { showMoreSheet = true },
-                            onOpenQueue = { activeSubView = PlayerSubView.QUEUE },
-                            onOpenArtist = {
-                                if (onChannelClick != null && media.uploader.isNotBlank()) {
-                                    onChannelClick()
-                                }
-                            },
-                            onTogglePlayPause = onTogglePlayPause,
-                            onPlayNext = onPlayNext,
-                            onPlayPrevious = onPlayPrevious,
-                            onSeekTo = onSeekTo,
-                            onToggleShuffle = onToggleShuffle,
-                            onCycleRepeatMode = onCycleRepeatMode,
-                            onToggleBookmark = onToggleBookmark,
-                            onAddToPlaylist = { playlistPickerTarget = media }
-                        )
-                    } else {
+                    when (playerStyle) {
+                        PlayerStyle.EXPRESSIVE -> {
+                            ExpressiveCookieNowPlayingContent(
+                                media = media,
+                                hdArtworkUrl = hdArtworkUrl,
+                                playbackState = playbackState,
+                                isResolvingStream = isResolvingStream,
+                                isBookmarked = isBookmarked,
+                                isShuffleEnabled = isShuffleEnabled,
+                                repeatMode = repeatMode,
+                                lyricsData = lyricsData,
+                                palette = palette,
+                                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                onMinimize = onMinimize,
+                                onOpenSleepTimer = { showSleepTimerSheet = true },
+                                onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
+                                onOpenMore = { showMoreSheet = true },
+                                onOpenQueue = { activeSubView = PlayerSubView.QUEUE },
+                                onOpenArtist = {
+                                    if (onChannelClick != null && media.uploader.isNotBlank()) {
+                                        onChannelClick()
+                                    }
+                                },
+                                onTogglePlayPause = onTogglePlayPause,
+                                onPlayNext = onPlayNext,
+                                onPlayPrevious = onPlayPrevious,
+                                onSeekTo = onSeekTo,
+                                onToggleShuffle = onToggleShuffle,
+                                onCycleRepeatMode = onCycleRepeatMode,
+                                onToggleBookmark = onToggleBookmark,
+                                onAddToPlaylist = { playlistPickerTarget = media }
+                            )
+                        }
+                        PlayerStyle.MINIMAL -> {
+                            MinimalM3NowPlayingContent(
+                                media = media,
+                                hdArtworkUrl = hdArtworkUrl,
+                                playbackState = playbackState,
+                                isResolvingStream = isResolvingStream,
+                                isBookmarked = isBookmarked,
+                                repeatMode = repeatMode,
+                                palette = palette,
+                                sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                onMinimize = onMinimize,
+                                onOpenSleepTimer = { showSleepTimerSheet = true },
+                                onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
+                                onOpenMore = { showMoreSheet = true },
+                                onOpenQueue = { activeSubView = PlayerSubView.QUEUE },
+                                onOpenArtist = {
+                                    if (onChannelClick != null && media.uploader.isNotBlank()) {
+                                        onChannelClick()
+                                    }
+                                },
+                                onTogglePlayPause = onTogglePlayPause,
+                                onPlayNext = onPlayNext,
+                                onPlayPrevious = onPlayPrevious,
+                                onSeekTo = onSeekTo,
+                                onCycleRepeatMode = onCycleRepeatMode,
+                                onToggleBookmark = onToggleBookmark
+                            )
+                        }
+                        PlayerStyle.CLASSIC -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1057,376 +1088,54 @@ private fun SpotifyNowPlayingScreen(
                     }
                     }
                     }
+                    }
 
                     PlayerSubView.QUEUE -> {
-                        // Dedicated Up Next Queue Screen (Song list only, no Lyrics tab switcher)
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { activeSubView = PlayerSubView.NONE },
-                                    modifier = Modifier.testTag("spotify_close_panel")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(surfaceColor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Back to Now Playing",
-                                            tint = onBgColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Up next",
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = DisplayFontFamily,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = onBgColor
-                                    )
-                                    if (queue.isNotEmpty()) {
-                                        Text(
-                                            text = if (queue.size == 1) "1 song in queue" else "${queue.size} songs in queue",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = mutedInk
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = onToggleShuffle,
-                                    modifier = Modifier.testTag("queue_header_shuffle")
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Shuffle,
-                                        contentDescription = "Shuffle queue",
-                                        tint = if (isShuffleEnabled) primaryColor else mutedInk,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onCycleRepeatMode,
-                                    modifier = Modifier.testTag("queue_header_repeat")
-                                ) {
-                                    Icon(
-                                        imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                        contentDescription = "Repeat mode",
-                                        tint = if (repeatMode != RepeatMode.OFF) primaryColor else mutedInk,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
-                            YtMusicUpNextTab(
-                                queue = queue,
-                                currentIndex = currentQueueIndex,
-                                autoPlay = autoPlayNext,
-                                queueSourceLabel = queueSourceLabel,
-                                relatedQueue = relatedQueue,
-                                isLoadingRelated = isLoadingRelated,
-                                isLoadingMore = isLoadingMoreRelated,
-                                hasMore = hasMoreRelated,
-                                relatedError = relatedError,
-                                accentColor = primaryColor,
-                                onAccentColor = onPrimaryColor,
-                                onSurfaceColor = onBgColor,
-                                mutedTextColor = mutedInk,
-                                surfaceCardColor = palette.surfaceContainerHigh,
-                                activeCardColor = palette.primaryContainer,
-                                activeTextColor = palette.onPrimaryContainer,
-                                draggingCardColor = palette.secondaryContainer,
-                                onToggleAutoPlay = onToggleAutoPlayNext,
-                                onPlayIndex = onPlayQueueIndex,
-                                onMoveItem = onMoveQueueItem,
-                                onRemoveItem = onRemoveQueueItem,
-                                onPlayRelatedItem = onPlayRelatedItem,
-                                onEnqueueNext = onEnqueueNext,
-                                onLoadMore = onLoadMoreRelated,
-                                onAddToPlaylist = { song -> playlistPickerTarget = song }
-                            )
-                        }
+                        StyledQueueScreen(
+                            currentMedia = media,
+                            queue = queue,
+                            currentIndex = currentQueueIndex,
+                            relatedQueue = relatedQueue,
+                            isPlaying = playbackState.isPlaying,
+                            isBookmarked = isBookmarked,
+                            isShuffleEnabled = isShuffleEnabled,
+                            repeatMode = repeatMode,
+                            autoPlayNext = autoPlayNext,
+                            isLoadingRelated = isLoadingRelated,
+                            isLoadingMore = isLoadingMoreRelated,
+                            hasMore = hasMoreRelated,
+                            palette = palette,
+                            onClose = { activeSubView = PlayerSubView.NONE },
+                            onToggleShuffle = onToggleShuffle,
+                            onCycleRepeatMode = onCycleRepeatMode,
+                            onToggleAutoPlay = onToggleAutoPlayNext,
+                            onToggleBookmark = onToggleBookmark,
+                            onPlayQueueIndex = onPlayQueueIndex,
+                            onPlayRelatedItem = onPlayRelatedItem,
+                            onEnqueueNext = onEnqueueNext,
+                            onRemoveQueueItem = onRemoveQueueItem,
+                            onLoadMoreRelated = onLoadMoreRelated,
+                            onAddToPlaylist = { song -> playlistPickerTarget = song },
+                            onOpenMore = { showMoreSheet = true }
+                        )
                     }
 
                     PlayerSubView.LYRICS -> {
-                        // Dedicated Full-Screen Animated Glowing Lyrics Screen with Mini Controls
-                        val ambientGlowAnim = remember { androidx.compose.animation.core.Animatable(0.20f) }
-                        LaunchedEffect(playbackState.isPlaying) {
-                            if (playbackState.isPlaying) {
-                                while (true) {
-                                    ambientGlowAnim.animateTo(
-                                        targetValue = 0.36f,
-                                        animationSpec = tween(durationMillis = 2400, easing = LinearEasing)
-                                    )
-                                    ambientGlowAnim.animateTo(
-                                        targetValue = 0.20f,
-                                        animationSpec = tween(durationMillis = 2400, easing = LinearEasing)
-                                    )
-                                }
-                            }
-                        }
-                        val liveGlowAlpha = if (playbackState.isPlaying) ambientGlowAnim.value else 0.14f
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to primaryColor.copy(alpha = liveGlowAlpha * 0.65f),
-                                        0.38f to bgColor,
-                                        0.76f to bgColor,
-                                        1.0f to primaryColor.copy(alpha = liveGlowAlpha * 0.55f)
-                                    )
-                                )
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                // Lyrics Header
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(
-                                        onClick = { activeSubView = PlayerSubView.NONE },
-                                        modifier = Modifier.testTag("lyrics_screen_back")
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(surfaceColor.copy(alpha = 0.85f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = "Back to Now Playing",
-                                                tint = onBgColor,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    AsyncImage(
-                                        model = hdArtworkUrl,
-                                        contentDescription = media.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(surfaceColor)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = media.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = onBgColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (playbackState.isPlaying) primaryColor else mutedInk
-                                                    )
-                                            )
-                                            Text(
-                                                text = media.uploader.ifBlank { "Lyrics" },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = mutedInk,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = primaryColor.copy(alpha = 0.16f)
-                                    ) {
-                                        Text(
-                                            text = "LYRICS",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.8.sp,
-                                            color = primaryColor,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-
-                                // Scrolling Glowing Lyrics Area
-                                YtMusicLyricsTab(
-                                    lyricsData = lyricsData,
-                                    isLoadingLyrics = isLoadingLyrics,
-                                    currentPositionMs = playbackState.currentPositionMs,
-                                    accentColor = primaryColor,
-                                    onSurfaceColor = onBgColor,
-                                    mutedTextColor = mutedInk,
-                                    onSeekTo = onSeekTo,
-                                    isPlaying = playbackState.isPlaying,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                )
-
-                                // Pinned Glowing Mini Song Control Bar
-                                val miniProgress = (playbackState.currentPositionMs.coerceIn(0L, durationMs)).toFloat() / durationMs.toFloat()
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = surfaceColor.copy(alpha = 0.90f),
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        width = 1.dp,
-                                        brush = Brush.horizontalGradient(
-                                            listOf(
-                                                primaryColor.copy(alpha = liveGlowAlpha * 1.4f),
-                                                primaryColor.copy(alpha = 0.12f),
-                                                primaryColor.copy(alpha = liveGlowAlpha * 1.2f)
-                                            )
-                                        )
-                                    ),
-                                    shadowElevation = 10.dp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                        .testTag("lyrics_glowing_mini_controls")
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        // Mini progress track + timestamps
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(4.dp)
-                                                    .clip(CircleShape)
-                                                    .background(onBgColor.copy(alpha = 0.14f))
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(miniProgress.coerceIn(0f, 1f))
-                                                        .height(4.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            Brush.horizontalGradient(
-                                                                listOf(
-                                                                    primaryColor.copy(alpha = 0.78f),
-                                                                    primaryColor
-                                                                )
-                                                            )
-                                                        )
-                                                )
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = FormatUtils.formatMillis(playbackState.currentPositionMs),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = mutedInk
-                                                )
-                                                Text(
-                                                    text = FormatUtils.formatMillis(durationMs),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = mutedInk
-                                                )
-                                            }
-                                        }
-
-                                        // Mini Transport Controls with glowing Play/Pause halo
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceEvenly,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            IconButton(
-                                                onClick = onPlayPrevious,
-                                                modifier = Modifier.testTag("lyrics_mini_prev")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.SkipPrevious,
-                                                    contentDescription = "Previous song",
-                                                    tint = onBgColor,
-                                                    modifier = Modifier.size(30.dp)
-                                                )
-                                            }
-
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.size(64.dp)
-                                            ) {
-                                                // Animated glowing halo behind play/pause
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(62.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            Brush.radialGradient(
-                                                                listOf(
-                                                                    primaryColor.copy(alpha = liveGlowAlpha * 1.45f),
-                                                                    Color.Transparent
-                                                                )
-                                                            )
-                                                        )
-                                                )
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = primaryColor,
-                                                    modifier = Modifier
-                                                        .size(52.dp)
-                                                        .clip(CircleShape)
-                                                        .clickable(onClick = onTogglePlayPause)
-                                                        .testTag("lyrics_mini_play_pause")
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else AppIcons.PlayArrow,
-                                                            contentDescription = stringResource(R.string.cd_play_pause),
-                                                            tint = onPrimaryColor,
-                                                            modifier = Modifier.size(28.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            IconButton(
-                                                onClick = onPlayNext,
-                                                modifier = Modifier.testTag("lyrics_mini_next")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.SkipNext,
-                                                    contentDescription = "Next song",
-                                                    tint = onBgColor,
-                                                    modifier = Modifier.size(30.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        StyledLyricsScreen(
+                            media = media,
+                            hdArtworkUrl = hdArtworkUrl,
+                            playbackState = playbackState,
+                            lyricsData = lyricsData,
+                            isLoadingLyrics = isLoadingLyrics,
+                            palette = palette,
+                            onClose = { activeSubView = PlayerSubView.NONE },
+                            onOpenQueue = { activeSubView = PlayerSubView.QUEUE },
+                            onOpenMore = { showMoreSheet = true },
+                            onTogglePlayPause = onTogglePlayPause,
+                            onPlayPrevious = onPlayPrevious,
+                            onPlayNext = onPlayNext,
+                            onSeekTo = onSeekTo
+                        )
                     }
                 }
             }
@@ -1475,17 +1184,17 @@ private fun SpotifyNowPlayingScreen(
             add(
                 Triple(
                     Icons.Rounded.Fullscreen,
-                    if (playerStyle == PlayerStyle.EXPRESSIVE) {
-                        "Switch to Classic style"
-                    } else {
-                        "Switch to Expressive style"
+                    when (playerStyle) {
+                        PlayerStyle.EXPRESSIVE -> "Switch to Minimal style"
+                        PlayerStyle.MINIMAL -> "Switch to Classic style"
+                        PlayerStyle.CLASSIC -> "Switch to Expressive style"
                     }
                 ) {
                     showMoreSheet = false
-                    val next = if (playerStyle == PlayerStyle.EXPRESSIVE) {
-                        PlayerStyle.CLASSIC
-                    } else {
-                        PlayerStyle.EXPRESSIVE
+                    val next = when (playerStyle) {
+                        PlayerStyle.EXPRESSIVE -> PlayerStyle.MINIMAL
+                        PlayerStyle.MINIMAL -> PlayerStyle.CLASSIC
+                        PlayerStyle.CLASSIC -> PlayerStyle.EXPRESSIVE
                     }
                     onSelectPlayerStyle(next)
                 }

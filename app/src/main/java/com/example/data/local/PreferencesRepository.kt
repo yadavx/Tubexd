@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppPreferences
@@ -25,6 +26,8 @@ class PreferencesRepository(private val context: Context) {
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
+        val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
         val MUSIC_SEARCH_HISTORY = stringPreferencesKey("music_search_history")
     }
 
@@ -42,7 +45,9 @@ class PreferencesRepository(private val context: Context) {
             audioQuality = runCatching {
                 AudioQualityPreset.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQualityPreset.HIGH.name)
             }.getOrDefault(AudioQualityPreset.HIGH),
-            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true
+            embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true,
+            crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 12),
+            skipSilence = prefs[Keys.SKIP_SILENCE] ?: false
         )
     }
 
@@ -70,6 +75,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEmbedThumbnail(embed: Boolean) {
         context.dataStore.edit { it[Keys.EMBED_THUMBNAIL] = embed }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 12) }
+    }
+
+    suspend fun setSkipSilence(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
     }
 
     suspend fun addMusicSearchHistory(query: String) {

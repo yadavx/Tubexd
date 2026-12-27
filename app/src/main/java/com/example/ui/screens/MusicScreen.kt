@@ -43,10 +43,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -85,14 +87,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -116,13 +121,16 @@ import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtAccountInfo
 import com.example.ui.MusicUiState
 import com.example.ui.components.AppIcons
+import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.MusicHomeSkeleton
 import com.example.ui.components.MusicListSkeleton
+import com.example.ui.components.ThreeBarWaveAnimation
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
 import com.example.ui.theme.BrandFontFamily
 import com.example.ui.theme.PlaylistMaskShape
 import com.example.ui.theme.toHdArtworkUrl
+import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.pages.BrowseLink
@@ -153,6 +161,8 @@ fun MusicScreen(
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSelectSearchFilter: (SearchFilter) -> Unit,
+    onSelectSearchAll: () -> Unit = {},
+    onAddSongToPlaylist: (SongItem) -> Unit = {},
     onSubmitSearch: (String) -> Unit,
     onLoadMoreSearch: () -> Unit,
     onRemoveSearchHistory: (String) -> Unit = {},
@@ -284,6 +294,8 @@ fun MusicScreen(
                 onQueryChange = onSearchQueryChange,
                 onClearQuery = onClearSearch,
                 onSelectFilter = onSelectSearchFilter,
+                onSelectAll = onSelectSearchAll,
+                onAddSongToPlaylist = onAddSongToPlaylist,
                 onSubmit = onSubmitSearch,
                 onLoadMore = onLoadMoreSearch,
                 onRemoveHistory = onRemoveSearchHistory,
@@ -427,10 +439,41 @@ private fun MusicHomeView(
     var showAllListenAgain by remember { mutableStateOf(false) }
     val pullState = rememberPullToRefreshState()
 
+    val colorScheme = MaterialTheme.colorScheme
+    val isDarkTheme = bgColor.luminance() < 0.5f
+    val bottomBaseColor = if (isDarkTheme) Color.Black else Color.White
+    val topPrimaryTint = if (isDarkTheme) {
+        colorScheme.primaryContainer.copy(alpha = 0.85f)
+    } else {
+        colorScheme.primaryContainer.copy(alpha = 0.90f)
+    }
+    val topSecondaryTint = if (isDarkTheme) {
+        colorScheme.tertiary.copy(alpha = 0.22f)
+    } else {
+        colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgColor),
+            .drawBehind {
+                drawRect(bottomBaseColor)
+                drawRect(
+                    Brush.verticalGradient(
+                        0.0f to topPrimaryTint,
+                        0.26f to colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.52f),
+                        0.56f to bottomBaseColor.copy(alpha = 0.94f),
+                        1.0f to bottomBaseColor
+                    )
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(topSecondaryTint, Color.Transparent),
+                        center = Offset(x = size.width * 0.86f, y = size.height * 0.08f),
+                        radius = maxOf(size.width, size.height) * 0.58f
+                    )
+                )
+            },
         contentAlignment = Alignment.TopCenter
     ) {
         PullToRefreshBox(
@@ -682,40 +725,20 @@ private fun MusicHomeView(
         }
         }
 
-        // Full liquid glass frosted header extending edge-to-edge from top through tag chips
-        val glassTopAlpha = if (isHeaderCollapsed) 0.78f else 0.64f
-        val glassMidAlpha = if (isHeaderCollapsed) 0.68f else 0.50f
-        val glassBottomAlpha = if (isHeaderCollapsed) 0.48f else 0.24f
-        val glassSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+        // Clean minimal header without liquid glass blur or sheen
+        val headerBgColor = if (isHeaderCollapsed) {
+            colorScheme.background.copy(alpha = 0.96f)
+        } else {
+            Color.Transparent
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to glassSurface.copy(alpha = glassTopAlpha),
-                        0.55f to bgColor.copy(alpha = glassMidAlpha),
-                        0.88f to bgColor.copy(alpha = glassBottomAlpha),
-                        1.0f to Color.Transparent
-                    )
-                )
+                .background(headerBgColor)
                 .padding(bottom = 10.dp)
-                .testTag("home_glass_header"),
+                .testTag("home_header"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1113,6 +1136,8 @@ private fun MusicSearchView(
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
     onSelectFilter: (SearchFilter) -> Unit,
+    onSelectAll: () -> Unit,
+    onAddSongToPlaylist: (SongItem) -> Unit,
     onSubmit: (String) -> Unit,
     onLoadMore: () -> Unit,
     onRemoveHistory: (String) -> Unit,
@@ -1236,8 +1261,34 @@ private fun MusicSearchView(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item(key = "filter_all") {
+                val selected = state.isAllSearchSelected
+                Surface(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectAll() }
+                        .testTag("music_filter_all"),
+                    color = Color.Transparent
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "All",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
             items(MusicSearchFilterTabs, key = { it.first.name }) { (filter, label) ->
-                val selected = state.searchFilter == filter
+                val selected = !state.isAllSearchSelected && state.searchFilter == filter
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
@@ -1517,32 +1568,236 @@ private fun MusicSearchView(
                 }
             }
 
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp),
-                contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 18.dp)
-            ) {
-                itemsIndexed(
-                    items = state.searchResults,
-                    key = { idx, item -> "ms_${idx}_${item.id}" }
-                ) { _, item ->
-                    MusicGenericRow(
-                        item = item,
-                        onClick = { onItemClick(item, siblingSongs) },
-                        onSongMore = onSongMore
-                    )
+            else -> {
+                val showTopSong = state.isAllSearchSelected || state.searchFilter == SearchFilter.SONGS
+                val topSong = if (showTopSong) state.searchResults.firstOrNull { it is SongItem } as? SongItem else null
+                val remainingItems = if (topSong != null) {
+                    state.searchResults.filterNot { it.id == topSong.id && it is SongItem }
+                } else {
+                    state.searchResults
                 }
-                if (state.isLoadingMoreSearch) {
-                    item {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp),
+                    contentPadding = PaddingValues(
+                        top = 10.dp,
+                        bottom = bottomContentPadding.calculateBottomPadding() + 18.dp
+                    )
+                ) {
+                    if (topSong != null) {
+                        item(key = "top_song_${topSong.id}") {
+                            SearchTopSongCard(
+                                song = topSong,
+                                onPlay = { onItemClick(topSong, siblingSongs) },
+                                onAdd = { onAddSongToPlaylist(topSong) },
+                                onMore = { onSongMore(topSong) },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                    itemsIndexed(
+                        items = remainingItems,
+                        key = { idx, item -> "ms_${idx}_${item.id}" }
+                    ) { _, item ->
+                        MusicGenericRow(
+                            item = item,
+                            onClick = { onItemClick(item, siblingSongs) },
+                            onSongMore = onSongMore
+                        )
+                    }
+                    if (state.isLoadingMoreSearch) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchTopSongCard(
+    song: SongItem,
+    onPlay: () -> Unit,
+    onAdd: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    val isActive = nowPlaying.matches(id = song.id)
+    val cardBg = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val onCard = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = cardBg,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onPlay)
+            .testTag("search_top_song_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MusicArtwork(
+                        url = song.thumbnail,
+                        contentDescription = song.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (isActive) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.48f)),
                             contentAlignment = Alignment.Center
-                        ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+                        ) {
+                            ThreeBarWaveAnimation(
+                                isPlaying = nowPlaying.isPlaying,
+                                color = Color.White,
+                                maxHeight = 20.dp
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isActive && nowPlaying.isPlaying) "NOW PLAYING" else "TOP SONG",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = onCard,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+                    val dur = song.durationSeconds?.let { FormatUtils.formatDuration(it.toLong()) }.orEmpty()
+                    val sub = listOfNotNull(artistText, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isActive) {
+                    ThreeBarWaveAnimation(
+                        isPlaying = nowPlaying.isPlaying,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxHeight = 16.dp
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = onPlay,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("search_top_song_play_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isActive && nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isActive && nowPlaying.isPlaying) "Playing" else "Play top song",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isActive && nowPlaying.isPlaying) "Playing" else "Play",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onAdd,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("search_top_song_add_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add to playlist",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onMore,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("search_top_song_more_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = AppIcons.MoreVert,
+                            contentDescription = "More song options",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

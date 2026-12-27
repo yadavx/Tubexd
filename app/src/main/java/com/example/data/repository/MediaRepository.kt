@@ -205,6 +205,10 @@ class MediaRepository(
 
     suspend fun setEmbedThumbnail(embed: Boolean) = preferencesRepository.setEmbedThumbnail(embed)
 
+    suspend fun setCrossfadeSeconds(seconds: Int) = preferencesRepository.setCrossfadeSeconds(seconds)
+
+    suspend fun setSkipSilence(enabled: Boolean) = preferencesRepository.setSkipSilence(enabled)
+
     val musicSearchHistoryFlow: Flow<List<String>> = preferencesRepository.musicSearchHistoryFlow
 
     suspend fun addMusicSearchHistory(query: String) = preferencesRepository.addMusicSearchHistory(query)

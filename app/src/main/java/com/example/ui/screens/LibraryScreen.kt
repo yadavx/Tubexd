@@ -39,6 +39,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Shuffle
@@ -56,6 +59,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +78,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadEntity
@@ -82,6 +91,8 @@ import com.example.data.model.StreamMetadata
 import com.example.ui.DownloadFilter
 import com.example.ui.components.CreatePlaylistDialog
 import com.example.ui.components.EmptyVaultCard
+import com.example.ui.components.LocalNowPlayingTrackState
+import com.example.ui.components.ThreeBarWaveAnimation
 import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
 
@@ -142,12 +153,35 @@ fun LibraryScreen(
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onGoDiscover: () -> Unit,
+    onPlayDeviceAudioQueue: (List<StreamMetadata>, Int, Boolean) -> Unit = { _, _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var openPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<UserPlaylist?>(null) }
+    var hasLocalAudioPerm by remember { mutableStateOf(hasDeviceAudioPermission(context)) }
+    var localDeviceCount by remember { mutableStateOf<Int?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = hasDeviceAudioPermission(context)
+                hasLocalAudioPerm = granted
+                if (!granted) localDeviceCount = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(hasLocalAudioPerm) {
+        if (hasLocalAudioPerm && localDeviceCount == null) {
+            localDeviceCount = queryDeviceAudioCount(context)
+        }
+    }
 
     val activePlaylist = remember(playlists, openPlaylistId) {
         playlists.firstOrNull { it.id == openPlaylistId }
@@ -322,6 +356,127 @@ fun LibraryScreen(
                         )
                     }
                 }
+                val isLocalSelected = selectedTab == 4
+                Surface(
+                    onClick = {
+                        openPlaylistId = null
+                        onSelectTab(4)
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (isLocalSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("library_tab_local_device")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isLocalSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhoneAndroid,
+                                    contentDescription = null,
+                                    tint = if (isLocalSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local Device",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isLocalSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                            val localSubtitle = when {
+                                !hasLocalAudioPerm -> "Allow audio access to browse songs"
+                                localDeviceCount == 1 -> "1 song on device"
+                                localDeviceCount != null -> "$localDeviceCount songs on device"
+                                else -> "Songs stored on this phone"
+                            }
+                            Text(
+                                text = localSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isLocalSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        if (!hasLocalAudioPerm) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isLocalSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LockOpen,
+                                        contentDescription = null,
+                                        tint = if (isLocalSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Allow",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isLocalSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = if (isLocalSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -382,6 +537,12 @@ fun LibraryScreen(
                         )
                     }
                 }
+
+                4 -> LocalDeviceSongsView(
+                    bottomContentPadding = bottomContentPadding,
+                    onTracksLoaded = { localDeviceCount = it },
+                    onPlayTrack = onPlayDeviceAudioQueue
+                )
 
                 else -> {
                     val isBookmarks = tab == 1
@@ -812,10 +973,16 @@ private fun UserPlaylistDetailView(
                     items = playlist.songs,
                     key = { idx, song -> "${idx}_${song.id}_${song.sourceUrl.hashCode()}" }
                 ) { idx, song ->
+                    val nowPlaying = LocalNowPlayingTrackState.current
+                    val isActive = nowPlaying.matches(id = song.id, filePath = song.localFilePath)
                     val shape = libraryGroupedShape(idx, playlist.songs.size)
                     Surface(
                         shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
@@ -846,23 +1013,53 @@ private fun UserPlaylistDetailView(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                if (isActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.48f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ThreeBarWaveAnimation(
+                                            isPlaying = nowPlaying.isPlaying,
+                                            color = Color.White,
+                                            maxHeight = 16.dp
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = song.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = song.uploader,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isActive) {
+                                ThreeBarWaveAnimation(
+                                    isPlaying = nowPlaying.isPlaying,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxHeight = 14.dp,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
                                 )
                             }
                             IconButton(onClick = { onRemoveSong(song.id) }) {
@@ -997,13 +1194,20 @@ private fun LibraryItemRow(
         (item.lastPositionMs.toFloat() / (item.durationSec * 1000f)).coerceIn(0f, 1f)
     } else 0f
 
+    val nowPlaying = LocalNowPlayingTrackState.current
+    val isActive = nowPlaying.matches(id = item.videoId, filePath = item.videoUrl)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .clickable(onClick = onPlay)
             .testTag("library_item_row"),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
         shape = shape
     ) {
         Row(
@@ -1031,6 +1235,20 @@ private fun LibraryItemRow(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.48f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ThreeBarWaveAnimation(
+                            isPlaying = nowPlaying.isPlaying,
+                            color = Color.White,
+                            maxHeight = 16.dp
+                        )
+                    }
+                }
                 if (resumeFraction > 0.02f) {
                     LinearProgressIndicator(
                         progress = { resumeFraction },
@@ -1048,8 +1266,12 @@ private fun LibraryItemRow(
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1057,9 +1279,21 @@ private fun LibraryItemRow(
                 Text(
                     text = "${item.uploader} · ${FormatUtils.formatRelativeTime(item.watchedAt)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isActive) {
+                ThreeBarWaveAnimation(
+                    isPlaying = nowPlaying.isPlaying,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxHeight = 14.dp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
             IconButton(onClick = onRemove) {

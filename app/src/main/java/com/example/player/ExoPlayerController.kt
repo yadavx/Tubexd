@@ -115,6 +115,19 @@ class ExoPlayerController(context: Context) {
     }
 
     fun playLocalFile(filePath: String, startPositionMs: Long = 0L): Boolean {
+        if (filePath.startsWith("content://")) {
+            val uri = Uri.parse(filePath)
+            _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+            if (startPositionMs > 0L) {
+                exoPlayer.seekTo(startPositionMs)
+            }
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            return true
+        }
         val file = File(filePath)
         var validationError: String? = null
         playLocalSong(
@@ -194,10 +207,36 @@ class ExoPlayerController(context: Context) {
         _state.value = _state.value.copy(playbackSpeed = speed)
     }
 
+    @Volatile
+    private var crossfadeSeconds: Int = 0
+
+    fun setSkipSilenceEnabled(enabled: Boolean) {
+        runCatching { exoPlayer.skipSilenceEnabled = enabled }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        crossfadeSeconds = seconds.coerceIn(0, 12)
+        if (crossfadeSeconds == 0) {
+            exoPlayer.volume = 1f
+        }
+    }
+
     fun syncProgress() {
         val duration = exoPlayer.duration.coerceAtLeast(0L)
         val position = exoPlayer.currentPosition.coerceAtLeast(0L)
         val buffered = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+        val fadeMs = crossfadeSeconds * 1000L
+        if (fadeMs > 0L && duration > fadeMs * 2L && exoPlayer.isPlaying) {
+            val fadeIn = (position.toFloat() / fadeMs.toFloat()).coerceIn(0.15f, 1f)
+            val remainingMs = (duration - position).coerceAtLeast(0L)
+            val fadeOut = (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.08f, 1f)
+            val targetVol = minOf(fadeIn, fadeOut)
+            if (kotlin.math.abs(exoPlayer.volume - targetVol) > 0.02f) {
+                exoPlayer.volume = targetVol
+            }
+        } else if (exoPlayer.volume < 0.99f && fadeMs == 0L) {
+            exoPlayer.volume = 1f
+        }
         _state.value = _state.value.copy(
             currentPositionMs = position,
             durationMs = duration,

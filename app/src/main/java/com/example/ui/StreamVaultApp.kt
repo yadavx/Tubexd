@@ -99,8 +99,10 @@ import com.example.engine.fetchAndParseAccountInfo
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.AppIcons
 import com.example.ui.components.DownloadOptionsSheet
+import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.NowPlayingTrackState
 import com.example.ui.components.SongDownloadController
 import com.example.ui.screens.AuthChoiceScreen
 import com.example.ui.screens.LibraryScreen
@@ -234,7 +236,22 @@ fun StreamVaultApp(
         viewModel.selectDestination(AppDestination.HOME)
     }
 
-    CompositionLocalProvider(LocalSongDownloadController provides songDownloadController) {
+    val nowPlayingTrackState = remember(
+        uiState.activeMedia?.id,
+        uiState.activeMedia?.localFilePath,
+        playbackState.isPlaying
+    ) {
+        NowPlayingTrackState(
+            mediaId = uiState.activeMedia?.id,
+            localFilePath = uiState.activeMedia?.localFilePath,
+            isPlaying = playbackState.isPlaying
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalSongDownloadController provides songDownloadController,
+        LocalNowPlayingTrackState provides nowPlayingTrackState
+    ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
             val inOnboarding = onboardingStep != OnboardingStep.DONE
@@ -348,11 +365,23 @@ fun StreamVaultApp(
                                 onSearchQueryChange = viewModel::updateMusicSearchQuery,
                                 onClearSearch = viewModel::clearMusicSearch,
                                 onSelectSearchFilter = viewModel::selectMusicSearchFilter,
+                                onSelectSearchAll = viewModel::selectMusicSearchAll,
+                                onAddSongToPlaylist = { song ->
+                                    miniPlayerPlaylistTarget = StreamMetadata(
+                                        id = song.id,
+                                        sourceUrl = "https://music.youtube.com/watch?v=${song.id}",
+                                        title = song.title,
+                                        uploader = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+                                        thumbnailUrl = song.thumbnail,
+                                        durationSec = song.durationSeconds?.toLong() ?: 0L,
+                                        isAudioOnly = true
+                                    )
+                                },
                                 onSubmitSearch = { viewModel.submitMusicSearch(it) },
                                 onRemoveSearchHistory = viewModel::removeMusicSearchHistoryItem,
                                 onClearSearchHistory = viewModel::clearMusicSearchHistory,
                                 onLoadMoreSearch = viewModel::loadMoreMusicSearch,
-                                onPlaySong = { song, queue -> viewModel.playMusicSong(song, queue) },
+                                onPlaySong = { song, _ -> viewModel.startRadioFromSong(song) },
                                 onStartRadio = viewModel::startRadioFromSong,
                                 onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
                                 onOpenAlbum = viewModel::openAlbum,
@@ -381,22 +410,19 @@ fun StreamVaultApp(
                                 },
                                 onDownloadSongs = viewModel::downloadSongList,
                                 onSaveCollectionAsPlaylist = viewModel::saveSongsAsPlaylist,
-                                onPlayHistory = { hist, queue ->
-                                    viewModel.playHistoryItem(
-                                        item = hist,
-                                        queue = queue.map { h ->
-                                            StreamMetadata(
-                                                id = h.videoId,
-                                                sourceUrl = h.videoUrl,
-                                                title = h.title,
-                                                uploader = h.uploader,
-                                                thumbnailUrl = h.thumbnailUrl,
-                                                durationSec = h.durationSec,
-                                                viewCount = h.viewCount,
-                                                description = h.description,
-                                                isAudioOnly = true
-                                            )
-                                        }
+                                onPlayHistory = { hist, _ ->
+                                    viewModel.playRelatedWithRadio(
+                                        StreamMetadata(
+                                            id = hist.videoId,
+                                            sourceUrl = hist.videoUrl,
+                                            title = hist.title,
+                                            uploader = hist.uploader,
+                                            thumbnailUrl = hist.thumbnailUrl,
+                                            durationSec = hist.durationSec,
+                                            viewCount = hist.viewCount,
+                                            description = hist.description,
+                                            isAudioOnly = true
+                                        )
                                     )
                                 },
                                 onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
@@ -436,6 +462,7 @@ fun StreamVaultApp(
                                 onRemoveHistory = viewModel::removeHistoryItem,
                                 onClearHistory = viewModel::clearHistory,
                                 onGoDiscover = { viewModel.selectDestination(AppDestination.HOME) },
+                                onPlayDeviceAudioQueue = viewModel::playDeviceAudioQueue,
                                 onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
                             )
 
@@ -448,6 +475,11 @@ fun StreamVaultApp(
                                 onSelectPlayerStyle = viewModel::setPlayerStyle,
                                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                                 onSelectAudioQuality = viewModel::setAudioQuality,
+                                autoPlayNext = uiState.autoPlayNext,
+                                onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
+                                onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                                onToggleSkipSilence = viewModel::setSkipSilence,
+                                onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
                                 onOpenYouTubeLogin = {
                                     loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
                                     loginCompletesOnboarding = false

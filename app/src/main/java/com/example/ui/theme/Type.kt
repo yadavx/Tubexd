@@ -8,21 +8,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Bundled Google Font: Plus Jakarta Sans (display*, headline*, titleLarge — Song Titles & Album Headers)
+// Uploaded Google Font: Google Sans (display*, headline*, titleLarge, wordmark)
 val DisplayFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
+    Font(R.font.google_sans_regular, FontWeight.Normal),
+    Font(R.font.google_sans_medium, FontWeight.Medium),
+    Font(R.font.google_sans_medium, FontWeight.SemiBold),
+    Font(R.font.google_sans_bold, FontWeight.Bold),
+    Font(R.font.google_sans_bold, FontWeight.ExtraBold)
 )
 
-// Kept as alias so existing brand wordmark imports continue to use Plus Jakarta Sans
+// Kept as alias so existing brand wordmark imports continue to use Google Sans
 val BrandFontFamily: FontFamily = DisplayFontFamily
 
-// Bundled Google Font: Inter (titleMedium, body*, labelLarge — Artist names, lists, lyrics)
+// Uploaded Google Font: Google Sans (titleMedium, body*, labelLarge — Artist names, lists, lyrics)
 val BodyFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold)
+    Font(R.font.google_sans_regular, FontWeight.Normal),
+    Font(R.font.google_sans_medium, FontWeight.Medium),
+    Font(R.font.google_sans_bold, FontWeight.SemiBold),
+    Font(R.font.google_sans_bold, FontWeight.Bold)
 )
 
 // Bundled Google Font: JetBrains Mono (timestamps, durations, bitrates with steady tabular numerals)
