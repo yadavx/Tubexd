@@ -8,52 +8,54 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Google Font Plus Jakarta Sans — bold geometric brand wordmark & display
-val BrandFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Light),
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+// Bundled Google Font: Plus Jakarta Sans (display*, headline*, titleLarge — Song Titles & Album Headers)
+val DisplayFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
     Font(R.font.plus_jakarta_sans, FontWeight.Bold),
     Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
 )
 
-// Uploaded Fredoka Condensed — expressive headlines & section headers
-val DisplayFontFamily = FontFamily(
-    Font(R.font.fredoka_light, FontWeight.Light),
-    Font(R.font.fredoka_regular, FontWeight.Normal),
-    Font(R.font.fredoka_medium, FontWeight.Medium),
-    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
-    Font(R.font.fredoka_bold, FontWeight.Bold)
+// Kept as alias so existing brand wordmark imports continue to use Plus Jakarta Sans
+val BrandFontFamily: FontFamily = DisplayFontFamily
+
+// Bundled Google Font: Inter (titleMedium, body*, labelLarge — Artist names, lists, lyrics)
+val BodyFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold)
 )
 
-// Uploaded Fredoka Condensed — crisp rounded body copy & UI labels
-val BodyFontFamily = FontFamily(
-    Font(R.font.fredoka_light, FontWeight.Light),
-    Font(R.font.fredoka_regular, FontWeight.Normal),
-    Font(R.font.fredoka_medium, FontWeight.Medium),
-    Font(R.font.fredoka_semibold, FontWeight.SemiBold),
-    Font(R.font.fredoka_bold, FontWeight.Bold)
+// Bundled Google Font: JetBrains Mono (timestamps, durations, bitrates with steady tabular numerals)
+val MonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium)
 )
 
 val StreamVaultTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = BrandFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 40.sp,
         lineHeight = 46.sp,
         letterSpacing = (-1.2).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = BrandFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
         lineHeight = 40.sp,
         letterSpacing = (-1.0).sp
     ),
-    headlineLarge = TextStyle(
+    displaySmall = TextStyle(
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.75).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
         letterSpacing = (-0.6).sp
@@ -61,9 +63,9 @@ val StreamVaultTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.4).sp
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = DisplayFontFamily,
@@ -76,8 +78,8 @@ val StreamVaultTypography = Typography(
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 26.sp,
+        letterSpacing = (-0.25).sp
     ),
     titleMedium = TextStyle(
         fontFamily = BodyFontFamily,
@@ -88,7 +90,7 @@ val StreamVaultTypography = Typography(
     ),
     titleSmall = TextStyle(
         fontFamily = BodyFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 19.sp,
         letterSpacing = 0.1.sp
@@ -103,8 +105,8 @@ val StreamVaultTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         letterSpacing = 0.15.sp
     ),
     bodySmall = TextStyle(
@@ -122,17 +124,18 @@ val StreamVaultTypography = Typography(
         letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = BodyFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.25.sp
+        fontFamily = MonoFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = MonoFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 10.5.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.35.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum"
     )
 )

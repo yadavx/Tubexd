@@ -466,14 +466,12 @@ internal fun ExpressiveCookieNowPlayingContent(
                 ) {
                     Text(
                         text = FormatUtils.formatMillis(shownPositionMs),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.labelMedium,
                         color = mutedInk
                     )
                     Text(
                         text = FormatUtils.formatMillis(durationMs),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.labelMedium,
                         color = mutedInk
                     )
                 }
