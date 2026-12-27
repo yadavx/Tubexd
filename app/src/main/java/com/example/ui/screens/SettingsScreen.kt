@@ -124,6 +124,7 @@ fun SettingsScreen(
     completedDownloadsCount: Int = 0,
     bottomContentPadding: PaddingValues,
     onSelectTheme: (ThemeMode) -> Unit,
+    onSelectPlayerStyle: (com.example.data.model.PlayerStyle) -> Unit = {},
     onSelectVideoQuality: (VideoQualityPreset) -> Unit,
     onSelectAudioQuality: (AudioQualityPreset) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
@@ -462,6 +463,75 @@ fun SettingsScreen(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = mode.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            androidx.compose.material3.HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Now Playing Style",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Choose Expressive cookie art or Classic player",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val styles = com.example.data.model.PlayerStyle.entries
+                                styles.forEachIndexed { idx, style ->
+                                    val selected = preferences.playerStyle == style
+                                    val segShape = when (idx) {
+                                        0 -> RoundedCornerShape(
+                                            topStart = 50.dp,
+                                            bottomStart = 50.dp,
+                                            topEnd = 8.dp,
+                                            bottomEnd = 8.dp
+                                        )
+                                        styles.lastIndex -> RoundedCornerShape(
+                                            topStart = 8.dp,
+                                            bottomStart = 8.dp,
+                                            topEnd = 50.dp,
+                                            bottomEnd = 50.dp
+                                        )
+                                        else -> RoundedCornerShape(8.dp)
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(if (selected) CircleShape else segShape)
+                                            .clickable { onSelectPlayerStyle(style) }
+                                            .testTag("player_style_chip_${style.name.lowercase()}"),
+                                        shape = if (selected) CircleShape else segShape,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = style.label,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                 color = if (selected) {

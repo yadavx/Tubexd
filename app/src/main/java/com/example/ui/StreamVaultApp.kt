@@ -129,6 +129,7 @@ fun StreamVaultApp(
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -444,6 +445,7 @@ fun StreamVaultApp(
                                 completedDownloadsCount = downloads.count { it.status == DownloadStatus.COMPLETED.name } + uiState.diskFiles.size,
                                 bottomContentPadding = bottomPad,
                                 onSelectTheme = viewModel::setThemeMode,
+                                onSelectPlayerStyle = viewModel::setPlayerStyle,
                                 onSelectVideoQuality = viewModel::setDefaultVideoQuality,
                                 onSelectAudioQuality = viewModel::setAudioQuality,
                                 onOpenYouTubeLogin = {
@@ -560,6 +562,10 @@ fun StreamVaultApp(
                         onCreatePlaylistWithSong = { name, song -> viewModel.createPlaylist(name, song) },
                         equalizerState = equalizerState,
                         audioQualityLabel = "${preferences.audioQuality.label} (${preferences.audioQuality.badge})",
+                        playerStyle = preferences.playerStyle,
+                        sleepTimerRemainingSec = sleepTimerRemainingSec,
+                        onSelectPlayerStyle = viewModel::setPlayerStyle,
+                        onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
                         onToggleEqEnabled = viewModel::setEqualizerEnabled,
                         onSelectEqPreset = viewModel::applyEqualizerPreset,
                         onEqBandLevelChange = viewModel::setEqualizerBandLevel

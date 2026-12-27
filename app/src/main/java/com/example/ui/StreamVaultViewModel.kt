@@ -217,6 +217,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     val userPlaylists: StateFlow<List<UserPlaylist>> = userPlaylistsStore.playlists
     val equalizerState: StateFlow<EqualizerState> = equalizerController.state
 
+    private var sleepTimerJob: Job? = null
+    private val _sleepTimerRemainingSec = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingSec: StateFlow<Long?> = _sleepTimerRemainingSec.asStateFlow()
+
     private val _uiState = MutableStateFlow(StreamVaultUiState())
     val uiState: StateFlow<StreamVaultUiState> = _uiState.asStateFlow()
 
@@ -2007,6 +2011,34 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun setPlayerStyle(style: com.example.data.model.PlayerStyle) {
+        viewModelScope.launch { repository.setPlayerStyle(style) }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _sleepTimerRemainingSec.value = null
+            _events.tryEmit("Sleep timer turned off")
+            return
+        }
+        val totalSeconds = minutes * 60L
+        _sleepTimerRemainingSec.value = totalSeconds
+        _events.tryEmit("Sleep timer set for $minutes min")
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0L) {
+                delay(1000L)
+                remaining -= 1L
+                _sleepTimerRemainingSec.value = remaining
+            }
+            _sleepTimerRemainingSec.value = null
+            playerController.pause()
+            _events.tryEmit("Sleep timer paused playback")
+        }
     }
 
     fun cycleThemeQuick() {

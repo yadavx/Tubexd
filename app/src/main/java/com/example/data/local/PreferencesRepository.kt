@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppPreferences
 import com.example.data.model.AudioQualityPreset
+import com.example.data.model.PlayerStyle
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,7 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val PLAYER_STYLE = stringPreferencesKey("player_style")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
@@ -31,6 +33,9 @@ class PreferencesRepository(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
+            playerStyle = runCatching {
+                PlayerStyle.valueOf(prefs[Keys.PLAYER_STYLE] ?: PlayerStyle.EXPRESSIVE.name)
+            }.getOrDefault(PlayerStyle.EXPRESSIVE),
             defaultVideoQuality = runCatching {
                 VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.HD_720.name)
             }.getOrDefault(VideoQualityPreset.HD_720),
@@ -49,6 +54,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setPlayerStyle(style: PlayerStyle) {
+        context.dataStore.edit { it[Keys.PLAYER_STYLE] = style.name }
     }
 
     suspend fun setVideoQuality(preset: VideoQualityPreset) {

@@ -22,6 +22,11 @@ enum class ThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+enum class PlayerStyle(val label: String) {
+    EXPRESSIVE("Expressive"),
+    CLASSIC("Classic")
+}
+
 enum class RepeatMode {
     OFF,
     ALL,
@@ -73,6 +78,7 @@ data class StreamMetadata(
 
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val playerStyle: PlayerStyle = PlayerStyle.EXPRESSIVE,
     val defaultVideoQuality: VideoQualityPreset = VideoQualityPreset.HD_720,
     val audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
     val embedThumbnail: Boolean = true

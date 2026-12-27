@@ -139,6 +139,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.UserPlaylist
+import com.example.data.model.PlayerStyle
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
@@ -209,6 +210,10 @@ fun PlayerOverlay(
     onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit = { _, _ -> },
     equalizerState: EqualizerState = EqualizerState(),
     audioQualityLabel: String = "High (MAX)",
+    playerStyle: PlayerStyle = PlayerStyle.EXPRESSIVE,
+    sleepTimerRemainingSec: Long? = null,
+    onSelectPlayerStyle: (PlayerStyle) -> Unit = {},
+    onSetSleepTimerMinutes: (Int?) -> Unit = {},
     onToggleEqEnabled: (Boolean) -> Unit = {},
     onSelectEqPreset: (EqPreset) -> Unit = {},
     onEqBandLevelChange: (Short, Short) -> Unit = { _, _ -> },
@@ -256,6 +261,10 @@ fun PlayerOverlay(
         onCreatePlaylistWithSong = onCreatePlaylistWithSong,
         equalizerState = equalizerState,
         audioQualityLabel = audioQualityLabel,
+        playerStyle = playerStyle,
+        sleepTimerRemainingSec = sleepTimerRemainingSec,
+        onSelectPlayerStyle = onSelectPlayerStyle,
+        onSetSleepTimerMinutes = onSetSleepTimerMinutes,
         onToggleEqEnabled = onToggleEqEnabled,
         onSelectEqPreset = onSelectEqPreset,
         onEqBandLevelChange = onEqBandLevelChange,
@@ -313,6 +322,10 @@ private fun SpotifyNowPlayingScreen(
     onCreatePlaylistWithSong: (String, StreamMetadata) -> Unit,
     equalizerState: EqualizerState,
     audioQualityLabel: String,
+    playerStyle: PlayerStyle,
+    sleepTimerRemainingSec: Long?,
+    onSelectPlayerStyle: (PlayerStyle) -> Unit,
+    onSetSleepTimerMinutes: (Int?) -> Unit,
     onToggleEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (EqPreset) -> Unit,
     onEqBandLevelChange: (Short, Short) -> Unit,
@@ -324,6 +337,7 @@ private fun SpotifyNowPlayingScreen(
     var showMoreSheet by remember { mutableStateOf(false) }
     var showSongInfoSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var playlistPickerTarget by remember { mutableStateOf<StreamMetadata?>(null) }
 
     val activeOutput by remember(context) {
@@ -339,6 +353,7 @@ private fun SpotifyNowPlayingScreen(
     BackHandler {
         when {
             playlistPickerTarget != null -> playlistPickerTarget = null
+            showSleepTimerSheet -> showSleepTimerSheet = false
             showEqualizerSheet -> showEqualizerSheet = false
             showSongInfoSheet -> showSongInfoSheet = false
             showMoreSheet -> showMoreSheet = false
@@ -407,6 +422,37 @@ private fun SpotifyNowPlayingScreen(
             ) { subView ->
                 when (subView) {
                     PlayerSubView.NONE -> {
+                    if (playerStyle == PlayerStyle.EXPRESSIVE) {
+                        ExpressiveCookieNowPlayingContent(
+                            media = media,
+                            hdArtworkUrl = hdArtworkUrl,
+                            playbackState = playbackState,
+                            isResolvingStream = isResolvingStream,
+                            isBookmarked = isBookmarked,
+                            isShuffleEnabled = isShuffleEnabled,
+                            repeatMode = repeatMode,
+                            palette = palette,
+                            sleepTimerRemainingSec = sleepTimerRemainingSec,
+                            onMinimize = onMinimize,
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
+                            onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
+                            onOpenMore = { showMoreSheet = true },
+                            onOpenQueue = { activeSubView = PlayerSubView.QUEUE },
+                            onOpenArtist = {
+                                if (onChannelClick != null && media.uploader.isNotBlank()) {
+                                    onChannelClick()
+                                }
+                            },
+                            onTogglePlayPause = onTogglePlayPause,
+                            onPlayNext = onPlayNext,
+                            onPlayPrevious = onPlayPrevious,
+                            onSeekTo = onSeekTo,
+                            onToggleShuffle = onToggleShuffle,
+                            onCycleRepeatMode = onCycleRepeatMode,
+                            onToggleBookmark = onToggleBookmark,
+                            onAddToPlaylist = { playlistPickerTarget = media }
+                        )
+                    } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1010,6 +1056,7 @@ private fun SpotifyNowPlayingScreen(
                         }
                     }
                     }
+                    }
 
                     PlayerSubView.QUEUE -> {
                         // Dedicated Up Next Queue Screen (Song list only, no Lyrics tab switcher)
@@ -1427,6 +1474,24 @@ private fun SpotifyNowPlayingScreen(
             )
             add(
                 Triple(
+                    Icons.Rounded.Fullscreen,
+                    if (playerStyle == PlayerStyle.EXPRESSIVE) {
+                        "Switch to Classic style"
+                    } else {
+                        "Switch to Expressive style"
+                    }
+                ) {
+                    showMoreSheet = false
+                    val next = if (playerStyle == PlayerStyle.EXPRESSIVE) {
+                        PlayerStyle.CLASSIC
+                    } else {
+                        PlayerStyle.EXPRESSIVE
+                    }
+                    onSelectPlayerStyle(next)
+                }
+            )
+            add(
+                Triple(
                     Icons.Rounded.Info,
                     "Song Info"
                 ) {
@@ -1806,6 +1871,15 @@ private fun SpotifyNowPlayingScreen(
             onAddToPlaylist = onAddSongToPlaylist,
             onCreatePlaylistWithSong = onCreatePlaylistWithSong,
             onDismiss = { playlistPickerTarget = null }
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        SleepTimerSheet(
+            remainingSec = sleepTimerRemainingSec,
+            palette = palette,
+            onSelectMinutes = onSetSleepTimerMinutes,
+            onDismiss = { showSleepTimerSheet = false }
         )
     }
 }

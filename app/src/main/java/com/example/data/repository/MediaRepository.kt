@@ -17,6 +17,7 @@ import com.example.data.model.DownloadRequestConfig
 import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
 import com.example.data.model.LocalMediaFile
+import com.example.data.model.PlayerStyle
 import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
@@ -193,6 +194,8 @@ class MediaRepository(
     }
 
     suspend fun setThemeMode(mode: ThemeMode) = preferencesRepository.setThemeMode(mode)
+
+    suspend fun setPlayerStyle(style: PlayerStyle) = preferencesRepository.setPlayerStyle(style)
 
     suspend fun setDefaultVideoQuality(preset: VideoQualityPreset) =
         preferencesRepository.setVideoQuality(preset)

@@ -122,167 +122,38 @@ private fun onboardingGroupShape(index: Int, count: Int): RoundedCornerShape {
 }
 
 /**
- * Stylish Material 3 Expressive loading splash screen for AS MUSIC.
+ * Minimal launch splash showing only the centered AS MUSIC app icon.
  */
 @Composable
 fun SplashScreen(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var progress by remember { mutableFloatStateOf(0f) }
-    val infinite = rememberInfiniteTransition(label = "splash_wave")
-    val bar1 by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b1"
-    )
-    val bar2 by infinite.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(tween(430, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b2"
-    )
-    val bar3 by infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b3"
-    )
-    val bar4 by infinite.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(490, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b4"
-    )
-    val bar5 by infinite.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "b5"
-    )
-    val pulseScale by infinite.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
-
     LaunchedEffect(Unit) {
-        val steps = 28
-        for (i in 1..steps) {
-            progress = i / steps.toFloat()
-            delay(38L)
-        }
-        delay(160L)
+        delay(550L)
         onFinished()
     }
-
-    val primary = MaterialTheme.colorScheme.primary
-    val bg = MaterialTheme.colorScheme.background
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bg)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .testTag("splash_screen")
+            .testTag("splash_screen"),
+        contentAlignment = Alignment.Center
     ) {
-        // Subtle ambient center glow
-        Box(
-            modifier = Modifier
-                .size(280.dp)
-                .align(Alignment.Center)
-                .scale(pulseScale)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primary.copy(alpha = 0.20f),
-                            primary.copy(alpha = 0.05f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shadowElevation = 8.dp,
+            modifier = Modifier.size(104.dp)
         ) {
-            // Animated M3 Expressive equalizer emblem
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                tonalElevation = 6.dp,
-                modifier = Modifier.size(92.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val heights = listOf(bar1, bar2, bar3, bar4, bar5)
-                    heights.forEach { factor ->
-                        Box(
-                            modifier = Modifier
-                                .width(6.dp)
-                                .height((14f + 32f * factor).dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onPrimaryContainer)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "AS MUSIC",
-                    fontFamily = BrandFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 38.sp,
-                    letterSpacing = 1.4.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Pure sound. Instant flow.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.alpha(0.85f)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 260.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 44.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                strokeCap = StrokeCap.Round
-            )
-            Text(
-                text = "Preparing AS MUSIC...",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.amusic_app_icon_fg),
+                contentDescription = androidx.compose.ui.res.stringResource(id = com.example.R.string.app_name),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
