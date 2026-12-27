@@ -8,8 +8,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,10 +47,14 @@ data class PlayerPlaybackState(
 
 class ExoPlayerController(context: Context) {
 
+    private val appContext = context.applicationContext
+
     val exoPlayer: ExoPlayer = MediaPlaybackFactory.buildFastExoPlayer(
-        context = context.applicationContext,
-        audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE
+        context = appContext,
+        audioContentType = C.AUDIO_CONTENT_TYPE_MUSIC
     )
+
+    private val localDataSourceFactory by lazy { DefaultDataSource.Factory(appContext) }
 
     private val _state = MutableStateFlow(PlayerPlaybackState())
     val state: StateFlow<PlayerPlaybackState> = _state.asStateFlow()
@@ -115,40 +121,79 @@ class ExoPlayerController(context: Context) {
     }
 
     fun playLocalFile(filePath: String, startPositionMs: Long = 0L): Boolean {
-        if (filePath.startsWith("content://")) {
-            val uri = Uri.parse(filePath)
+        val isContentUri = filePath.startsWith("content://")
+        val isFileUri = filePath.startsWith("file://")
+        if (isContentUri || isFileUri) {
+            return try {
+                val uri = Uri.parse(filePath)
+                if (isFileUri) {
+                    val path = uri.path
+                    if (path.isNullOrBlank() || !File(path).exists()) {
+                        _state.value = _state.value.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            httpStatusCode = null,
+                            errorMessage = "Audio file not found"
+                        )
+                        return false
+                    }
+                }
+                _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                val mediaSource = ProgressiveMediaSource.Factory(localDataSourceFactory)
+                    .createMediaSource(MediaItem.fromUri(uri))
+                exoPlayer.setMediaSource(mediaSource)
+                if (startPositionMs > 0L) {
+                    exoPlayer.seekTo(startPositionMs)
+                }
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                true
+            } catch (t: Throwable) {
+                Log.e("EXO_LOCAL_ERR", "Local URI failed: $filePath", t)
+                _state.value = _state.value.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    httpStatusCode = null,
+                    errorMessage = t.localizedMessage ?: "Cannot play local audio"
+                )
+                false
+            }
+        }
+        val file = File(filePath)
+        if (!file.exists() || file.length() < 10_000L) {
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                httpStatusCode = null,
+                errorMessage = "File missing or empty (${file.length()} bytes)"
+            )
+            return false
+        }
+        return try {
             _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
-            exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+            val mediaSource = ProgressiveMediaSource.Factory(localDataSourceFactory)
+                .createMediaSource(MediaItem.fromUri(Uri.fromFile(file)))
+            exoPlayer.setMediaSource(mediaSource)
             if (startPositionMs > 0L) {
                 exoPlayer.seekTo(startPositionMs)
             }
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-            return true
-        }
-        val file = File(filePath)
-        var validationError: String? = null
-        playLocalSong(
-            file = file,
-            exoPlayer = exoPlayer,
-            onError = { msg -> validationError = msg }
-        )
-        if (validationError != null) {
+            true
+        } catch (t: Throwable) {
+            Log.e("EXO_LOCAL_ERR", "Local file failed: $filePath", t)
             _state.value = _state.value.copy(
                 isPlaying = false,
                 isBuffering = false,
                 httpStatusCode = null,
-                errorMessage = validationError
+                errorMessage = t.localizedMessage ?: "Cannot play local audio"
             )
-            return false
+            false
         }
-        _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
-        if (startPositionMs > 0L) {
-            exoPlayer.seekTo(startPositionMs)
-        }
-        return true
     }
 
     fun playMedia3Download(uri: Uri, customCacheKey: String?, startPositionMs: Long = 0L) {

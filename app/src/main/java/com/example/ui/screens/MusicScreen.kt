@@ -396,17 +396,6 @@ private fun MusicHomeView(
     val homeListState = rememberLazyListState()
     val chartsListState = rememberLazyListState()
     val moodsListState = rememberLazyListState()
-    val activeListState = when (state.musicSubTab) {
-        1 -> chartsListState
-        2 -> moodsListState
-        else -> homeListState
-    }
-
-    val isHeaderCollapsed by remember(state.musicSubTab) {
-        derivedStateOf {
-            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 52
-        }
-    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -422,17 +411,6 @@ private fun MusicHomeView(
 
     val subTabs = remember { listOf("Home", "Charts", "Moods") }
     val bgColor = MaterialTheme.colorScheme.background
-    val titleSizeSp by animateFloatAsState(
-        targetValue = if (isHeaderCollapsed) 21f else 28f,
-        animationSpec = tween(durationMillis = 220),
-        label = "home_title_size"
-    )
-    val topRowHeight by animateDpAsState(
-        targetValue = if (isHeaderCollapsed) 48.dp else 58.dp,
-        animationSpec = tween(durationMillis = 220),
-        label = "home_header_height"
-    )
-    val headerTopInset = 116.dp
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -451,6 +429,156 @@ private fun MusicHomeView(
         colorScheme.tertiary.copy(alpha = 0.22f)
     } else {
         colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+    }
+
+    val scrollableHeader: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 8.dp)
+                .testTag("home_header"),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .height(58.dp)
+                    .padding(start = 16.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "AS MUSIC",
+                    fontFamily = BrandFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 28.sp,
+                    letterSpacing = (-0.5).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .testTag("home_app_title")
+                )
+                if (onOpenSettings != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HeaderProfileGreetingChip(
+                            accountInfo = accountInfo,
+                            onClick = { onOpenSettings.invoke() }
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            shadowElevation = 0.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                        ) {
+                            IconButton(
+                                onClick = { onOpenSettings.invoke() },
+                                modifier = Modifier.testTag("music_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Settings,
+                                    contentDescription = stringResource(R.string.cd_settings),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
+                    val selected = state.musicSubTab == idx
+                    Surface(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable { onSelectSubTab(idx) }
+                            .testTag("music_subtab_${label.lowercase()}"),
+                        color = Color.Transparent
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+                                },
+                                shadowElevation = 0.dp,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
+                    items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
+                        val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
+                        val chipAccent = chip.color?.let { Color(it.toInt()) }
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSelectChip(chip.params) }
+                                .testTag("music_chip_${chip.title.lowercase().replace(" ", "_")}"),
+                            color = Color.Transparent
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    color = when {
+                                        selected -> MaterialTheme.colorScheme.primary
+                                        chipAccent != null -> chipAccent.copy(alpha = 0.16f)
+                                        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
+                                    },
+                                    shadowElevation = 0.dp,
+                                    border = if (!selected && chipAccent != null) {
+                                        BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
+                                    } else null,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = chip.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+            )
+        }
     }
 
     Box(
@@ -499,7 +627,7 @@ private fun MusicHomeView(
                 PullToRefreshDefaults.Indicator(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = headerTopInset),
+                        .padding(top = 12.dp),
                     isRefreshing = isRefreshing,
                     state = pullState,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -508,389 +636,240 @@ private fun MusicHomeView(
             },
             modifier = Modifier.fillMaxSize()
         ) {
-        // Scrollable content sits underneath the clean plain header
-        when (state.musicSubTab) {
-            1 -> {
-                when {
-                    state.isLoadingCharts && state.chartsSections.isEmpty() -> MusicListSkeleton(
-                        topPadding = headerTopInset,
-                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
-                        itemCount = 9,
-                        showRanks = true
-                    )
-                    !state.chartsError.isNullOrBlank() && state.chartsSections.isEmpty() -> CenteredError(state.chartsError, onRefresh)
-                    else -> LazyColumn(
-                        state = chartsListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(
-                            top = headerTopInset,
-                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
-                        )
-                    ) {
-                        itemsIndexed(
-                            items = state.chartsSections,
-                            key = { idx, s -> "charts_tab_${idx}_${s.title.orEmpty()}" }
-                        ) { _, section ->
-                            val isSongChart = section.items.isNotEmpty() && section.items.all { it is SongItem }
-                            MusicSectionBlock(
-                                section = section,
-                                subtitleLabel = "India Top Charts",
-                                showRankNumbers = isSongChart,
-                                onItemClick = onItemClick,
-                                onSongMore = onSongMore,
-                                onOpenBrowseLink = onOpenBrowseLink,
-                                onPlayAllSongs = onPlayAll
+            // Full header now scrolls naturally inside each LazyColumn
+            when (state.musicSubTab) {
+                1 -> {
+                    when {
+                        state.isLoadingCharts && state.chartsSections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            MusicListSkeleton(
+                                topPadding = 8.dp,
+                                bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
+                                itemCount = 9,
+                                showRanks = true
                             )
+                        }
+                        !state.chartsError.isNullOrBlank() && state.chartsSections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            CenteredError(state.chartsError, onRefresh)
+                        }
+                        else -> LazyColumn(
+                            state = chartsListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp),
+                            contentPadding = PaddingValues(
+                                top = 0.dp,
+                                bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                            )
+                        ) {
+                            item(key = "charts_scrollable_header") {
+                                scrollableHeader()
+                            }
+                            itemsIndexed(
+                                items = state.chartsSections,
+                                key = { idx, s -> "charts_tab_${idx}_${s.title.orEmpty()}" }
+                            ) { _, section ->
+                                val isSongChart = section.items.isNotEmpty() && section.items.all { it is SongItem }
+                                MusicSectionBlock(
+                                    section = section,
+                                    subtitleLabel = "India Top Charts",
+                                    showRankNumbers = isSongChart,
+                                    onItemClick = onItemClick,
+                                    onSongMore = onSongMore,
+                                    onOpenBrowseLink = onOpenBrowseLink,
+                                    onPlayAllSongs = onPlayAll
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            2 -> {
-                when {
-                    state.isLoadingMoods && state.moodsSections.isEmpty() -> MusicListSkeleton(
-                        topPadding = headerTopInset,
-                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
-                        itemCount = 9,
-                        showRanks = false
-                    )
-                    !state.moodsError.isNullOrBlank() && state.moodsSections.isEmpty() -> CenteredError(state.moodsError, onRefresh)
-                    else -> LazyColumn(
-                        state = moodsListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(
-                            top = headerTopInset,
-                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
-                        )
-                    ) {
-                        itemsIndexed(
-                            items = state.moodsSections,
-                            key = { idx, s -> "moods_tab_${idx}_${s.title.orEmpty()}" }
-                        ) { _, section ->
-                            MusicSectionBlock(
-                                section = section,
-                                onItemClick = onItemClick,
-                                onSongMore = onSongMore,
-                                onOpenBrowseLink = onOpenBrowseLink,
-                                onPlayAllSongs = onPlayAll
+                2 -> {
+                    when {
+                        state.isLoadingMoods && state.moodsSections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            MusicListSkeleton(
+                                topPadding = 8.dp,
+                                bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp,
+                                itemCount = 9,
+                                showRanks = false
                             )
+                        }
+                        !state.moodsError.isNullOrBlank() && state.moodsSections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            CenteredError(state.moodsError, onRefresh)
+                        }
+                        else -> LazyColumn(
+                            state = moodsListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp),
+                            contentPadding = PaddingValues(
+                                top = 0.dp,
+                                bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                            )
+                        ) {
+                            item(key = "moods_scrollable_header") {
+                                scrollableHeader()
+                            }
+                            itemsIndexed(
+                                items = state.moodsSections,
+                                key = { idx, s -> "moods_tab_${idx}_${s.title.orEmpty()}" }
+                            ) { _, section ->
+                                MusicSectionBlock(
+                                    section = section,
+                                    onItemClick = onItemClick,
+                                    onSongMore = onSongMore,
+                                    onOpenBrowseLink = onOpenBrowseLink,
+                                    onPlayAllSongs = onPlayAll
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            else -> {
-                when {
-                    state.isLoadingHome && state.sections.isEmpty() -> MusicHomeSkeleton(
-                        topPadding = headerTopInset,
-                        bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp
-                    )
-                    !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> CenteredError(state.homeError, onRefresh)
-                    else -> LazyColumn(
-                        state = homeListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(
-                            top = headerTopInset,
-                            bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
-                        )
-                    ) {
-                        if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
-                            item(key = "home_listen_again") {
-                                val topNine = remember(recentHistory) { recentHistory.take(9) }
-                                val rows = remember(topNine) { topNine.chunked(3) }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp, bottom = 10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Listen again",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        TextButton(
-                                            onClick = { showAllListenAgain = true },
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("listen_again_see_all")
-                                        ) {
-                                            Text(
-                                                text = "See all",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
+                else -> {
+                    when {
+                        state.isLoadingHome && state.sections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            MusicHomeSkeleton(
+                                topPadding = 8.dp,
+                                bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp
+                            )
+                        }
+                        !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                            scrollableHeader()
+                            CenteredError(state.homeError, onRefresh)
+                        }
+                        else -> LazyColumn(
+                            state = homeListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp),
+                            contentPadding = PaddingValues(
+                                top = 0.dp,
+                                bottom = bottomContentPadding.calculateBottomPadding() + 20.dp
+                            )
+                        ) {
+                            item(key = "home_scrollable_header") {
+                                scrollableHeader()
+                            }
+                            if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
+                                item(key = "home_listen_again") {
+                                    val topFour = remember(recentHistory) { recentHistory.take(4) }
+                                    val rows = remember(topFour) { topFour.chunked(2) }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            .padding(top = 8.dp, bottom = 10.dp)
                                     ) {
-                                        rows.forEach { rowItems ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Listen again",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                            TextButton(
+                                                onClick = { showAllListenAgain = true },
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("listen_again_see_all")
                                             ) {
-                                                rowItems.forEach { hist ->
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .clickable { onPlayHistory(hist, recentHistory) }
-                                                            .testTag("listen_again_${hist.videoId}")
-                                                    ) {
-                                                        MusicArtwork(
-                                                            url = hist.thumbnailUrl,
-                                                            contentDescription = hist.title,
-                                                            maskShape = RoundedCornerShape(14.dp),
+                                                Text(
+                                                    text = "See all",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            rows.forEach { rowItems ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    rowItems.forEach { hist ->
+                                                        Column(
                                                             modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .aspectRatio(1f)
-                                                                .shadow(
-                                                                    elevation = 5.dp,
-                                                                    shape = RoundedCornerShape(14.dp),
-                                                                    ambientColor = Color.Black.copy(alpha = 0.24f),
-                                                                    spotColor = Color.Black.copy(alpha = 0.30f)
-                                                                )
-                                                        )
-                                                        Spacer(modifier = Modifier.height(5.dp))
-                                                        Text(
-                                                            text = hist.title,
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = MaterialTheme.colorScheme.onBackground,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = hist.uploader,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
+                                                                .weight(1f)
+                                                                .clickable { onPlayHistory(hist, recentHistory) }
+                                                                .testTag("listen_again_${hist.videoId}")
+                                                        ) {
+                                                            MusicArtwork(
+                                                                url = hist.thumbnailUrl,
+                                                                contentDescription = hist.title,
+                                                                maskShape = RoundedCornerShape(16.dp),
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .aspectRatio(1f)
+                                                            )
+                                                            Spacer(modifier = Modifier.height(6.dp))
+                                                            Text(
+                                                                text = hist.title,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onBackground,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = hist.uploader,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
                                                     }
-                                                }
-                                                repeat(3 - rowItems.size) {
-                                                    Spacer(modifier = Modifier.weight(1f))
+                                                    repeat(2 - rowItems.size) {
+                                                        Spacer(modifier = Modifier.weight(1f))
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        itemsIndexed(
-                            items = state.sections,
-                            key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
-                        ) { _, section ->
-                            MusicSectionBlock(
-                                section = section,
-                                onItemClick = onItemClick,
-                                onSongMore = onSongMore,
-                                onOpenBrowseLink = onOpenBrowseLink,
-                                onPlayAllSongs = onPlayAll
-                            )
-                        }
-                        if (state.isLoadingMoreHome) {
-                            item(key = "music_loading_more") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 18.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        }
-
-        // Clean minimal header without liquid glass blur or sheen
-        val headerBgColor = if (isHeaderCollapsed) {
-            colorScheme.background.copy(alpha = 0.96f)
-        } else {
-            Color.Transparent
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(headerBgColor)
-                .padding(bottom = 10.dp)
-                .testTag("home_header"),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp)
-                    .height(topRowHeight)
-                    .padding(start = 16.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "AS MUSIC",
-                    fontFamily = BrandFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = titleSizeSp.sp,
-                    letterSpacing = (-0.5).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                        .testTag("home_app_title")
-                )
-                AnimatedVisibility(
-                    visible = !isHeaderCollapsed && onOpenSettings != null,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(150))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HeaderProfileGreetingChip(
-                            accountInfo = accountInfo,
-                            onClick = { onOpenSettings?.invoke() }
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            shadowElevation = 4.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-                        ) {
-                            IconButton(
-                                onClick = { onOpenSettings?.invoke() },
-                                modifier = Modifier.testTag("music_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Settings,
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                    tint = MaterialTheme.colorScheme.onSurface
+                            itemsIndexed(
+                                items = state.sections,
+                                key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
+                            ) { _, section ->
+                                MusicSectionBlock(
+                                    section = section,
+                                    onItemClick = onItemClick,
+                                    onSongMore = onSongMore,
+                                    onOpenBrowseLink = onOpenBrowseLink,
+                                    onPlayAllSongs = onPlayAll
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = !isHeaderCollapsed,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(200))
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 760.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
-                            val selected = state.musicSubTab == idx
-                            Surface(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onSelectSubTab(idx) }
-                                    .testTag("music_subtab_${label.lowercase()}"),
-                                color = Color.Transparent
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Surface(
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
-                                        },
-                                        shadowElevation = if (selected) 5.dp else 1.dp,
-                                        shape = CircleShape
+                            if (state.isLoadingMoreHome) {
+                                item(key = "music_loading_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 18.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
-                            items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
-                                val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
-                                val chipAccent = chip.color?.let { Color(it.toInt()) }
-                                Surface(
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onSelectChip(chip.params) }
-                                        .testTag("music_chip_${chip.title.lowercase().replace(" ", "_")}"),
-                                    color = Color.Transparent
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Surface(
-                                            color = when {
-                                                selected -> MaterialTheme.colorScheme.primary
-                                                chipAccent != null -> chipAccent.copy(alpha = 0.16f)
-                                                else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
-                                            },
-                                            shadowElevation = if (selected) 4.dp else 0.5.dp,
-                                            border = if (!selected && chipAccent != null) {
-                                                BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
-                                            } else null,
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text(
-                                                text = chip.title,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                            )
-                                        }
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                                     }
                                 }
                             }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.6.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
-                    )
                 }
             }
         }
@@ -1049,7 +1028,7 @@ private fun HeaderProfileGreetingChip(
             width = 0.8.dp,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
         ),
-        shadowElevation = 3.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .height(48.dp)
             .widthIn(max = 148.dp)
@@ -1963,26 +1942,39 @@ private fun ExpressiveCollapsingTopBar(
     }
 }
 
+private val ExpressiveStartSegmentShape = RoundedCornerShape(
+    topStart = 28.dp,
+    bottomStart = 28.dp,
+    topEnd = 6.dp,
+    bottomEnd = 6.dp
+)
+private val ExpressiveMiddleSegmentShape = RoundedCornerShape(6.dp)
+private val ExpressiveEndSegmentShape = RoundedCornerShape(
+    topStart = 6.dp,
+    bottomStart = 6.dp,
+    topEnd = 28.dp,
+    bottomEnd = 28.dp
+)
+
 @Composable
 private fun HeroTonalIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    shape: androidx.compose.ui.graphics.Shape = ExpressiveMiddleSegmentShape
 ) {
     Surface(
-        shape = CircleShape,
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        ),
-        modifier = Modifier.size(48.dp)
+        modifier = Modifier
+            .height(48.dp)
+            .width(52.dp)
     ) {
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(48.dp)
+                .fillMaxSize()
                 .testTag(testTag)
         ) {
             Icon(
@@ -2102,12 +2094,12 @@ private fun MusicAlbumView(
                                 if (albumPage.songs.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
                                             onClick = { albumPage.songs.firstOrNull()?.let { onPlaySong(it, albumPage.songs) } },
-                                            shape = RoundedCornerShape(50),
+                                            shape = ExpressiveStartSegmentShape,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.onBackground,
                                                 contentColor = MaterialTheme.colorScheme.background
@@ -2124,19 +2116,22 @@ private fun MusicAlbumView(
                                             icon = AppIcons.QueueMusic,
                                             contentDescription = "Start radio",
                                             onClick = { albumPage.songs.firstOrNull()?.let(onStartRadio) },
-                                            testTag = "album_radio_button"
+                                            testTag = "album_radio_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.Download,
                                             contentDescription = "Download album",
                                             onClick = { onDownloadAll(albumPage.songs) },
-                                            testTag = "album_download_button"
+                                            testTag = "album_download_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.PlaylistAdd,
                                             contentDescription = "Save album as playlist",
                                             onClick = { onSaveAsPlaylist(albumPage.album.title, albumPage.songs) },
-                                            testTag = "album_add_playlist_button"
+                                            testTag = "album_add_playlist_button",
+                                            shape = ExpressiveEndSegmentShape
                                         )
                                     }
                                 }
@@ -2284,12 +2279,12 @@ private fun MusicPlaylistView(
                                 if (songs.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
                                             onClick = { onPlayAll(songs) },
-                                            shape = RoundedCornerShape(50),
+                                            shape = ExpressiveStartSegmentShape,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.onBackground,
                                                 contentColor = MaterialTheme.colorScheme.background
@@ -2306,13 +2301,15 @@ private fun MusicPlaylistView(
                                             icon = AppIcons.Download,
                                             contentDescription = "Download playlist",
                                             onClick = { onDownloadAll(songs) },
-                                            testTag = "playlist_download_button"
+                                            testTag = "playlist_download_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.PlaylistAdd,
                                             contentDescription = "Save playlist to library",
                                             onClick = { onSaveAsPlaylist(page.playlist.title, songs) },
-                                            testTag = "playlist_add_playlist_button"
+                                            testTag = "playlist_add_playlist_button",
+                                            shape = ExpressiveEndSegmentShape
                                         )
                                     }
                                 }
@@ -2447,12 +2444,12 @@ private fun MusicArtistView(
                                 if (allArtistSongs.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
                                             onClick = { onPlayAll(allArtistSongs) },
-                                            shape = RoundedCornerShape(50),
+                                            shape = ExpressiveStartSegmentShape,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.onBackground,
                                                 contentColor = MaterialTheme.colorScheme.background
@@ -2469,25 +2466,29 @@ private fun MusicArtistView(
                                             icon = AppIcons.Shuffle,
                                             contentDescription = stringResource(R.string.cd_shuffle),
                                             onClick = { onShuffle(allArtistSongs) },
-                                            testTag = "artist_shuffle_button"
+                                            testTag = "artist_shuffle_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.QueueMusic,
                                             contentDescription = "Start radio",
                                             onClick = { onStartRadio(allArtistSongs.first()) },
-                                            testTag = "artist_radio_button"
+                                            testTag = "artist_radio_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.Download,
                                             contentDescription = "Download songs",
                                             onClick = { onDownloadAll(allArtistSongs) },
-                                            testTag = "artist_download_button"
+                                            testTag = "artist_download_button",
+                                            shape = ExpressiveMiddleSegmentShape
                                         )
                                         HeroTonalIconButton(
                                             icon = AppIcons.PlaylistAdd,
                                             contentDescription = "Save artist songs as playlist",
                                             onClick = { onSaveAsPlaylist("${page.artist.title} Mix", allArtistSongs) },
-                                            testTag = "artist_add_playlist_button"
+                                            testTag = "artist_add_playlist_button",
+                                            shape = ExpressiveEndSegmentShape
                                         )
                                     }
                                 }
@@ -2618,12 +2619,12 @@ private fun MusicBrowseView(
                                     if (allSongs.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(14.dp))
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Button(
                                                 onClick = { onPlayAll(allSongs) },
-                                                shape = RoundedCornerShape(50),
+                                                shape = ExpressiveStartSegmentShape,
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = MaterialTheme.colorScheme.onBackground,
                                                     contentColor = MaterialTheme.colorScheme.background
@@ -2640,13 +2641,15 @@ private fun MusicBrowseView(
                                                 icon = AppIcons.Download,
                                                 contentDescription = "Download songs",
                                                 onClick = { onDownloadAll(allSongs) },
-                                                testTag = "browse_download_button"
+                                                testTag = "browse_download_button",
+                                                shape = ExpressiveMiddleSegmentShape
                                             )
                                             HeroTonalIconButton(
                                                 icon = AppIcons.PlaylistAdd,
                                                 contentDescription = "Save as playlist",
                                                 onClick = { onSaveAsPlaylist(browseTitle, allSongs) },
-                                                testTag = "browse_add_playlist_button"
+                                                testTag = "browse_add_playlist_button",
+                                                shape = ExpressiveEndSegmentShape
                                             )
                                         }
                                     }

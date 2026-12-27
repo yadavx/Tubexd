@@ -7,13 +7,20 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -255,11 +262,15 @@ fun StreamVaultApp(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
             val inOnboarding = onboardingStep != OnboardingStep.DONE
-            val showBottomBar = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin && !inOnboarding
-            val showMiniPlayer = showBottomBar && uiState.activeMedia != null
+            val isSearchActive = uiState.musicState.isSearchOpen
+            val isSettingsActive = uiState.currentDestination == AppDestination.SETTINGS
+            val baseChromeVisible = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin && !inOnboarding
+            val showNavBar = baseChromeVisible && !isSettingsActive && !isSearchActive
+            val showMiniPlayer = baseChromeVisible && !isSettingsActive && uiState.activeMedia != null
             val floatingBarClearance = when {
-                showMiniPlayer -> 128.dp
-                showBottomBar -> 64.dp
+                showMiniPlayer && showNavBar -> 128.dp
+                showMiniPlayer -> 72.dp
+                showNavBar -> 64.dp
                 else -> 0.dp
             }
             val swipeThresholdPx = with(LocalDensity.current) { 78.dp.toPx() }
@@ -348,7 +359,22 @@ fun StreamVaultApp(
                         val bottomPad = PaddingValues(
                             bottom = innerPadding.calculateBottomPadding() + floatingBarClearance
                         )
-                        when (uiState.currentDestination) {
+                        AnimatedContent(
+                            targetState = uiState.currentDestination,
+                            transitionSpec = {
+                                val enteringHome = targetState == AppDestination.HOME
+                                val initialOffset: (Int) -> Int = { full ->
+                                    if (enteringHome) -full / 10 else full / 10
+                                }
+                                val targetOffset: (Int) -> Int = { full ->
+                                    if (enteringHome) full / 10 else -full / 10
+                                }
+                                (fadeIn(tween(210)) + slideInHorizontally(tween(240), initialOffsetX = initialOffset)) togetherWith
+                                    (fadeOut(tween(150)) + slideOutHorizontally(tween(200), targetOffsetX = targetOffset))
+                            },
+                            label = "app_destination_transition"
+                        ) { destination ->
+                            when (destination) {
                             AppDestination.HOME -> MusicScreen(
                                 musicState = uiState.musicState,
                                 recentHistory = history,
@@ -498,13 +524,14 @@ fun StreamVaultApp(
                                 authRevision = authRevision,
                                 onBack = { viewModel.selectDestination(AppDestination.HOME) }
                             )
+                            }
                         }
                     }
                 }
             }
 
             // Solid Material 3 Expressive full-rounded floating Mini Player + Switcher Navigation Pill
-            if (showBottomBar) {
+            if (showMiniPlayer || showNavBar) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -526,13 +553,19 @@ fun StreamVaultApp(
                             )
                         }
                     }
-                    AppBottomNavBar(
-                        current = uiState.currentDestination,
-                        isSearchActive = uiState.musicState.isSearchOpen,
-                        activeDownloadCount = activeDownloadCount,
-                        onSelect = viewModel::selectDestination,
-                        onOpenSearch = viewModel::openSearchScreen
-                    )
+                    AnimatedVisibility(
+                        visible = showNavBar,
+                        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
+                        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(140))
+                    ) {
+                        AppBottomNavBar(
+                            current = uiState.currentDestination,
+                            isSearchActive = uiState.musicState.isSearchOpen,
+                            activeDownloadCount = activeDownloadCount,
+                            onSelect = viewModel::selectDestination,
+                            onOpenSearch = viewModel::openSearchScreen
+                        )
+                    }
                 }
             }
 

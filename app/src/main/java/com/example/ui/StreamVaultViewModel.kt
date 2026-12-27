@@ -326,7 +326,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         viewModelScope.launch {
-            allDownloads.collect {
+            allDownloads.collect { list ->
+                com.example.player.DownloadNotificationTracker.sync(getApplication(), list)
                 refreshMyYtAppDirectory()
             }
         }

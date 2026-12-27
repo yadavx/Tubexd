@@ -42,7 +42,7 @@ object MediaPlaybackBridge {
     @Volatile var onStop: (() -> Unit)? = null
 
     @Volatile var currentMetadata: StreamMetadata? = null
-    @Volatile var queueSourceLabel: String = "Tubexd Music"
+    @Volatile var queueSourceLabel: String = "AS MUSIC"
     @Volatile var isPlaying: Boolean = false
     @Volatile var isBuffering: Boolean = false
     @Volatile var positionMs: Long = 0L
@@ -60,7 +60,7 @@ object MediaPlaybackBridge {
         speed: Float = 1.0f
     ) {
         currentMetadata = metadata
-        queueSourceLabel = sourceLabel.removePrefix("Playing from ").ifBlank { "Tubexd Music" }
+        queueSourceLabel = sourceLabel.removePrefix("Playing from ").ifBlank { "AS MUSIC" }
         this.isPlaying = isPlaying
         this.isBuffering = isBuffering
         this.positionMs = positionMs
@@ -101,7 +101,7 @@ object MediaPlaybackBridge {
 
 /**
  * Foreground MediaStyle playback service displaying original track title, artist, album/source,
- * HD artwork, seekbar, and Previous / Play-Pause / Next / Close controls on lock screen and shade.
+ * square center-cropped HD artwork, seekbar, and Previous / Play-Pause / Next / Close controls.
  */
 class MediaPlaybackService : Service() {
 
@@ -115,7 +115,7 @@ class MediaPlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        mediaSession = MediaSession(this, "TubexdMediaSession").apply {
+        mediaSession = MediaSession(this, "AsMusicMediaSession").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
                     if (!MediaPlaybackBridge.isPlaying) {
@@ -163,7 +163,11 @@ class MediaPlaybackService : Service() {
             }
             ACTION_SYNC, null -> updateNotificationAndSession()
         }
-        return START_NOT_STICKY
+        return if (MediaPlaybackBridge.isPlaying || MediaPlaybackBridge.isBuffering) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
     private fun updateNotificationAndSession() {
@@ -267,15 +271,22 @@ class MediaPlaybackService : Service() {
         builder
             .setSmallIcon(R.drawable.ic_stat_music)
             .setContentTitle(meta.title)
-            .setContentText(meta.uploader.ifBlank { "YouTube Music" })
+            .setContentText(meta.uploader.ifBlank { "AS MUSIC" })
             .setSubText(albumLabel)
             .setContentIntent(contentIntent)
             .setDeleteIntent(stopIntent)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setColorized(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(isPlaying || isBuffering)
             .setShowWhen(false)
             .setStyle(mediaStyle)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                }
+            }
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_media_previous,
@@ -341,7 +352,7 @@ class MediaPlaybackService : Service() {
                 .build()
             val result = imageLoader.execute(request)
             if (result is SuccessResult) {
-                (result.drawable as? BitmapDrawable)?.bitmap
+                (result.drawable as? BitmapDrawable)?.bitmap?.let(::cropBitmapCenterSquare)
             } else null
         } catch (_: Throwable) {
             null

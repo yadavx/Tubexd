@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -146,15 +147,61 @@ private data class DeviceAudioTrack(
     val sizeBytes: Long
 )
 
+private fun buildExcludedDownloadPrefixes(context: Context): List<String> = buildList {
+    context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.absolutePath?.let { add(it.lowercase()) }
+    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.absolutePath?.let { add(it.lowercase()) }
+    add(context.filesDir.absolutePath.lowercase())
+    add("/android/data/${context.packageName.lowercase()}/")
+}
+
+private fun isAppDownloadedAudio(
+    dataPath: String?,
+    relativePath: String?,
+    excludedPrefixes: List<String>
+): Boolean {
+    val normData = dataPath?.lowercase().orEmpty()
+    val normRel = relativePath?.lowercase().orEmpty()
+    if (normData.isNotEmpty() && excludedPrefixes.any { normData.startsWith(it) || normData.contains(it) }) {
+        return true
+    }
+    if (normData.contains("/music/downloads/") ||
+        normData.contains("/download/tubexd/") ||
+        normData.contains("/download/myytapp/")
+    ) {
+        return true
+    }
+    if (normRel.contains("music/downloads") ||
+        normRel.contains("download/tubexd") ||
+        normRel.contains("download/myytapp")
+    ) {
+        return true
+    }
+    return false
+}
+
 /**
  * Lightweight MediaStore count query so the Library hub can show local song counts immediately.
+ * Excludes files stored in the app's own download folders so Local Device and Downloads stay separate.
  */
 internal suspend fun queryDeviceAudioCount(context: Context): Int =
     withContext(Dispatchers.IO) {
         if (!hasDeviceAudioPermission(context)) return@withContext 0
-        val projection = arrayOf(MediaStore.Audio.Media._ID)
+        val excludedPrefixes = buildExcludedDownloadPrefixes(context)
+        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(
+                MediaStore.Audio.Media._ID,
+                @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.RELATIVE_PATH
+            )
+        } else {
+            arrayOf(
+                MediaStore.Audio.Media._ID,
+                @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA
+            )
+        }
         val selection = "${MediaStore.Audio.Media.DURATION} >= 5000 AND " +
             "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000)"
+        var count = 0
         runCatching {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -162,29 +209,46 @@ internal suspend fun queryDeviceAudioCount(context: Context): Int =
                 selection,
                 null,
                 null
-            )?.use { cursor -> cursor.count } ?: 0
-        }.getOrDefault(0)
+            )?.use { cursor ->
+                val dataCol = cursor.getColumnIndex(@Suppress("DEPRECATION") MediaStore.Audio.Media.DATA)
+                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                while (cursor.moveToNext()) {
+                    val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val relPath = if (relCol >= 0) cursor.getString(relCol) else null
+                    if (!isAppDownloadedAudio(dataPath, relPath, excludedPrefixes)) {
+                        count++
+                    }
+                }
+            }
+        }
+        count
     }
 
 /**
  * Queries real audio tracks stored on the device via Android MediaStore.
- * Includes music tracks as well as downloaded audio clips (>= 15s) that some phones
- * do not flag with IS_MUSIC = 1.
+ * Strictly excludes the app's own download folders so Local Device shows only phone songs.
  */
 private suspend fun queryDeviceAudioTracks(context: Context): List<DeviceAudioTrack> =
     withContext(Dispatchers.IO) {
         if (!hasDeviceAudioPermission(context)) return@withContext emptyList()
+        val excludedPrefixes = buildExcludedDownloadPrefixes(context)
         val results = mutableListOf<DeviceAudioTrack>()
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.SIZE,
-            MediaStore.Audio.Media.DATE_ADDED
-        )
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(@Suppress("DEPRECATION") MediaStore.Audio.Media.DATA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
         val selection = "${MediaStore.Audio.Media.DURATION} >= 5000 AND " +
             "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000)"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
@@ -206,8 +270,16 @@ private suspend fun queryDeviceAudioTracks(context: Context): List<DeviceAudioTr
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val dataCol = cursor.getColumnIndex(@Suppress("DEPRECATION") MediaStore.Audio.Media.DATA)
+                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
 
                 while (cursor.moveToNext()) {
+                    val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                    val relPath = if (relCol >= 0) cursor.getString(relCol) else null
+                    if (isAppDownloadedAudio(dataPath, relPath, excludedPrefixes)) continue
+
                     val audioId = cursor.getLong(idCol)
                     val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Unknown Track"
                     val rawArtist = cursor.getString(artistCol)
@@ -396,7 +468,7 @@ internal fun LocalDeviceSongsView(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Looking through Music & Downloads",
+                            text = "Scanning songs on your device",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -449,7 +521,7 @@ internal fun LocalDeviceSongsView(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Add MP3, M4A, or FLAC files to your phone's Music or Download folder, then rescan.",
+                                text = "Add MP3, M4A, or FLAC files to your phone's storage to play them here. App downloads stay in the Downloads tab.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

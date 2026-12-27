@@ -3,10 +3,15 @@ package com.example.player
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
@@ -14,13 +19,247 @@ import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.example.MainActivity
 import com.example.R
+import com.example.data.local.DownloadEntity
+import com.example.data.model.DownloadStatus
+import com.example.ui.theme.toHdArtworkUrl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 
 const val MUSIC_DOWNLOAD_CHANNEL_ID = "music_downloads"
+const val MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID = "music_downloads_complete"
 private const val MUSIC_DOWNLOAD_NOTIFICATION_ID = 2001
+private const val MUSIC_DOWNLOAD_LIST_NOTIFICATION_ID = 2002
 const val MEDIA3_DOWNLOAD_URI_PREFIX = "media3_download://"
+
+internal fun cropBitmapCenterSquare(source: Bitmap): Bitmap {
+    val size = minOf(source.width, source.height)
+    if (size <= 0 || source.width == source.height) return source
+    val x = (source.width - size) / 2
+    val y = (source.height - size) / 2
+    return runCatching { Bitmap.createBitmap(source, x, y, size, size) }.getOrDefault(source)
+}
+
+/**
+ * Publishes rich download notifications:
+ * 1) Active InboxStyle list showing every downloading song title, percentage, and cropped artwork.
+ * 2) Completion notification with checkmark icon ("✓ Downloaded") and cropped artwork.
+ */
+object DownloadNotificationTracker {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var seeded = false
+    private val knownCompletedIds = HashSet<String>()
+    private val artworkCache = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+
+    @Volatile
+    private var activeSummaryTitles: List<String> = emptyList()
+
+    fun getActiveTitles(): List<String> = activeSummaryTitles
+
+    fun sync(context: Context, downloads: List<DownloadEntity>) {
+        val appContext = context.applicationContext
+        ensureChannels(appContext)
+        val nm = appContext.getSystemService(NotificationManager::class.java) ?: return
+
+        val completedNow = downloads.filter { it.status == DownloadStatus.COMPLETED.name }
+        if (!seeded) {
+            completedNow.forEach { knownCompletedIds.add(it.processId) }
+            seeded = true
+        } else {
+            val newlyCompleted = completedNow.filter { knownCompletedIds.add(it.processId) }
+            newlyCompleted.forEach { entity ->
+                postCompletedNotification(appContext, nm, entity)
+            }
+        }
+
+        val active = downloads.filter {
+            it.status == DownloadStatus.QUEUED.name ||
+                it.status == DownloadStatus.DOWNLOADING.name ||
+                it.status == DownloadStatus.PROCESSING.name
+        }
+        activeSummaryTitles = active.map { it.title }
+
+        if (active.isEmpty()) {
+            nm.cancel(MUSIC_DOWNLOAD_LIST_NOTIFICATION_ID)
+            return
+        }
+
+        val avgProgress = active.map { it.progressPercent.coerceIn(0f, 100f) }.average().toInt()
+        val lead = active.first()
+        val leadThumb = lead.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+        val cachedBmp = if (!leadThumb.isNullOrBlank()) artworkCache[leadThumb] else null
+
+        postActiveListNotification(appContext, nm, active, avgProgress, cachedBmp)
+
+        if (!leadThumb.isNullOrBlank() && cachedBmp == null) {
+            scope.launch {
+                val bmp = loadCroppedArtwork(appContext, leadThumb)
+                if (bmp != null) {
+                    synchronized(artworkCache) { artworkCache[leadThumb] = bmp }
+                    postActiveListNotification(appContext, nm, active, avgProgress, bmp)
+                }
+            }
+        }
+    }
+
+    private fun postActiveListNotification(
+        context: Context,
+        nm: NotificationManager,
+        active: List<DownloadEntity>,
+        avgProgress: Int,
+        artwork: Bitmap?
+    ) {
+        val title = if (active.size == 1) {
+            "Downloading: ${active.first().title}"
+        } else {
+            "Downloading ${active.size} songs • $avgProgress%"
+        }
+        val subtitle = if (active.size == 1) {
+            val p = active.first().progressPercent.toInt().coerceIn(0, 100)
+            if (p > 0) "$p% • ${active.first().uploader}" else active.first().uploader
+        } else {
+            active.take(3).joinToString(", ") { it.title }
+        }
+
+        val inbox = NotificationCompat.InboxStyle()
+            .setBigContentTitle(
+                if (active.size == 1) "Downloading song" else "Downloading ${active.size} songs"
+            )
+            .setSummaryText("$avgProgress% complete")
+        active.take(6).forEach { entity ->
+            val pct = entity.progressPercent.toInt().coerceIn(0, 100)
+            val pctLabel = if (pct > 0) "$pct%" else "..."
+            inbox.addLine("$pctLabel  ${entity.title}")
+        }
+        if (active.size > 6) {
+            inbox.addLine("+${active.size - 6} more queued")
+        }
+
+        val builder = NotificationCompat.Builder(context, MUSIC_DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_music)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setStyle(inbox)
+            .setProgress(100, avgProgress, avgProgress == 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(openAppIntent(context))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+        if (artwork != null) {
+            builder.setLargeIcon(artwork)
+        }
+        runCatching { nm.notify(MUSIC_DOWNLOAD_LIST_NOTIFICATION_ID, builder.build()) }
+    }
+
+    private fun postCompletedNotification(
+        context: Context,
+        nm: NotificationManager,
+        entity: DownloadEntity
+    ) {
+        val notifId = 3000 + (entity.processId.hashCode() and 0x0FFF)
+        val thumbUrl = entity.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+        val show: (Bitmap?) -> Unit = { bmp ->
+            val builder = NotificationCompat.Builder(context, MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_music)
+                .setContentTitle("✓ Downloaded")
+                .setContentText(entity.title)
+                .setSubText(entity.uploader.ifBlank { "AS MUSIC" })
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(openAppIntent(context))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            if (bmp != null) {
+                builder.setLargeIcon(bmp)
+            }
+            runCatching { nm.notify(notifId, builder.build()) }
+        }
+
+        val cached = if (!thumbUrl.isNullOrBlank()) artworkCache[thumbUrl] else null
+        if (cached != null || thumbUrl.isNullOrBlank()) {
+            show(cached)
+        } else {
+            show(null)
+            scope.launch {
+                val bmp = loadCroppedArtwork(context, thumbUrl)
+                if (bmp != null) {
+                    synchronized(artworkCache) { artworkCache[thumbUrl] = bmp }
+                    show(bmp)
+                }
+            }
+        }
+    }
+
+    private suspend fun loadCroppedArtwork(context: Context, url: String): Bitmap? {
+        return try {
+            val req = ImageRequest.Builder(context)
+                .data(url)
+                .size(256, 256)
+                .allowHardware(false)
+                .build()
+            val result = context.imageLoader.execute(req)
+            if (result is SuccessResult) {
+                (result.drawable as? BitmapDrawable)?.bitmap?.let(::cropBitmapCenterSquare)
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun openAppIntent(context: Context): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            2009,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(MUSIC_DOWNLOAD_CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        MUSIC_DOWNLOAD_CHANNEL_ID,
+                        context.getString(R.string.download_channel_name),
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = context.getString(R.string.download_channel_description)
+                        setShowBadge(false)
+                    }
+                )
+            }
+            if (manager.getNotificationChannel(MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID,
+                        "Completed downloads",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "Shows when songs finish downloading"
+                        setShowBadge(true)
+                    }
+                )
+            }
+        }
+    }
+}
 
 @OptIn(UnstableApi::class)
 object MusicDownloadManagerHolder {
@@ -132,7 +371,7 @@ class MusicDownloadService : DownloadService(
     private lateinit var notificationHelper: DownloadNotificationHelper
 
     override fun onCreate() {
-        ensureNotificationChannel()
+        DownloadNotificationTracker.ensureChannels(this)
         notificationHelper = DownloadNotificationHelper(this, MUSIC_DOWNLOAD_CHANNEL_ID)
         super.onCreate()
     }
@@ -146,7 +385,10 @@ class MusicDownloadService : DownloadService(
         downloads: MutableList<Download>,
         notMetRequirements: Int
     ): Notification {
+        val titles = DownloadNotificationTracker.getActiveTitles()
         val message = when {
+            titles.size == 1 -> titles.first()
+            titles.size > 1 -> "${titles.size} songs • ${titles.take(2).joinToString(", ")}"
             downloads.size == 1 -> "Downloading 1 song..."
             downloads.size > 1 -> "Downloading ${downloads.size} songs..."
             else -> "Preparing download..."
@@ -159,22 +401,5 @@ class MusicDownloadService : DownloadService(
             downloads,
             notMetRequirements
         )
-    }
-
-    private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java) ?: return
-            if (manager.getNotificationChannel(MUSIC_DOWNLOAD_CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    MUSIC_DOWNLOAD_CHANNEL_ID,
-                    getString(R.string.download_channel_name),
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = getString(R.string.download_channel_description)
-                    setShowBadge(false)
-                }
-                manager.createNotificationChannel(channel)
-            }
-        }
     }
 }

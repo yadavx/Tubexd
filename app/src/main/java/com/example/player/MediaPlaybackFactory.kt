@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -113,15 +114,15 @@ object MediaPlaybackFactory {
 
     fun createCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val appContext = context.applicationContext
+        val httpFactory = createCookieHttpDataSourceFactory(
+            context = appContext,
+            connectTimeoutMs = 5_000,
+            readTimeoutMs = 8_000
+        )
+        val upstreamFactory = DefaultDataSource.Factory(appContext, httpFactory)
         val streamingCacheFactory = CacheDataSource.Factory()
             .setCache(getMediaCache(appContext))
-            .setUpstreamDataSourceFactory(
-                createCookieHttpDataSourceFactory(
-                    context = appContext,
-                    connectTimeoutMs = 5_000,
-                    readTimeoutMs = 8_000
-                )
-            )
+            .setUpstreamDataSourceFactory(upstreamFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         // Check persistent offline download cache first (read-only so playback never modifies downloads)
@@ -146,13 +147,14 @@ object MediaPlaybackFactory {
 
     fun buildFastExoPlayer(
         context: Context,
-        audioContentType: Int = C.AUDIO_CONTENT_TYPE_MOVIE
+        audioContentType: Int = C.AUDIO_CONTENT_TYPE_MUSIC
     ): ExoPlayer {
         val appContext = context.applicationContext
         val mediaSourceFactory = DefaultMediaSourceFactory(createCacheDataSourceFactory(appContext))
         return ExoPlayer.Builder(appContext)
             .setLoadControl(createFastLoadControl())
             .setMediaSourceFactory(mediaSourceFactory)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

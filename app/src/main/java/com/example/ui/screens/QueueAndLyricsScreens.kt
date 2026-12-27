@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
@@ -97,6 +99,8 @@ import com.example.ui.theme.CoverPalette
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.MonoFontFamily
 import com.example.util.FormatUtils
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 private enum class QueueFilterChip(val label: String) {
     ALL("All"),
@@ -164,19 +168,22 @@ internal fun StyledQueueScreen(
     val upcomingFromQueue = remember(effectiveQueue, safeCurrentIdx) {
         effectiveQueue.mapIndexedNotNull { idx, item ->
             if (idx > safeCurrentIdx) idx to item else null
-        }
+        }.distinctBy { it.second.sourceUrl.ifBlank { it.second.id } }
     }
     val existingIds = remember(effectiveQueue) {
         effectiveQueue.map { it.sourceUrl.ifBlank { it.id } }.toHashSet()
     }
     val extraRadio = remember(relatedQueue, existingIds) {
-        relatedQueue.filter { it.sourceUrl.ifBlank { it.id } !in existingIds }
+        relatedQueue
+            .filter { it.sourceUrl.ifBlank { it.id } !in existingIds }
+            .distinctBy { it.sourceUrl.ifBlank { it.id } }
     }
 
-    // Unified list entries for filtering chips
+    // Unified list entries for filtering chips (deduplicated so LazyColumn keys can never collide)
     val displayUpcoming = remember(upcomingFromQueue, extraRadio, selectedChip) {
-        val combined = upcomingFromQueue.map { (idx, item) -> QueueRowEntry.InQueue(idx, item) } +
-            extraRadio.map { QueueRowEntry.Radio(it) }
+        val combined = (upcomingFromQueue.map { (idx, item) -> QueueRowEntry.InQueue(idx, item) } +
+            extraRadio.map { QueueRowEntry.Radio(it) })
+            .distinctBy { it.item.sourceUrl.ifBlank { it.item.id } }
         when (selectedChip) {
             QueueFilterChip.ALL -> combined
             QueueFilterChip.POPULAR -> combined.sortedByDescending { it.item.viewCount.takeIf { v -> v > 0 } ?: it.item.durationSec }
@@ -194,13 +201,23 @@ internal fun StyledQueueScreen(
     }
     val totalDurationStr = remember(allStatsItems) { formatQueueTotalDuration(allStatsItems) }
     val listState = rememberLazyListState()
+    var lastRequestedSize by remember { mutableStateOf(-1) }
+    val context = LocalContext.current
 
-    // Trigger load-more when nearing end
-    LaunchedEffect(listState.firstVisibleItemIndex, displayUpcoming.size, hasMore, isLoadingMore) {
-        val total = displayUpcoming.size
-        if (total > 0 && hasMore && !isLoadingMore && listState.firstVisibleItemIndex >= (total - 6).coerceAtLeast(0)) {
-            onLoadMoreRelated()
+    // Guarded snapshotFlow pagination so Queue never loops/freezes near bottom
+    LaunchedEffect(listState, hasMore, isLoadingMore) {
+        if (!hasMore || isLoadingMore) return@LaunchedEffect
+        snapshotFlow {
+            val total = displayUpcoming.size
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total to (total > 0 && lastVisible >= (total - 4).coerceAtLeast(1))
         }
+            .distinctUntilChanged()
+            .filter { (total, nearEnd) -> nearEnd && total != lastRequestedSize }
+            .collect { (total, _) ->
+                lastRequestedSize = total
+                onLoadMoreRelated()
+            }
     }
 
     Column(
@@ -564,15 +581,23 @@ internal fun StyledQueueScreen(
 
             itemsIndexed(
                 items = displayUpcoming,
-                key = { i, entry ->
+                key = { _, entry ->
                     when (entry) {
-                        is QueueRowEntry.InQueue -> "q_${entry.queueIndex}_${entry.item.id}"
-                        is QueueRowEntry.Radio -> "r_${i}_${entry.item.id}"
+                        is QueueRowEntry.InQueue -> "q_${entry.queueIndex}_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
+                        is QueueRowEntry.Radio -> "r_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
                     }
-                }
+                },
+                contentType = { _, _ -> "queue_row" }
             ) { _, entry ->
                 val item = entry.item
                 var rowMenuOpen by remember { mutableStateOf(false) }
+                val thumbRequest = remember(item.thumbnailUrl) {
+                    ImageRequest.Builder(context)
+                        .data(item.thumbnailUrl)
+                        .size(144, 144)
+                        .crossfade(false)
+                        .build()
+                }
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -595,7 +620,7 @@ internal fun StyledQueueScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = item.thumbnailUrl,
+                            model = thumbRequest,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

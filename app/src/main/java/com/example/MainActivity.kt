@@ -95,6 +95,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 )
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !baseDarkTheme
+                controller.isAppearanceLightNavigationBars = !baseDarkTheme
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                    window.isStatusBarContrastEnforced = false
+                }
             }
 
             StreamVaultTheme(
