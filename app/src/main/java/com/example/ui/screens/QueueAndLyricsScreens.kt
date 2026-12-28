@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -202,21 +203,22 @@ internal fun StyledQueueScreen(
     val totalDurationStr = remember(allStatsItems) { formatQueueTotalDuration(allStatsItems) }
     val listState = rememberLazyListState()
     var lastRequestedSize by remember { mutableStateOf(-1) }
+    val currentOnLoadMoreRelated by rememberUpdatedState(onLoadMoreRelated)
     val context = LocalContext.current
 
-    // Guarded snapshotFlow pagination so Queue never loops/freezes near bottom
+    // Guarded snapshotFlow pagination using live layoutInfo count so Queue never loops/freezes near bottom
     LaunchedEffect(listState, hasMore, isLoadingMore) {
         if (!hasMore || isLoadingMore) return@LaunchedEffect
         snapshotFlow {
-            val total = displayUpcoming.size
+            val total = listState.layoutInfo.totalItemsCount
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total to (total > 0 && lastVisible >= (total - 4).coerceAtLeast(1))
+            total to (total > 2 && lastVisible >= (total - 4).coerceAtLeast(1))
         }
             .distinctUntilChanged()
             .filter { (total, nearEnd) -> nearEnd && total != lastRequestedSize }
             .collect { (total, _) ->
                 lastRequestedSize = total
-                onLoadMoreRelated()
+                currentOnLoadMoreRelated()
             }
     }
 
@@ -499,8 +501,15 @@ internal fun StyledQueueScreen(
                             .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val activeArtworkReq = remember(activeTrack.thumbnailUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(activeTrack.thumbnailUrl)
+                                .size(168, 168)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = activeTrack.thumbnailUrl,
+                            model = activeArtworkReq,
                             contentDescription = activeTrack.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

@@ -266,7 +266,7 @@ fun StreamVaultApp(
             val isSettingsActive = uiState.currentDestination == AppDestination.SETTINGS
             val baseChromeVisible = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin && !inOnboarding
             val showNavBar = baseChromeVisible && !isSettingsActive && !isSearchActive
-            val showMiniPlayer = baseChromeVisible && !isSettingsActive && uiState.activeMedia != null
+            val showMiniPlayer = baseChromeVisible && uiState.activeMedia != null
             val floatingBarClearance = when {
                 showMiniPlayer && showNavBar -> 128.dp
                 showMiniPlayer -> 72.dp

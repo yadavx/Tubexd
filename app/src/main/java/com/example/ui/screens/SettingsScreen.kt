@@ -172,6 +172,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeSubPage by remember { mutableStateOf(SettingsSubPage.NONE) }
+    var returnToAbout by remember { mutableStateOf(false) }
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
     var cacheStatusText by remember { mutableStateOf<String?>(null) }
     var localAuthRefresh by remember { mutableIntStateOf(0) }
@@ -276,25 +277,40 @@ fun SettingsScreen(
         when (subPage) {
             SettingsSubPage.ABOUT -> AboutCreditsSubScreen(
                 bottomContentPadding = bottomContentPadding,
-                onOpenCredits = { activeSubPage = SettingsSubPage.CREDITS },
-                onOpenLicenses = { activeSubPage = SettingsSubPage.LICENSES },
-                onOpenFeedback = { activeSubPage = SettingsSubPage.FEEDBACK },
+                onOpenCredits = {
+                    returnToAbout = true
+                    activeSubPage = SettingsSubPage.CREDITS
+                },
+                onOpenLicenses = {
+                    returnToAbout = true
+                    activeSubPage = SettingsSubPage.LICENSES
+                },
+                onOpenFeedback = {
+                    returnToAbout = true
+                    activeSubPage = SettingsSubPage.FEEDBACK
+                },
                 onBack = { activeSubPage = SettingsSubPage.NONE }
             )
 
             SettingsSubPage.CREDITS -> DeveloperCreditsSubScreen(
                 bottomContentPadding = bottomContentPadding,
-                onBack = { activeSubPage = SettingsSubPage.ABOUT }
+                onBack = {
+                    activeSubPage = if (returnToAbout) SettingsSubPage.ABOUT else SettingsSubPage.NONE
+                }
             )
 
             SettingsSubPage.LICENSES -> LicensesSubScreen(
                 bottomContentPadding = bottomContentPadding,
-                onBack = { activeSubPage = SettingsSubPage.ABOUT }
+                onBack = {
+                    activeSubPage = if (returnToAbout) SettingsSubPage.ABOUT else SettingsSubPage.NONE
+                }
             )
 
             SettingsSubPage.FEEDBACK -> FeedbackSubScreen(
                 bottomContentPadding = bottomContentPadding,
-                onBack = { activeSubPage = SettingsSubPage.ABOUT }
+                onBack = {
+                    activeSubPage = if (returnToAbout) SettingsSubPage.ABOUT else SettingsSubPage.NONE
+                }
             )
 
             SettingsSubPage.ACCOUNT -> SwipeBackSubScreenContainer(
@@ -960,7 +976,7 @@ fun SettingsScreen(
             }
 
             SettingsSubPage.NONE -> {
-                // Ultra-clean Pixel UI Expressive Settings Hub: each section opens its own screen
+                // Direct line-by-line Material 3 Expressive Settings screen with every feature immediately accessible
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
@@ -1008,142 +1024,668 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = (-0.5).sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onBackground
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_as_music_logo),
+                                            contentDescription = "AS MUSIC logo",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
-                        // Account Entry Card
-                        item(key = "hub_account") {
-                            ExpressiveSettingsItem(shape = RoundedCornerShape(GroupOuterRadius)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { activeSubPage = SettingsSubPage.ACCOUNT }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                        .testTag("settings_hub_account"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
-                                    if (isSignedIn && avatarUrl != null) {
-                                        AsyncImage(
-                                            model = avatarUrl.toHdArtworkUrl(targetSize = 256),
-                                            contentDescription = "Account photo",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isSignedIn) MaterialTheme.colorScheme.primaryContainer
-                                                    else MaterialTheme.colorScheme.secondaryContainer
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AccountCircle,
-                                                contentDescription = null,
-                                                tint = if (isSignedIn) MaterialTheme.colorScheme.onPrimaryContainer
-                                                else MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(26.dp)
+                        // 1. Account (Direct inline card)
+                        item(key = "direct_account") {
+                            ExpressiveSettingsGroup(label = "Account") {
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(GroupOuterRadius)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                            .testTag("settings_hub_account"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
+                                        if (isSignedIn && avatarUrl != null) {
+                                            AsyncImage(
+                                                model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                                                contentDescription = "Account photo",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isSignedIn) MaterialTheme.colorScheme.primaryContainer
+                                                        else MaterialTheme.colorScheme.secondaryContainer
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AccountCircle,
+                                                    contentDescription = null,
+                                                    tint = if (isSignedIn) MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            val displayName = when {
+                                                !isSignedIn -> "Sign in to AS MUSIC"
+                                                !accountInfo?.name.isNullOrBlank() -> accountInfo!!.name
+                                                isLoadingAccount -> "Syncing..."
+                                                else -> "Connected"
+                                            }
+                                            val sub = when {
+                                                !isSignedIn -> "Guest mode · Sync likes & mixes"
+                                                !accountInfo?.handle.isNullOrBlank() -> accountInfo!!.handle
+                                                accountError != null -> accountError!!
+                                                else -> "YouTube Music connected"
+                                            }
+                                            Text(
+                                                text = displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (accountError != null && accountInfo?.handle.isNullOrBlank()) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        val title = when {
-                                            !isSignedIn -> "Account"
-                                            !accountInfo?.name.isNullOrBlank() -> accountInfo!!.name
-                                            else -> "YouTube Music"
+                                        if (isSignedIn) {
+                                            if (isLoadingAccount) {
+                                                CircularProgressIndicator(
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            } else {
+                                                IconButton(
+                                                    onClick = { profileRefreshTick++ },
+                                                    modifier = Modifier.testTag("settings_youtube_refresh_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Refresh,
+                                                        contentDescription = "Refresh account",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    YouTubeAuthStore.clearCookies(context)
+                                                    accountInfo = null
+                                                    accountError = null
+                                                    localAuthRefresh++
+                                                    onYouTubeSignOut()
+                                                },
+                                                modifier = Modifier.testTag("settings_youtube_signout_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                    contentDescription = "Sign out",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = onOpenYouTubeLogin,
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .height(44.dp)
+                                                    .testTag("settings_youtube_signin_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Login,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "Sign in",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(start = 6.dp)
+                                                )
+                                            }
                                         }
-                                        val sub = when {
-                                            !isSignedIn -> "Sign in to sync likes & mixes"
-                                            !accountInfo?.handle.isNullOrBlank() -> accountInfo!!.handle
-                                            else -> "Connected · manage session"
-                                        }
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+                        }
+
+                        // 2. Appearance (Theme + Now Playing Style inline)
+                        item(key = "direct_appearance") {
+                            ExpressiveSettingsGroup(label = "Appearance") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveIconBadge(
+                                                icon = Icons.Rounded.Palette,
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Theme",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "System, Dark, or Light mode",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val modes = ThemeMode.entries
+                                            modes.forEachIndexed { idx, mode ->
+                                                val selected = preferences.themeMode == mode
+                                                val segShape = when (idx) {
+                                                    0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                                    modes.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                                                    else -> RoundedCornerShape(8.dp)
+                                                }
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .clip(if (selected) CircleShape else segShape)
+                                                        .clickable { onSelectTheme(mode) }
+                                                        .testTag("theme_chip_${mode.name.lowercase()}"),
+                                                    shape = if (selected) CircleShape else segShape,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = mode.label,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveIconBadge(
+                                                icon = Icons.Rounded.Tune,
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Now Playing Style",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Choose player screen layout",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val styles = com.example.data.model.PlayerStyle.entries
+                                            styles.forEachIndexed { idx, style ->
+                                                val selected = preferences.playerStyle == style
+                                                val segShape = when (idx) {
+                                                    0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                                    styles.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                                                    else -> RoundedCornerShape(8.dp)
+                                                }
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .clip(if (selected) CircleShape else segShape)
+                                                        .clickable { onSelectPlayerStyle(style) }
+                                                        .testTag("player_style_chip_${style.name.lowercase()}"),
+                                                    shape = if (selected) CircleShape else segShape,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = style.label,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Playback & Audio (Quality + Crossfade + Skip Silence + Auto-play Next inline)
+                        item(key = "direct_playback") {
+                            ExpressiveSettingsGroup(label = "Playback & Audio") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveIconBadge(
+                                                icon = Icons.Rounded.GraphicEq,
+                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Audio Quality",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Preferred M4A bitrate for downloads",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val presets = AudioQualityPreset.entries
+                                            presets.forEachIndexed { idx, preset ->
+                                                val selected = preferences.audioQuality == preset
+                                                val segShape = when (idx) {
+                                                    0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                                    presets.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                                                    else -> RoundedCornerShape(8.dp)
+                                                }
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .clip(if (selected) CircleShape else segShape)
+                                                        .clickable { onSelectAudioQuality(preset) }
+                                                        .testTag("audio_quality_${preset.name.lowercase()}"),
+                                                    shape = if (selected) CircleShape else segShape,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = "${preset.label} · ${preset.badge}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                                    val crossfadeOn = preferences.crossfadeSeconds > 0
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .testTag("settings_crossfade_item")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveIconBadge(
+                                                icon = Icons.Rounded.Tune,
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Crossfade",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (crossfadeOn) {
+                                                        "Smooth ${preferences.crossfadeSeconds}s fade between tracks"
+                                                    } else {
+                                                        "Off · Instant transitions"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Switch(
+                                                checked = crossfadeOn,
+                                                onCheckedChange = { on -> onSetCrossfadeSeconds(if (on) 4 else 0) },
+                                                modifier = Modifier.testTag("settings_crossfade_switch")
+                                            )
+                                        }
+                                        AnimatedVisibility(visible = crossfadeOn) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "1s",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Slider(
+                                                    value = preferences.crossfadeSeconds.toFloat().coerceIn(1f, 12f),
+                                                    onValueChange = { onSetCrossfadeSeconds(it.toInt().coerceIn(1, 12)) },
+                                                    valueRange = 1f..12f,
+                                                    steps = 10,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("settings_crossfade_slider")
+                                                )
+                                                Text(
+                                                    text = "${preferences.crossfadeSeconds}s",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                                    CompactSwitchRow(
+                                        icon = Icons.Rounded.FastForward,
+                                        badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        title = "Skip Silence",
+                                        subtitle = "Trim quiet pauses automatically",
+                                        checked = preferences.skipSilence,
+                                        onCheckedChange = onToggleSkipSilence,
+                                        testTag = "settings_skip_silence_switch"
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                                    CompactSwitchRow(
+                                        icon = Icons.Rounded.AutoMode,
+                                        badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        title = "Auto-play Next",
+                                        subtitle = "Continue radio with similar songs",
+                                        checked = autoPlayNext,
+                                        onCheckedChange = { onToggleAutoPlayNext() },
+                                        testTag = "settings_autoplay_switch"
                                     )
                                 }
                             }
                         }
 
-                        // Separated Preferences Hub
-                        item(key = "hub_preferences") {
-                            ExpressiveSettingsGroup(label = "Preferences") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
-                                    CompactActionRow(
-                                        icon = Icons.Rounded.Palette,
-                                        badgeColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        title = "Appearance",
-                                        subtitle = "${preferences.themeMode.label} theme · ${preferences.playerStyle.label} player",
-                                        testTag = "settings_hub_appearance",
-                                        onClick = { activeSubPage = SettingsSubPage.APPEARANCE }
-                                    )
-                                }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
-                                    val cfText = if (preferences.crossfadeSeconds > 0) "${preferences.crossfadeSeconds}s crossfade" else "No crossfade"
-                                    CompactActionRow(
-                                        icon = Icons.Rounded.GraphicEq,
-                                        badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        title = "Playback & Audio",
-                                        subtitle = "${preferences.audioQuality.label} · $cfText",
-                                        testTag = "settings_hub_playback",
-                                        onClick = { activeSubPage = SettingsSubPage.PLAYBACK }
-                                    )
-                                }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
+                        // 4. Downloads, Storage & Permissions (All inline)
+                        item(key = "direct_storage") {
+                            ExpressiveSettingsGroup(label = "Downloads & Storage") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 5)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.DownloadDone,
                                         badgeColor = MaterialTheme.colorScheme.primaryContainer,
                                         badgeTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        title = "Downloads & Storage",
-                                        subtitle = "$completedDownloadsCount offline · cache · permissions",
-                                        testTag = "settings_hub_storage",
-                                        onClick = { activeSubPage = SettingsSubPage.STORAGE }
+                                        title = "Offline Downloads",
+                                        subtitle = if (completedDownloadsCount == 1) "1 song saved offline" else "$completedDownloadsCount songs saved offline",
+                                        testTag = "settings_downloads_row",
+                                        onClick = onOpenDownloads
                                     )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 5)) {
+                                    CompactSwitchRow(
+                                        icon = Icons.Rounded.Image,
+                                        badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        badgeTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        title = "Embed Cover Art",
+                                        subtitle = "Save artwork inside downloaded audio",
+                                        checked = preferences.embedThumbnail,
+                                        onCheckedChange = onToggleEmbedThumbnail,
+                                        testTag = "settings_embed_art_switch"
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 5)) {
+                                    CompactActionRow(
+                                        icon = Icons.Rounded.CleaningServices,
+                                        badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        title = "Clear Cache",
+                                        subtitle = cacheStatusText ?: "Cached images & temp · ${FormatUtils.formatBytes(cacheSizeBytes)}",
+                                        testTag = "settings_clear_cache_row",
+                                        onClick = {
+                                            scope.launch {
+                                                val freed = withContext(Dispatchers.IO) {
+                                                    val before = computeFolderSizeBytes(context.cacheDir)
+                                                    context.cacheDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                                                    before
+                                                }
+                                                runCatching { context.imageLoader.memoryCache?.clear() }
+                                                cacheSizeBytes = 0L
+                                                cacheStatusText = "Cleared ${FormatUtils.formatBytes(freed)}"
+                                            }
+                                        }
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 5)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                if (localAudioGranted || localAudioDeniedOnce) {
+                                                    openAppDetailsSettings(context)
+                                                } else {
+                                                    localAudioLauncher.launch(deviceAudioPermission())
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                            .testTag("settings_local_audio_permission_row"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        ExpressiveIconBadge(
+                                            icon = Icons.Rounded.LibraryMusic,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Local Device Audio",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = when {
+                                                    localAudioGranted -> "Permission allowed · tap to manage"
+                                                    localAudioDeniedOnce -> "Denied · tap to open app settings"
+                                                    else -> "Allow access to play songs on phone"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = when {
+                                                localAudioGranted -> "On"
+                                                localAudioDeniedOnce -> "Settings"
+                                                else -> "Allow"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (localAudioGranted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(4, 5)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !notifPermissionGranted) {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                            .testTag("settings_notifications_row"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        ExpressiveIconBadge(
+                                            icon = Icons.Rounded.NotificationsActive,
+                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Notifications",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (notifPermissionGranted) "Controls & download alerts on" else "Tap to allow alerts",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = if (notifPermissionGranted) "On" else "Allow",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (notifPermissionGranted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        // About Entry (Credits, Licenses & Feedback all live cleanly inside About)
-                        item(key = "hub_about") {
-                            ExpressiveSettingsGroup(label = "App") {
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(GroupOuterRadius)) {
+                        // 5. About & App Info (Direct line-by-line rows)
+                        item(key = "direct_about") {
+                            ExpressiveSettingsGroup(label = "About") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Info,
-                                        badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        badgeTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        title = "About",
-                                        subtitle = "AS MUSIC v1.0 · Credits · Licenses · Feedback",
+                                        badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        title = "AS MUSIC",
+                                        subtitle = "Version 1.0 · Material 3 Expressive audio player",
                                         testTag = "settings_about_row",
                                         onClick = { activeSubPage = SettingsSubPage.ABOUT }
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                                    CompactActionRow(
+                                        icon = Icons.Rounded.Verified,
+                                        badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        title = "Developer Credits",
+                                        subtitle = "Yadav X Ahir · Ashish",
+                                        testTag = "settings_credits_row",
+                                        onClick = {
+                                            returnToAbout = false
+                                            activeSubPage = SettingsSubPage.CREDITS
+                                        }
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                                    CompactActionRow(
+                                        icon = Icons.Rounded.Code,
+                                        badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        title = "Open-Source Licenses",
+                                        subtitle = "Media3, Compose, Coil & libraries",
+                                        testTag = "settings_licenses_row",
+                                        onClick = {
+                                            returnToAbout = false
+                                            activeSubPage = SettingsSubPage.LICENSES
+                                        }
+                                    )
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                                    CompactActionRow(
+                                        icon = Icons.Rounded.AccountCircle,
+                                        badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        badgeTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        title = "Feedback & Support",
+                                        subtitle = "Send feedback on Telegram",
+                                        testTag = "settings_feedback_row",
+                                        onClick = {
+                                            returnToAbout = false
+                                            activeSubPage = SettingsSubPage.FEEDBACK
+                                        }
                                     )
                                 }
                             }

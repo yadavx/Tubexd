@@ -144,17 +144,18 @@ fun SplashScreen(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            shadowElevation = 8.dp,
-            modifier = Modifier.size(104.dp)
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(112.dp)
         ) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.amusic_app_icon_fg),
-                contentDescription = androidx.compose.ui.res.stringResource(id = com.example.R.string.app_name),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(
+                    painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_as_music_logo),
+                    contentDescription = androidx.compose.ui.res.stringResource(id = com.example.R.string.app_name),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(80.dp)
+                )
+            }
         }
     }
 }

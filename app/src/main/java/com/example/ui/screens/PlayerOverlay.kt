@@ -1091,6 +1091,9 @@ private fun SpotifyNowPlayingScreen(
                     }
 
                     PlayerSubView.QUEUE -> {
+                        val onCloseQueue = remember { { activeSubView = PlayerSubView.NONE } }
+                        val onAddQueueSongToPlaylist = remember { { song: StreamMetadata -> playlistPickerTarget = song } }
+                        val onOpenQueueMore = remember { { showMoreSheet = true } }
                         StyledQueueScreen(
                             currentMedia = media,
                             queue = queue,
@@ -1105,7 +1108,7 @@ private fun SpotifyNowPlayingScreen(
                             isLoadingMore = isLoadingMoreRelated,
                             hasMore = hasMoreRelated,
                             palette = palette,
-                            onClose = { activeSubView = PlayerSubView.NONE },
+                            onClose = onCloseQueue,
                             onToggleShuffle = onToggleShuffle,
                             onCycleRepeatMode = onCycleRepeatMode,
                             onToggleAutoPlay = onToggleAutoPlayNext,
@@ -1115,8 +1118,8 @@ private fun SpotifyNowPlayingScreen(
                             onEnqueueNext = onEnqueueNext,
                             onRemoveQueueItem = onRemoveQueueItem,
                             onLoadMoreRelated = onLoadMoreRelated,
-                            onAddToPlaylist = { song -> playlistPickerTarget = song },
-                            onOpenMore = { showMoreSheet = true }
+                            onAddToPlaylist = onAddQueueSongToPlaylist,
+                            onOpenMore = onOpenQueueMore
                         )
                     }
 

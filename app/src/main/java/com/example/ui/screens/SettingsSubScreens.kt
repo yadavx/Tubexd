@@ -223,12 +223,14 @@ internal fun AboutCreditsSubScreen(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.size(56.dp)
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.amusic_app_icon_fg),
-                                contentDescription = "AS MUSIC icon",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_as_music_logo),
+                                    contentDescription = "AS MUSIC icon",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

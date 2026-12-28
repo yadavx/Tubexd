@@ -2,8 +2,11 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -102,6 +105,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
@@ -417,20 +421,6 @@ private fun MusicHomeView(
     var showAllListenAgain by remember { mutableStateOf(false) }
     val pullState = rememberPullToRefreshState()
 
-    val colorScheme = MaterialTheme.colorScheme
-    val isDarkTheme = bgColor.luminance() < 0.5f
-    val bottomBaseColor = if (isDarkTheme) Color.Black else Color.White
-    val topPrimaryTint = if (isDarkTheme) {
-        colorScheme.primaryContainer.copy(alpha = 0.85f)
-    } else {
-        colorScheme.primaryContainer.copy(alpha = 0.90f)
-    }
-    val topSecondaryTint = if (isDarkTheme) {
-        colorScheme.tertiary.copy(alpha = 0.22f)
-    } else {
-        colorScheme.tertiaryContainer.copy(alpha = 0.72f)
-    }
-
     val scrollableHeader: @Composable () -> Unit = {
         Column(
             modifier = Modifier
@@ -447,20 +437,39 @@ private fun MusicHomeView(
                     .padding(start = 16.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "AS MUSIC",
-                    fontFamily = BrandFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    letterSpacing = (-0.5).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onBackground,
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
-                        .testTag("home_app_title")
-                )
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_as_music_logo),
+                                contentDescription = stringResource(R.string.app_name),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "AS MUSIC",
+                        fontFamily = BrandFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.testTag("home_app_title")
+                    )
+                }
                 if (onOpenSettings != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -473,7 +482,7 @@ private fun MusicHomeView(
                         Surface(
                             shape = CircleShape,
                             shadowElevation = 0.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
                             IconButton(
                                 onClick = { onOpenSettings.invoke() },
@@ -499,33 +508,48 @@ private fun MusicHomeView(
             ) {
                 itemsIndexed(subTabs, key = { idx, _ -> "subtab_$idx" }) { idx, label ->
                     val selected = state.musicSubTab == idx
+                    val tabBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        animationSpec = tween(200),
+                        label = "subtab_bg_$idx"
+                    )
+                    val tabFg by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        animationSpec = tween(200),
+                        label = "subtab_fg_$idx"
+                    )
+                    val tabCorner by animateDpAsState(
+                        targetValue = if (selected) 24.dp else 12.dp,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "subtab_corner_$idx"
+                    )
                     Surface(
                         modifier = Modifier
                             .height(48.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(tabCorner))
                             .clickable { onSelectSubTab(idx) }
                             .testTag("music_subtab_${label.lowercase()}"),
                         color = Color.Transparent
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Surface(
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
-                                },
+                                color = tabBg,
                                 shadowElevation = 0.dp,
-                                shape = CircleShape
+                                shape = RoundedCornerShape(tabCorner)
                             ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
+                                    color = tabFg,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                 )
                             }
@@ -535,34 +559,40 @@ private fun MusicHomeView(
                 if (state.musicSubTab == 0 && state.chips.isNotEmpty()) {
                     items(state.chips, key = { "${it.id}_${it.params.orEmpty()}" }) { chip ->
                         val selected = state.selectedChipParams != null && state.selectedChipParams == chip.params
-                        val chipAccent = chip.color?.let { Color(it.toInt()) }
+                        val chipCorner by animateDpAsState(
+                            targetValue = if (selected) 24.dp else 12.dp,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "chip_corner_${chip.id}"
+                        )
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            animationSpec = tween(180),
+                            label = "chip_bg_${chip.id}"
+                        )
                         Surface(
                             modifier = Modifier
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(chipCorner))
                                 .clickable { onSelectChip(chip.params) }
                                 .testTag("music_chip_${chip.title.lowercase().replace(" ", "_")}"),
                             color = Color.Transparent
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Surface(
-                                    color = when {
-                                        selected -> MaterialTheme.colorScheme.primary
-                                        chipAccent != null -> chipAccent.copy(alpha = 0.16f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
-                                    },
+                                    color = chipBg,
                                     shadowElevation = 0.dp,
-                                    border = if (!selected && chipAccent != null) {
-                                        BorderStroke(0.8.dp, chipAccent.copy(alpha = 0.45f))
-                                    } else null,
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(chipCorner)
                                 ) {
                                     Text(
                                         text = chip.title,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimary
+                                            MaterialTheme.colorScheme.onSecondaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },
@@ -576,7 +606,7 @@ private fun MusicHomeView(
             }
             HorizontalDivider(
                 thickness = 0.6.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
             )
         }
     }
@@ -584,24 +614,7 @@ private fun MusicHomeView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(bottomBaseColor)
-                drawRect(
-                    Brush.verticalGradient(
-                        0.0f to topPrimaryTint,
-                        0.26f to colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.52f),
-                        0.56f to bottomBaseColor.copy(alpha = 0.94f),
-                        1.0f to bottomBaseColor
-                    )
-                )
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(topSecondaryTint, Color.Transparent),
-                        center = Offset(x = size.width * 0.86f, y = size.height * 0.08f),
-                        radius = maxOf(size.width, size.height) * 0.58f
-                    )
-                )
-            },
+            .background(bgColor),
         contentAlignment = Alignment.TopCenter
     ) {
         PullToRefreshBox(
@@ -678,7 +691,8 @@ private fun MusicHomeView(
                                     onItemClick = onItemClick,
                                     onSongMore = onSongMore,
                                     onOpenBrowseLink = onOpenBrowseLink,
-                                    onPlayAllSongs = onPlayAll
+                                    onPlayAllSongs = onPlayAll,
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -722,7 +736,8 @@ private fun MusicHomeView(
                                     onItemClick = onItemClick,
                                     onSongMore = onSongMore,
                                     onOpenBrowseLink = onOpenBrowseLink,
-                                    onPlayAllSongs = onPlayAll
+                                    onPlayAllSongs = onPlayAll,
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -803,36 +818,45 @@ private fun MusicHomeView(
                                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                                 ) {
                                                     rowItems.forEach { hist ->
-                                                        Column(
+                                                        Surface(
+                                                            shape = RoundedCornerShape(22.dp),
+                                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                                                             modifier = Modifier
                                                                 .weight(1f)
+                                                                .clip(RoundedCornerShape(22.dp))
                                                                 .clickable { onPlayHistory(hist, recentHistory) }
                                                                 .testTag("listen_again_${hist.videoId}")
                                                         ) {
-                                                            MusicArtwork(
-                                                                url = hist.thumbnailUrl,
-                                                                contentDescription = hist.title,
-                                                                maskShape = RoundedCornerShape(16.dp),
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .aspectRatio(1f)
-                                                            )
-                                                            Spacer(modifier = Modifier.height(6.dp))
-                                                            Text(
-                                                                text = hist.title,
-                                                                style = MaterialTheme.typography.labelLarge,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                color = MaterialTheme.colorScheme.onBackground,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                            Text(
-                                                                text = hist.uploader,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
+                                                            Column(
+                                                                modifier = Modifier.padding(8.dp)
+                                                            ) {
+                                                                MusicArtwork(
+                                                                    url = hist.thumbnailUrl,
+                                                                    contentDescription = hist.title,
+                                                                    maskShape = RoundedCornerShape(16.dp),
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .aspectRatio(1f)
+                                                                )
+                                                                Spacer(modifier = Modifier.height(8.dp))
+                                                                Text(
+                                                                    text = hist.title,
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                                                )
+                                                                Text(
+                                                                    text = hist.uploader,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 2.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                     repeat(2 - rowItems.size) {
@@ -853,7 +877,8 @@ private fun MusicHomeView(
                                     onItemClick = onItemClick,
                                     onSongMore = onSongMore,
                                     onOpenBrowseLink = onOpenBrowseLink,
-                                    onPlayAllSongs = onPlayAll
+                                    onPlayAllSongs = onPlayAll,
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                             if (state.isLoadingMoreHome) {

@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -657,21 +659,43 @@ fun MusicMoodTileGrid(
             ) {
                 pair.forEach { link ->
                     val stripeColor = link.color?.let { Color(it.toInt()) } ?: MaterialTheme.colorScheme.primary
+                    val tileInteraction = remember { MutableInteractionSource() }
+                    val tilePressed by tileInteraction.collectIsPressedAsState()
+                    val tileScale by animateFloatAsState(
+                        targetValue = if (tilePressed) 0.96f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "mood_tile_scale"
+                    )
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onLinkClick(link) }
+                            .height(54.dp)
+                            .graphicsLayer {
+                                scaleX = tileScale
+                                scaleY = tileScale
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(
+                                interactionSource = tileInteraction,
+                                indication = null,
+                                onClick = { onLinkClick(link) }
+                            )
                             .testTag("music_mood_tile_${link.title.lowercase().replace(" ", "_")}"),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .width(6.dp)
-                                    .height(52.dp)
+                                    .width(5.dp)
+                                    .height(28.dp)
+                                    .clip(CircleShape)
                                     .background(stripeColor)
                             )
                             Text(
@@ -681,7 +705,7 @@ fun MusicMoodTileGrid(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             )
                         }
                     }
@@ -701,6 +725,16 @@ fun MusicShelfCard(
     modifier: Modifier = Modifier
 ) {
     val isArtist = item is ArtistItem
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "shelf_card_scale"
+    )
     val subtitle = when (item) {
         is SongItem -> item.artists.joinToString(", ") { it.name }
         is AlbumItem -> item.subtitleText()
@@ -710,9 +744,17 @@ fun MusicShelfCard(
     }
     Column(
         modifier = modifier
-            .width(if (isArtist) 136.dp else 150.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .width(if (isArtist) 136.dp else 152.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = onClick
+            )
             .padding(4.dp)
             .testTag("music_card_${item.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
@@ -721,7 +763,7 @@ fun MusicShelfCard(
             is ArtistItem -> ArtistMaskShape
             is PlaylistItem -> PlaylistMaskShape
             is AlbumItem -> AlbumMaskShape
-            else -> RoundedCornerShape(18.dp)
+            else -> RoundedCornerShape(20.dp)
         }
         MusicArtwork(
             url = item.thumbnail,
@@ -736,12 +778,6 @@ fun MusicShelfCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .shadow(
-                    elevation = 8.dp,
-                    shape = cardMaskShape,
-                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)
-                )
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
