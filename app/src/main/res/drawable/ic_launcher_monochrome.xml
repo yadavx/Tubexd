@@ -4,58 +4,46 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Headphones headband arch strictly inside 66dp safe zone -->
-    <path
-        android:pathData="M34.5,47 C34.5,33.5 43.2,26 54,26 C64.8,26 73.5,33.5 73.5,47"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.6"
-        android:strokeLineCap="round" />
-
-    <!-- Left earcup outer shell + cushion -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M31.5,45.5 C29.0,46.0 27.6,49.0 27.6,52.8 C27.6,56.8 29.4,59.8 32.0,60.3 L34.0,60.3 C35.3,60.3 36.2,59.3 36.2,58.0 L36.2,47.8 C36.2,46.3 35.1,45.2 33.7,45.2 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38.2,46.5 C39.6,46.5 40.7,47.7 40.7,49.2 L40.7,57.2 C40.7,58.8 39.5,60.0 38.0,60.0 C37.2,60.0 36.7,59.3 36.7,58.4 L36.7,48.1 C36.7,47.2 37.3,46.5 38.2,46.5 Z" />
-
-    <!-- Right earcup outer shell + cushion -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M76.5,45.5 C79.0,46.0 80.4,49.0 80.4,52.8 C80.4,56.8 78.6,59.8 76.0,60.3 L74.0,60.3 C72.7,60.3 71.8,59.3 71.8,58.0 L71.8,47.8 C71.8,46.3 72.9,45.2 74.3,45.2 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M69.8,46.5 C68.4,46.5 67.3,47.7 67.3,49.2 L67.3,57.2 C67.3,58.8 68.5,60.0 70.0,60.0 C70.8,60.0 71.3,59.3 71.3,58.4 L71.3,48.1 C71.3,47.2 70.7,46.5 69.8,46.5 Z" />
-
-    <!-- Beamed double eighth music note centered inside headphones -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48.5,38.0 L62.0,34.4 C63.2,34.1 64.3,35.0 64.3,36.2 L64.3,53.2 C64.3,56.5 61.4,59.0 57.9,59.0 C54.8,59.0 52.5,57.0 52.5,54.3 C52.5,51.6 55.1,49.4 58.3,49.4 C59.5,49.4 60.5,49.7 61.3,50.1 L61.3,40.4 L51.4,43.0 L51.4,55.5 C51.4,58.8 48.5,61.3 45.0,61.3 C41.9,61.3 39.6,59.3 39.6,56.6 C39.6,53.9 42.2,51.7 45.4,51.7 C46.6,51.7 47.6,52.0 48.5,52.4 Z" />
-
-    <!-- Ribbon swoosh curling dynamically around the note -->
-    <path
-        android:pathData="M51.5,52.5 C55.5,46.0 63.0,45.5 66.2,41.2 C67.0,40.1 66.1,38.8 64.8,38.8"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.0"
-        android:strokeLineCap="round" />
-
-    <!-- Bold geometric "A" mark -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M34.0,78.5 L42.5,63.2 L47.8,63.2 L52.0,78.5 L46.6,78.5 L45.8,75.3 L40.0,75.3 L38.4,78.5 Z M41.8,71.7 L44.9,71.7 L44.0,67.5 Z" />
-
-    <!-- Bold geometric "S" mark -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M55.0,78.5 L56.0,74.8 L63.5,74.8 C64.9,74.8 65.7,74.3 65.9,73.5 C66.1,72.7 65.4,72.3 64.0,72.3 L59.8,72.3 C56.3,72.3 54.4,70.5 55.1,67.6 C55.8,64.8 58.6,63.2 62.6,63.2 L72.4,63.2 L71.4,66.9 L63.3,66.9 C62.0,66.9 61.2,67.3 61.0,68.1 C60.8,68.8 61.5,69.2 62.8,69.2 L67.0,69.2 C70.6,69.2 72.5,71.0 71.7,74.0 C70.9,77.0 68.1,78.5 63.8,78.5 Z" />
-
-    <!-- Sweeping signature swoosh across AS -->
-    <path
-        android:pathData="M38.5,80.5 C49.0,73.0 65.5,68.0 75.5,69.8 C77.2,70.1 78.2,71.3 77.7,72.8"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round" />
-
+    <group
+        android:scaleX="0.17"
+        android:scaleY="0.17"
+        android:translateX="10.48"
+        android:translateY="10.48">
+        <path
+            android:pathData="M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="18" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M123,244 A7,7 0 0 1 130,251 L130,285 A7,7 0 0 1 123,292 A7,7 0 0 1 116,285 L116,251 A7,7 0 0 1 123,244 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M145,216 A7,7 0 0 1 152,223 L152,313 A7,7 0 0 1 145,320 A7,7 0 0 1 138,313 L138,223 A7,7 0 0 1 145,216 Z" />
+        <path
+            android:pathData="M178,320 L226,192 L274,320"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="26"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M196,278 L256,278"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="22"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M342,204 C296,182 266,228 306,250 C350,274 348,324 294,324 C266,324 252,310 248,296"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="26"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M368,292 L368,176 L402,192"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M352,276 A18,18 0 1 0 352,312 A18,18 0 1 0 352,276 Z" />
+    </group>
 </vector>

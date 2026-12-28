@@ -125,6 +125,7 @@ import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtAccountInfo
 import com.example.ui.MusicUiState
 import com.example.ui.components.AppIcons
+import com.example.ui.components.AsMusicLogoMark
 import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.MusicHomeSkeleton
 import com.example.ui.components.MusicListSkeleton
@@ -198,6 +199,7 @@ fun MusicScreen(
     accountInfo: YtAccountInfo? = null,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
+    onOpenYouTubeLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var sheetSong by remember { mutableStateOf<SongItem?>(null) }
@@ -325,6 +327,7 @@ fun MusicScreen(
                 onSelectSubTab = onSelectSubTab,
                 onSelectChip = onSelectChip,
                 onOpenSettings = onOpenSettings,
+                onOpenYouTubeLogin = onOpenYouTubeLogin,
                 onOpenBrowseLink = onOpenBrowseLink,
                 onPlayHistory = onPlayHistory,
                 onPlayAll = { songs ->
@@ -391,6 +394,7 @@ private fun MusicHomeView(
     onSelectSubTab: (Int) -> Unit,
     onSelectChip: (String?) -> Unit,
     onOpenSettings: (() -> Unit)?,
+    onOpenYouTubeLogin: (() -> Unit)?,
     onOpenBrowseLink: (BrowseLink) -> Unit,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
@@ -444,22 +448,12 @@ private fun MusicHomeView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_as_music_logo),
-                                contentDescription = stringResource(R.string.app_name),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
+                    AsMusicLogoMark(
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier.size(40.dp)
+                    )
                     Text(
-                        text = "AS MUSIC",
+                        text = "MUSIC",
                         fontFamily = BrandFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp,
@@ -475,9 +469,15 @@ private fun MusicHomeView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        HeaderProfileGreetingChip(
+                        HeaderProfileIconButton(
                             accountInfo = accountInfo,
-                            onClick = { onOpenSettings.invoke() }
+                            onClick = {
+                                if (accountInfo != null) {
+                                    onOpenSettings.invoke()
+                                } else {
+                                    onOpenYouTubeLogin?.invoke() ?: onOpenSettings.invoke()
+                                }
+                            }
                         )
                         Surface(
                             shape = CircleShape,
@@ -772,12 +772,14 @@ private fun MusicHomeView(
                             }
                             if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
                                 item(key = "home_listen_again") {
+                                    val nowPlaying = LocalNowPlayingTrackState.current
                                     val topFour = remember(recentHistory) { recentHistory.take(4) }
                                     val rows = remember(topFour) { topFour.chunked(2) }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 8.dp, bottom = 10.dp)
+                                            .animateItem()
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -810,52 +812,96 @@ private fun MusicHomeView(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             rows.forEach { rowItems ->
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     rowItems.forEach { hist ->
+                                                        val isCurrentTrack = nowPlaying.matches(id = hist.videoId)
                                                         Surface(
-                                                            shape = RoundedCornerShape(22.dp),
-                                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                            shape = RoundedCornerShape(16.dp),
+                                                            shadowElevation = 0.dp,
+                                                            color = if (isCurrentTrack) {
+                                                                MaterialTheme.colorScheme.primaryContainer
+                                                            } else {
+                                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                                            },
                                                             modifier = Modifier
                                                                 .weight(1f)
-                                                                .clip(RoundedCornerShape(22.dp))
+                                                                .height(60.dp)
+                                                                .clip(RoundedCornerShape(16.dp))
                                                                 .clickable { onPlayHistory(hist, recentHistory) }
                                                                 .testTag("listen_again_${hist.videoId}")
                                                         ) {
-                                                            Column(
-                                                                modifier = Modifier.padding(8.dp)
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .padding(end = 10.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
                                                             ) {
-                                                                MusicArtwork(
-                                                                    url = hist.thumbnailUrl,
-                                                                    contentDescription = hist.title,
-                                                                    maskShape = RoundedCornerShape(16.dp),
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .aspectRatio(1f)
-                                                                )
-                                                                Spacer(modifier = Modifier.height(8.dp))
-                                                                Text(
-                                                                    text = hist.title,
-                                                                    style = MaterialTheme.typography.labelLarge,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                                                )
-                                                                Text(
-                                                                    text = hist.uploader,
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 2.dp)
-                                                                )
+                                                                Box(
+                                                                    modifier = Modifier.size(60.dp),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    MusicArtwork(
+                                                                        url = hist.thumbnailUrl,
+                                                                        contentDescription = hist.title,
+                                                                        maskShape = RoundedCornerShape(
+                                                                            topStart = 16.dp,
+                                                                            bottomStart = 16.dp,
+                                                                            topEnd = 4.dp,
+                                                                            bottomEnd = 4.dp
+                                                                        ),
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                    if (isCurrentTrack) {
+                                                                        Box(
+                                                                            modifier = Modifier
+                                                                                .fillMaxSize()
+                                                                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
+                                                                            contentAlignment = Alignment.Center
+                                                                        ) {
+                                                                            ThreeBarWaveAnimation(
+                                                                                isPlaying = nowPlaying.isPlaying,
+                                                                                color = MaterialTheme.colorScheme.primary,
+                                                                                barWidth = 3.dp,
+                                                                                maxHeight = 16.dp
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                                Spacer(modifier = Modifier.width(10.dp))
+                                                                Column(
+                                                                    modifier = Modifier.weight(1f),
+                                                                    verticalArrangement = Arrangement.Center
+                                                                ) {
+                                                                    Text(
+                                                                        text = hist.title,
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        fontWeight = if (isCurrentTrack) FontWeight.Bold else FontWeight.SemiBold,
+                                                                        color = if (isCurrentTrack) {
+                                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                                        } else {
+                                                                            MaterialTheme.colorScheme.onSurface
+                                                                        },
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                    Text(
+                                                                        text = hist.uploader,
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        color = if (isCurrentTrack) {
+                                                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                                        } else {
+                                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        },
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1018,102 +1064,53 @@ private fun MusicHomeView(
     }
 }
 
-private fun resolveCompactTimeGreeting(): Pair<String, String> {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when (hour) {
-        in 5..11 -> "Morning" to "☀️"
-        in 12..16 -> "Afternoon" to "🌤️"
-        in 17..20 -> "Evening" to "🌆"
-        else -> "Night" to "🌙"
-    }
-}
-
 @Composable
-private fun HeaderProfileGreetingChip(
+private fun HeaderProfileIconButton(
     accountInfo: YtAccountInfo?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var greetingState by remember { mutableStateOf(resolveCompactTimeGreeting()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            greetingState = resolveCompactTimeGreeting()
-            delay(60_000L)
-        }
-    }
-    val (greeting, emoji) = greetingState
     val fullName = accountInfo?.name?.trim()?.takeIf { it.isNotBlank() }
-    val shortName = fullName?.substringBefore(" ")?.takeIf { it.isNotBlank() } ?: fullName
     val avatarUrl = accountInfo?.avatarUrl?.takeIf { it.isNotBlank() }
 
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        ),
-        shadowElevation = 0.dp,
+    Box(
         modifier = modifier
-            .height(48.dp)
-            .widthIn(max = 148.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
-            .testTag("music_profile_button")
+            .testTag("music_profile_button"),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(start = 8.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (accountInfo != null) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    avatarUrl != null -> AsyncImage(
-                        model = avatarUrl.toHdArtworkUrl(targetSize = 256),
-                        contentDescription = fullName ?: "Account avatar",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                    fullName != null -> Text(
-                        text = fullName.first().uppercaseChar().toString(),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    else -> Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = "Sign in",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Column(verticalArrangement = Arrangement.Center) {
-                Text(
-                    text = "$greeting $emoji",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 12.sp
+            when {
+                avatarUrl != null -> AsyncImage(
+                    model = avatarUrl.toHdArtworkUrl(targetSize = 256),
+                    contentDescription = fullName ?: "Account photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
                 )
-                Text(
-                    text = shortName ?: "Sign in",
-                    style = MaterialTheme.typography.labelMedium,
+                fullName != null -> Text(
+                    text = fullName.first().uppercaseChar().toString(),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 14.sp
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                else -> Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = "Sign in",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

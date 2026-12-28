@@ -1,61 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="64"
-    android:viewportHeight="64">
-
-    <!-- Headphones headband arch -->
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Solid Matte Black Squircle Base -->
     <path
-        android:pathData="M12.5,27 C12.5,13.5 21.2,6 32,6 C42.8,6 51.5,13.5 51.5,27"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.6"
+        android:fillColor="#111113"
+        android:pathData="M140,24 L372,24 A116,116 0 0 1 488,140 L488,372 A116,116 0 0 1 372,488 L140,488 A116,116 0 0 1 24,372 L24,140 A116,116 0 0 1 140,24 Z" />
+    <!-- Flat Geometric Accent Ring -->
+    <path
+        android:pathData="M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"
+        android:strokeColor="#232329"
+        android:strokeWidth="18" />
+    <path
+        android:pathData="M256,98 A158,158 0 0 1 414,256"
+        android:strokeColor="#FF4D3D"
+        android:strokeWidth="18"
         android:strokeLineCap="round" />
-
-    <!-- Left earcup -->
+    <!-- Sharp Flat Equalizer Bars (Left Accent) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M9.5,25.5 C7.0,26.0 5.6,29.0 5.6,32.8 C5.6,36.8 7.4,39.8 10.0,40.3 L12.0,40.3 C13.3,40.3 14.2,39.3 14.2,38.0 L14.2,27.8 C14.2,26.3 13.1,25.2 11.7,25.2 Z" />
+        android:fillColor="#FF4D3D"
+        android:pathData="M123,244 A7,7 0 0 1 130,251 L130,285 A7,7 0 0 1 123,292 A7,7 0 0 1 116,285 L116,251 A7,7 0 0 1 123,244 Z" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M16.2,26.5 C17.6,26.5 18.7,27.7 18.7,29.2 L18.7,37.2 C18.7,38.8 17.5,40.0 16.0,40.0 C15.2,40.0 14.7,39.3 14.7,38.4 L14.7,28.1 C14.7,27.2 15.3,26.5 16.2,26.5 Z" />
-
-    <!-- Right earcup -->
+        android:fillColor="#FF4D3D"
+        android:pathData="M145,216 A7,7 0 0 1 152,223 L152,313 A7,7 0 0 1 145,320 A7,7 0 0 1 138,313 L138,223 A7,7 0 0 1 145,216 Z" />
+    <!-- Crisp Flat AS Monogram -->
+    <!-- Letter A -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54.5,25.5 C57.0,26.0 58.4,29.0 58.4,32.8 C58.4,36.8 56.6,39.8 54.0,40.3 L52.0,40.3 C50.7,40.3 49.8,39.3 49.8,38.0 L49.8,27.8 C49.8,26.3 50.9,25.2 52.3,25.2 Z" />
+        android:pathData="M178,320 L226,192 L274,320"
+        android:strokeColor="#F5F5F7"
+        android:strokeWidth="26"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M47.8,26.5 C46.4,26.5 45.3,27.7 45.3,29.2 L45.3,37.2 C45.3,38.8 46.5,40.0 48.0,40.0 C48.8,40.0 49.3,39.3 49.3,38.4 L49.3,28.1 C49.3,27.2 48.7,26.5 47.8,26.5 Z" />
-
-    <!-- Beamed double eighth music note -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M26.5,18.0 L40.0,14.4 C41.2,14.1 42.3,15.0 42.3,16.2 L42.3,33.2 C42.3,36.5 39.4,39.0 35.9,39.0 C32.8,39.0 30.5,37.0 30.5,34.3 C30.5,31.6 33.1,29.4 36.3,29.4 C37.5,29.4 38.5,29.7 39.3,30.1 L39.3,20.4 L29.4,23.0 L29.4,35.5 C29.4,38.8 26.5,41.3 23.0,41.3 C19.9,41.3 17.6,39.3 17.6,36.6 C17.6,33.9 20.2,31.7 23.4,31.7 C24.6,31.7 25.6,32.0 26.5,32.4 Z" />
-
-    <!-- Note swoosh -->
-    <path
-        android:pathData="M29.5,32.5 C33.5,26.0 41.0,25.5 44.2,21.2 C45.0,20.1 44.1,18.8 42.8,18.8"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.0"
+        android:pathData="M196,278 L256,278"
+        android:strokeColor="#F5F5F7"
+        android:strokeWidth="22"
         android:strokeLineCap="round" />
-
-    <!-- Bold "A" -->
+    <!-- Letter S -->
     <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M12.0,58.5 L20.5,43.2 L25.8,43.2 L30.0,58.5 L24.6,58.5 L23.8,55.3 L18.0,55.3 L16.4,58.5 Z M19.8,51.7 L22.9,51.7 L22.0,47.5 Z" />
-
-    <!-- Bold "S" -->
+        android:pathData="M342,204 C296,182 266,228 306,250 C350,274 348,324 294,324 C266,324 252,310 248,296"
+        android:strokeColor="#F5F5F7"
+        android:strokeWidth="26"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Minimal Solid Music Note Dot (Top Right Accent) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M33.0,58.5 L34.0,54.8 L41.5,54.8 C42.9,54.8 43.7,54.3 43.9,53.5 C44.1,52.7 43.4,52.3 42.0,52.3 L37.8,52.3 C34.3,52.3 32.4,50.5 33.1,47.6 C33.8,44.8 36.6,43.2 40.6,43.2 L50.4,43.2 L49.4,46.9 L41.3,46.9 C40.0,46.9 39.2,47.3 39.0,48.1 C38.8,48.8 39.5,49.2 40.8,49.2 L45.0,49.2 C48.6,49.2 50.5,51.0 49.7,54.0 C48.9,57.0 46.1,58.5 41.8,58.5 Z" />
-
-    <!-- Sweeping ribbon swoosh across AS -->
+        android:pathData="M368,292 L368,176 L402,192"
+        android:strokeColor="#FF4D3D"
+        android:strokeWidth="14"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:pathData="M16.5,60.5 C27.0,53.0 43.5,48.0 53.5,49.8 C55.2,50.1 56.2,51.3 55.7,52.8"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round" />
-
+        android:fillColor="#FF4D3D"
+        android:pathData="M352,276 A18,18 0 1 0 352,312 A18,18 0 1 0 352,276 Z" />
 </vector>

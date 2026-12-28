@@ -2,24 +2,54 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
+    android:viewportWidth="512"
+    android:viewportHeight="512"
     android:tint="#FFFFFF">
-    <!-- Headphones arch -->
-    <path
-        android:pathData="M4.2,13.2 C4.2,8.1 7.6,4.5 12,4.5 C16.4,4.5 19.8,8.1 19.8,13.2"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round" />
-    <!-- Left & right earcups -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M3.2,12.2 C2.0,12.5 1.4,13.7 1.4,15.3 C1.4,17.0 2.2,18.2 3.5,18.5 L4.9,18.5 C5.6,18.5 6.2,17.9 6.2,17.2 L6.2,13.5 C6.2,12.8 5.6,12.2 4.9,12.2 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M20.8,12.2 C22.0,12.5 22.6,13.7 22.6,15.3 C22.6,17.0 21.8,18.2 20.5,18.5 L19.1,18.5 C18.4,18.5 17.8,17.9 17.8,17.2 L17.8,13.5 C17.8,12.8 18.4,12.2 19.1,12.2 Z" />
-    <!-- Center double eighth note -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M10.1,10.0 L15.4,8.6 C15.9,8.5 16.4,8.9 16.4,9.4 L16.4,16.4 C16.4,17.8 15.2,18.9 13.7,18.9 C12.4,18.9 11.4,18.0 11.4,16.9 C11.4,15.8 12.5,14.9 13.9,14.9 C14.4,14.9 14.8,15.0 15.1,15.2 L15.1,11.1 L11.3,12.1 L11.3,17.4 C11.3,18.8 10.1,19.9 8.6,19.9 C7.3,19.9 6.3,19.0 6.3,17.9 C6.3,16.8 7.4,15.9 8.8,15.9 C9.3,15.9 9.7,16.0 10.1,16.2 Z" />
+    <group
+        android:scaleX="1.28"
+        android:scaleY="1.28"
+        android:translateX="-71.68"
+        android:translateY="-71.68">
+        <!-- Ring -->
+        <path
+            android:pathData="M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="22" />
+        <!-- Equalizer Bars -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M123,244 A7,7 0 0 1 130,251 L130,285 A7,7 0 0 1 123,292 A7,7 0 0 1 116,285 L116,251 A7,7 0 0 1 123,244 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M145,216 A7,7 0 0 1 152,223 L152,313 A7,7 0 0 1 145,320 A7,7 0 0 1 138,313 L138,223 A7,7 0 0 1 145,216 Z" />
+        <!-- Letter A -->
+        <path
+            android:pathData="M178,320 L226,192 L274,320"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M196,278 L256,278"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="26"
+            android:strokeLineCap="round" />
+        <!-- Letter S -->
+        <path
+            android:pathData="M342,204 C296,182 266,228 306,250 C350,274 348,324 294,324 C266,324 252,310 248,296"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Music Note -->
+        <path
+            android:pathData="M368,292 L368,176 L402,192"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="20"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M352,276 A18,18 0 1 0 352,312 A18,18 0 1 0 352,276 Z" />
+    </group>
 </vector>

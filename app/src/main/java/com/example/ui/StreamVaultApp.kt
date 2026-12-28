@@ -451,7 +451,12 @@ fun StreamVaultApp(
                                         )
                                     )
                                 },
-                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) }
+                                onOpenSettings = { viewModel.selectDestination(AppDestination.SETTINGS) },
+                                onOpenYouTubeLogin = {
+                                    loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
+                                    loginCompletesOnboarding = false
+                                    showYouTubeLogin = true
+                                }
                             )
 
                             AppDestination.LIBRARY -> LibraryScreen(

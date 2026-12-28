@@ -1,8 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/as_music_logo_full"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.17"
+        android:scaleY="0.17"
+        android:translateX="10.48"
+        android:translateY="10.48">
+        <!-- Flat Geometric Accent Ring -->
+        <path
+            android:pathData="M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"
+            android:strokeColor="#232329"
+            android:strokeWidth="18" />
+        <path
+            android:pathData="M256,98 A158,158 0 0 1 414,256"
+            android:strokeColor="#FF4D3D"
+            android:strokeWidth="18"
+            android:strokeLineCap="round" />
+        <!-- Sharp Flat Equalizer Bars (Left Accent) -->
+        <path
+            android:fillColor="#FF4D3D"
+            android:pathData="M123,244 A7,7 0 0 1 130,251 L130,285 A7,7 0 0 1 123,292 A7,7 0 0 1 116,285 L116,251 A7,7 0 0 1 123,244 Z" />
+        <path
+            android:fillColor="#FF4D3D"
+            android:pathData="M145,216 A7,7 0 0 1 152,223 L152,313 A7,7 0 0 1 145,320 A7,7 0 0 1 138,313 L138,223 A7,7 0 0 1 145,216 Z" />
+        <!-- Crisp Flat AS Monogram -->
+        <!-- Letter A -->
+        <path
+            android:pathData="M178,320 L226,192 L274,320"
+            android:strokeColor="#F5F5F7"
+            android:strokeWidth="26"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M196,278 L256,278"
+            android:strokeColor="#F5F5F7"
+            android:strokeWidth="22"
+            android:strokeLineCap="round" />
+        <!-- Letter S -->
+        <path
+            android:pathData="M342,204 C296,182 266,228 306,250 C350,274 348,324 294,324 C266,324 252,310 248,296"
+            android:strokeColor="#F5F5F7"
+            android:strokeWidth="26"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Minimal Solid Music Note (Right Accent) -->
+        <path
+            android:pathData="M368,292 L368,176 L402,192"
+            android:strokeColor="#FF4D3D"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF4D3D"
+            android:pathData="M352,276 A18,18 0 1 0 352,312 A18,18 0 1 0 352,276 Z" />
+    </group>
+</vector>

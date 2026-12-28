@@ -218,20 +218,10 @@ internal fun AboutCreditsSubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        com.example.ui.components.AsMusicLogoMark(
+                            contentDescription = "AS MUSIC icon",
                             modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_as_music_logo),
-                                    contentDescription = "AS MUSIC icon",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                            }
-                        }
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "AS MUSIC",

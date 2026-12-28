@@ -119,8 +119,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val GroupOuterRadius = 26.dp
-private val GroupInnerRadius = 8.dp
+private val GroupOuterRadius = 24.dp
+private val GroupInnerRadius = 12.dp
 
 private fun expressiveGroupShape(index: Int, count: Int): RoundedCornerShape {
     if (count <= 1) return RoundedCornerShape(GroupOuterRadius)
@@ -991,7 +991,7 @@ fun SettingsScreen(
                             top = 8.dp,
                             bottom = bottomContentPadding.calculateBottomPadding() + 28.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         item(key = "settings_header") {
                             Row(
@@ -1027,20 +1027,10 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                com.example.ui.components.AsMusicLogoMark(
+                                    contentDescription = "AS MUSIC logo",
                                     modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_as_music_logo),
-                                            contentDescription = "AS MUSIC logo",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
 
@@ -1322,10 +1312,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 3. Playback & Audio (Quality + Crossfade + Skip Silence + Auto-play Next inline)
-                        item(key = "direct_playback") {
-                            ExpressiveSettingsGroup(label = "Playback & Audio") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
+                        // 3. Audio Quality (Separate section)
+                        item(key = "direct_audio_quality") {
+                            ExpressiveSettingsGroup(label = "Audio Quality") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1391,7 +1381,13 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                            }
+                        }
+
+                        // 4. Playback (Separate section)
+                        item(key = "direct_playback") {
+                            ExpressiveSettingsGroup(label = "Playback") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
                                     val crossfadeOn = preferences.crossfadeSeconds > 0
                                     Column(
                                         modifier = Modifier
@@ -1464,7 +1460,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.FastForward,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1476,7 +1472,7 @@ fun SettingsScreen(
                                         testTag = "settings_skip_silence_switch"
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.AutoMode,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1491,10 +1487,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 4. Downloads, Storage & Permissions (All inline)
-                        item(key = "direct_storage") {
-                            ExpressiveSettingsGroup(label = "Downloads & Storage") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 5)) {
+                        // 5. Downloads (Separate section)
+                        item(key = "direct_downloads") {
+                            ExpressiveSettingsGroup(label = "Downloads") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.DownloadDone,
                                         badgeColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1505,7 +1501,7 @@ fun SettingsScreen(
                                         onClick = onOpenDownloads
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 5)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.Image,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1517,7 +1513,13 @@ fun SettingsScreen(
                                         testTag = "settings_embed_art_switch"
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 5)) {
+                            }
+                        }
+
+                        // 6. Storage (Separate section)
+                        item(key = "direct_storage") {
+                            ExpressiveSettingsGroup(label = "Storage") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.CleaningServices,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1539,7 +1541,13 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 5)) {
+                            }
+                        }
+
+                        // 7. Permissions (Separate section)
+                        item(key = "direct_permissions") {
+                            ExpressiveSettingsGroup(label = "Permissions") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1589,7 +1597,7 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(4, 5)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1632,10 +1640,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 5. About & App Info (Direct line-by-line rows)
+                        // 8. About (Separate section)
                         item(key = "direct_about") {
                             ExpressiveSettingsGroup(label = "About") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 4)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Info,
                                         badgeColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1646,7 +1654,7 @@ fun SettingsScreen(
                                         onClick = { activeSubPage = SettingsSubPage.ABOUT }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 4)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Verified,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1660,7 +1668,13 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 4)) {
+                            }
+                        }
+
+                        // 9. Licenses & Feedback (Separate section)
+                        item(key = "direct_licenses_feedback") {
+                            ExpressiveSettingsGroup(label = "Licenses & Feedback") {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Code,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1674,7 +1688,7 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(3, 4)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.AccountCircle,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1917,7 +1931,7 @@ private fun ExpressiveSettingsGroup(
         )
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             content()
         }
