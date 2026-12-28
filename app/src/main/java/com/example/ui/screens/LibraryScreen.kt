@@ -160,6 +160,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var openPlaylistId by remember { mutableStateOf<String?>(null) }
+    var openedPlaylistFromHub by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<UserPlaylist?>(null) }
     var hasLocalAudioPerm by remember { mutableStateOf(hasDeviceAudioPermission(context)) }
@@ -187,8 +188,35 @@ fun LibraryScreen(
         playlists.firstOrNull { it.id == openPlaylistId }
     }
 
-    BackHandler(enabled = selectedTab == 2 && activePlaylist != null) {
-        openPlaylistId = null
+    val handleLibraryBack: () -> Unit = {
+        when {
+            selectedTab == 2 && activePlaylist != null -> {
+                val goHub = openedPlaylistFromHub
+                openPlaylistId = null
+                openedPlaylistFromHub = false
+                if (goHub) onSelectTab(-1)
+            }
+            selectedTab >= 0 -> {
+                openPlaylistId = null
+                openedPlaylistFromHub = false
+                onSelectTab(-1)
+            }
+        }
+    }
+
+    BackHandler(enabled = selectedTab >= 0) {
+        handleLibraryBack()
+    }
+
+    val isFullScreenSection = selectedTab >= 0
+    val headerTitle = when {
+        selectedTab == 2 && activePlaylist != null -> activePlaylist.name
+        selectedTab == 0 -> "Downloads"
+        selectedTab == 1 -> "Liked Songs"
+        selectedTab == 2 -> "Playlists"
+        selectedTab == 3 -> "History"
+        selectedTab == 4 -> "Local Device"
+        else -> "Library"
     }
 
     Column(
@@ -200,23 +228,30 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
-                .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+                .padding(
+                    start = if (isFullScreenSection) 8.dp else 18.dp,
+                    end = 12.dp,
+                    top = 12.dp,
+                    bottom = 6.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (selectedTab == 2 && activePlaylist != null) {
+            if (isFullScreenSection) {
                 IconButton(
-                    onClick = { openPlaylistId = null },
-                    modifier = Modifier.testTag("playlist_detail_back")
+                    onClick = handleLibraryBack,
+                    modifier = Modifier.testTag(
+                        if (selectedTab == 2 && activePlaylist != null) "playlist_detail_back" else "library_section_back"
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to playlists",
+                        contentDescription = stringResource(R.string.cd_back),
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = activePlaylist.name,
+                    text = headerTitle,
                     fontFamily = BrandFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 26.sp,
@@ -246,7 +281,7 @@ fun LibraryScreen(
                     Text("Clear", color = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (selectedTab == 2 && activePlaylist == null) {
+            if (selectedTab == -1 || (selectedTab == 2 && activePlaylist == null)) {
                 IconButton(
                     onClick = { showCreatePlaylistDialog = true },
                     modifier = Modifier.testTag("library_create_playlist_top")
@@ -277,209 +312,6 @@ fun LibraryScreen(
             }
         }
 
-        // Large Double-Line Material 3 Expressive 2x2 Category Grid (start-rounded / end-rounded)
-        if (!(selectedTab == 2 && activePlaylist != null)) {
-            val savedCount = downloads.count { it.status == "COMPLETED" } + diskFiles.size
-            val row1 = listOf(
-                Triple(0, "Downloads", if (activeDownloadCount > 0) "$activeDownloadCount active" else "$savedCount saved"),
-                Triple(1, "Liked", "${bookmarks.size} liked")
-            )
-            val row2 = listOf(
-                Triple(2, "Playlists", if (playlists.size == 1) "1 playlist" else "${playlists.size} playlists"),
-                Triple(3, "History", "${history.size} played")
-            )
-            val iconFor: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { id ->
-                when (id) {
-                    0 -> Icons.Rounded.DownloadDone
-                    1 -> Icons.Rounded.Favorite
-                    2 -> Icons.Rounded.QueueMusic
-                    else -> Icons.Rounded.History
-                }
-            }
-            val tagFor: (Int) -> String = { id ->
-                when (id) {
-                    0 -> "library_tab_downloads"
-                    1 -> "library_tab_bookmarks"
-                    2 -> "library_tab_playlists"
-                    else -> "library_tab_history"
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    row1.forEachIndexed { idx, (tabId, label, subtitle) ->
-                        LibraryExpressiveTile(
-                            label = label,
-                            subtitle = subtitle,
-                            icon = iconFor(tabId),
-                            selected = selectedTab == tabId,
-                            badgeCount = if (tabId == 0) activeDownloadCount else 0,
-                            shape = libraryGridTileShape(idx),
-                            onClick = {
-                                if (tabId != 2) openPlaylistId = null
-                                onSelectTab(tabId)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(tagFor(tabId))
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    row2.forEachIndexed { idx, (tabId, label, subtitle) ->
-                        LibraryExpressiveTile(
-                            label = label,
-                            subtitle = subtitle,
-                            icon = iconFor(tabId),
-                            selected = selectedTab == tabId,
-                            badgeCount = 0,
-                            shape = libraryGridTileShape(idx + 2),
-                            onClick = {
-                                if (tabId != 2) openPlaylistId = null
-                                onSelectTab(tabId)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(tagFor(tabId))
-                        )
-                    }
-                }
-                val isLocalSelected = selectedTab == 4
-                Surface(
-                    onClick = {
-                        openPlaylistId = null
-                        onSelectTab(4)
-                    },
-                    shape = RoundedCornerShape(22.dp),
-                    color = if (isLocalSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("library_tab_local_device")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isLocalSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhoneAndroid,
-                                    contentDescription = null,
-                                    tint = if (isLocalSelected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Local Device",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isLocalSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                            val localSubtitle = when {
-                                !hasLocalAudioPerm -> "Allow audio access to browse songs"
-                                localDeviceCount == 1 -> "1 song on device"
-                                localDeviceCount != null -> "$localDeviceCount songs on device"
-                                else -> "Songs stored on this phone"
-                            }
-                            Text(
-                                text = localSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isLocalSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                        if (!hasLocalAudioPerm) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isLocalSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LockOpen,
-                                        contentDescription = null,
-                                        tint = if (isLocalSelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        },
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Allow",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isLocalSelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        }
-                                    )
-                                }
-                            }
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = if (isLocalSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         AnimatedContent(
             targetState = selectedTab to activePlaylist?.id,
             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
@@ -487,6 +319,296 @@ fun LibraryScreen(
             modifier = Modifier.weight(1f)
         ) { (tab, openId) ->
             when (tab) {
+                -1 -> {
+                    val savedCount = downloads.count { it.status == "COMPLETED" } + diskFiles.size
+                    val row1 = listOf(
+                        Triple(0, "Downloads", if (activeDownloadCount > 0) "$activeDownloadCount active" else "$savedCount saved"),
+                        Triple(1, "Liked", "${bookmarks.size} liked")
+                    )
+                    val row2 = listOf(
+                        Triple(2, "Playlists", if (playlists.size == 1) "1 playlist" else "${playlists.size} playlists"),
+                        Triple(3, "History", "${history.size} played")
+                    )
+                    val iconFor: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { id ->
+                        when (id) {
+                            0 -> Icons.Rounded.DownloadDone
+                            1 -> Icons.Rounded.Favorite
+                            2 -> Icons.Rounded.QueueMusic
+                            else -> Icons.Rounded.History
+                        }
+                    }
+                    val tagFor: (Int) -> String = { id ->
+                        when (id) {
+                            0 -> "library_tab_downloads"
+                            1 -> "library_tab_bookmarks"
+                            2 -> "library_tab_playlists"
+                            else -> "library_tab_history"
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 760.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item(key = "library_hub_grid") {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        row1.forEachIndexed { idx, (tabId, label, subtitle) ->
+                                            LibraryExpressiveTile(
+                                                label = label,
+                                                subtitle = subtitle,
+                                                icon = iconFor(tabId),
+                                                selected = false,
+                                                badgeCount = if (tabId == 0) activeDownloadCount else 0,
+                                                shape = libraryGridTileShape(idx),
+                                                onClick = {
+                                                    openPlaylistId = null
+                                                    openedPlaylistFromHub = false
+                                                    onSelectTab(tabId)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag(tagFor(tabId))
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        row2.forEachIndexed { idx, (tabId, label, subtitle) ->
+                                            LibraryExpressiveTile(
+                                                label = label,
+                                                subtitle = subtitle,
+                                                icon = iconFor(tabId),
+                                                selected = false,
+                                                badgeCount = 0,
+                                                shape = libraryGridTileShape(idx + 2),
+                                                onClick = {
+                                                    openPlaylistId = null
+                                                    openedPlaylistFromHub = false
+                                                    onSelectTab(tabId)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag(tagFor(tabId))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item(key = "library_hub_local_device") {
+                                Surface(
+                                    onClick = {
+                                        openPlaylistId = null
+                                        openedPlaylistFromHub = false
+                                        onSelectTab(4)
+                                    },
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("library_tab_local_device")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhoneAndroid,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Local Device",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            val localSubtitle = when {
+                                                !hasLocalAudioPerm -> "Allow audio access to browse songs"
+                                                localDeviceCount == 1 -> "1 song on device"
+                                                localDeviceCount != null -> "$localDeviceCount songs on device"
+                                                else -> "Songs stored on this phone"
+                                            }
+                                            Text(
+                                                text = localSubtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (!hasLocalAudioPerm) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.LockOpen,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Allow",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (playlists.isNotEmpty()) {
+                                item(key = "library_hub_playlists_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 4.dp, top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Your playlists",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                openPlaylistId = null
+                                                openedPlaylistFromHub = false
+                                                onSelectTab(2)
+                                            },
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("See all", color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                                itemsIndexed(
+                                    items = playlists.take(5),
+                                    key = { _, pl -> "hub_pl_${pl.id}" }
+                                ) { idx, pl ->
+                                    val count = minOf(playlists.size, 5)
+                                    val shape = libraryGroupedShape(idx, count)
+                                    Surface(
+                                        shape = shape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(shape)
+                                            .clickable {
+                                                openPlaylistId = pl.id
+                                                openedPlaylistFromHub = true
+                                                onSelectTab(2)
+                                            }
+                                            .testTag("library_hub_playlist_${pl.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val thumb = pl.songs.firstOrNull()?.thumbnailUrl
+                                                if (!thumb.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = thumb,
+                                                        contentDescription = pl.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.QueueMusic,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = pl.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (pl.songs.size == 1) "1 song" else "${pl.songs.size} songs",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 0 -> DownloadsScreen(
                     downloads = downloads,
                     diskFiles = diskFiles,
@@ -521,8 +643,11 @@ fun LibraryScreen(
                             onRemoveSong = { songId -> onRemoveSongFromPlaylist(detailPlaylist.id, songId) },
                             onRename = { renameTarget = detailPlaylist },
                             onDelete = {
+                                val goHub = openedPlaylistFromHub
                                 openPlaylistId = null
+                                openedPlaylistFromHub = false
                                 onDeletePlaylist(detailPlaylist.id)
+                                if (goHub) onSelectTab(-1)
                             }
                         )
                     } else {
@@ -530,7 +655,10 @@ fun LibraryScreen(
                             playlists = playlists,
                             bottomContentPadding = bottomContentPadding,
                             onCreateClick = { showCreatePlaylistDialog = true },
-                            onOpenPlaylist = { pl -> openPlaylistId = pl.id },
+                            onOpenPlaylist = { pl ->
+                                openedPlaylistFromHub = false
+                                openPlaylistId = pl.id
+                            },
                             onPlayPlaylist = { pl, shuffle -> onPlayPlaylist(pl, 0, shuffle) },
                             onRenamePlaylist = { pl -> renameTarget = pl },
                             onDeletePlaylist = { pl -> onDeletePlaylist(pl.id) }
@@ -561,7 +689,7 @@ fun LibraryScreen(
                                 top = 12.dp,
                                 bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (listItems.isEmpty()) {
                                 item {

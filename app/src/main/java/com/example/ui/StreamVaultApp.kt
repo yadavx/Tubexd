@@ -265,7 +265,8 @@ fun StreamVaultApp(
             val isSearchActive = uiState.musicState.isSearchOpen
             val isSettingsActive = uiState.currentDestination == AppDestination.SETTINGS
             val baseChromeVisible = !useRail && !uiState.isPlayerExpanded && !showYouTubeLogin && !inOnboarding
-            val showNavBar = baseChromeVisible && !isSettingsActive && !isSearchActive
+            val isLibraryFullScreen = uiState.currentDestination == AppDestination.LIBRARY && uiState.librarySelectedTab >= 0
+            val showNavBar = baseChromeVisible && !isSettingsActive && !isSearchActive && !isLibraryFullScreen
             val showMiniPlayer = baseChromeVisible && uiState.activeMedia != null
             val floatingBarClearance = when {
                 showMiniPlayer && showNavBar -> 128.dp

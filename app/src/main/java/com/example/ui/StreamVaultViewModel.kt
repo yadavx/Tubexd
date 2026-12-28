@@ -172,7 +172,7 @@ data class StreamVaultUiState(
     val searchResults: List<StreamMetadata> = emptyList(),
     val searchError: String? = null,
     val downloadFilter: DownloadFilter = DownloadFilter.ALL,
-    val librarySelectedTab: Int = 0, // 0 = Downloads, 1 = Saved, 2 = History
+    val librarySelectedTab: Int = -1, // -1 = Hub, 0 = Downloads, 1 = Liked, 2 = Playlists, 3 = History, 4 = Local Device
     val activeMedia: StreamMetadata? = null,
     val isPlayerExpanded: Boolean = false,
     val isFullscreen: Boolean = false,
@@ -712,7 +712,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectLibraryTab(tab: Int) {
-        val clamped = tab.coerceIn(0, 3)
+        val clamped = tab.coerceIn(-1, 4)
         _uiState.update { it.copy(librarySelectedTab = clamped) }
         if (clamped == 0) {
             refreshMyYtAppDirectory()
