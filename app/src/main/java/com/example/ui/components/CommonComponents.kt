@@ -533,18 +533,37 @@ fun MiniPlayerBar(
 
     val activeRingColor = MaterialTheme.colorScheme.primary
     val inactiveRingColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
+    val hazeState = LocalHazeState.current
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
+    val miniGlassTint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    val miniGlassStyle = rememberLiquidGlassStyle(
+        shape = RoundedCornerShape(32.dp),
+        tintColor = miniGlassTint
+    )
+    val miniShape = if (liquidGlassEnabled) RoundedCornerShape(32.dp) else CircleShape
+    val titleColor = if (liquidGlassEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
+    val subtitleColor = if (liquidGlassEnabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f)
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 520.dp)
-            .clip(CircleShape)
+            .liquidGlass(
+                hazeState = hazeState,
+                style = miniGlassStyle,
+                enabled = liquidGlassEnabled
+            )
+            .clip(miniShape)
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        shape = CircleShape
+        color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+        tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
+        shadowElevation = if (liquidGlassEnabled) 0.dp else 6.dp,
+        shape = miniShape
     ) {
         Row(
             modifier = Modifier
@@ -633,14 +652,14 @@ fun MiniPlayerBar(
                     text = media.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = media.uploader,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f),
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -712,7 +731,7 @@ fun MiniPlayerBar(
                 Icon(
                     imageVector = AppIcons.Add,
                     contentDescription = "Add to playlist",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = titleColor,
                     modifier = Modifier.size(24.dp)
                 )
             }

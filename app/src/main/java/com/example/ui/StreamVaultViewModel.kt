@@ -2054,6 +2054,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { repository.setSkipSilence(enabled) }
     }
 
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setLiquidGlassEnabled(enabled) }
+    }
+
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepTimerJob?.cancel()
         sleepTimerJob = null

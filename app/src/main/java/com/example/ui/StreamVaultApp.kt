@@ -83,6 +83,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -106,11 +108,17 @@ import com.example.engine.fetchAndParseAccountInfo
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.AppIcons
 import com.example.ui.components.DownloadOptionsSheet
+import com.example.ui.components.LocalHazeState
+import com.example.ui.components.LocalLiquidGlassEnabled
 import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.LocalSongDownloadController
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.NowPlayingTrackState
 import com.example.ui.components.SongDownloadController
+import com.example.ui.components.liquidGlass
+import com.example.ui.components.rememberLiquidGlassStyle
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.example.ui.screens.AuthChoiceScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MusicLyricsAndQueueSheet
@@ -255,9 +263,14 @@ fun StreamVaultApp(
         )
     }
 
+    val hazeState = rememberHazeState()
+    val liquidGlassEnabled = preferences.liquidGlassEnabled
+
     CompositionLocalProvider(
         LocalSongDownloadController provides songDownloadController,
-        LocalNowPlayingTrackState provides nowPlayingTrackState
+        LocalNowPlayingTrackState provides nowPlayingTrackState,
+        LocalHazeState provides hazeState,
+        LocalLiquidGlassEnabled provides liquidGlassEnabled
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
@@ -307,6 +320,7 @@ fun StreamVaultApp(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxSize()
+                            .then(if (liquidGlassEnabled) Modifier.hazeSource(hazeState) else Modifier)
                             .padding(top = innerPadding.calculateTopPadding())
                             .pointerInput(canSwipeTabs, uiState.currentDestination, uiState.musicState.isSearchOpen) {
                                 if (!canSwipeTabs) return@pointerInput
@@ -511,6 +525,7 @@ fun StreamVaultApp(
                                 onToggleAutoPlayNext = viewModel::toggleAutoPlayNext,
                                 onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                 onToggleSkipSilence = viewModel::setSkipSilence,
+                                onToggleLiquidGlass = viewModel::setLiquidGlassEnabled,
                                 onToggleEmbedThumbnail = viewModel::setEmbedThumbnail,
                                 onOpenYouTubeLogin = {
                                     loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
@@ -536,15 +551,32 @@ fun StreamVaultApp(
                 }
             }
 
-            // Solid Material 3 Expressive full-rounded floating Mini Player + Switcher Navigation Pill
+            // Floating Mini Player + Switcher Navigation Pill (Liquid Glass when enabled)
             if (showMiniPlayer || showNavBar) {
+                if (liquidGlassEnabled) {
+                    val scrimColor = MaterialTheme.colorScheme.background
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(if (showMiniPlayer && showNavBar) 168.dp else 104.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        scrimColor.copy(alpha = 0f),
+                                        scrimColor.copy(alpha = 0.72f)
+                                    )
+                                )
+                            )
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (liquidGlassEnabled) 10.dp else 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (showMiniPlayer) {
@@ -807,21 +839,31 @@ private fun AppBottomNavBar(
     val selectedIndex = bottomDestinations.indexOf(current).coerceAtLeast(0)
     val showIndicator = !isSearchActive && current in bottomDestinations
 
+    val hazeState = LocalHazeState.current
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
+    val navGlassTint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f)
+    val navBarGlass = rememberLiquidGlassStyle(shape = CircleShape, tintColor = navGlassTint)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 310.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (liquidGlassEnabled) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp),
+                .height(if (liquidGlassEnabled) 56.dp else 50.dp)
+                .liquidGlass(
+                    hazeState = hazeState,
+                    style = navBarGlass,
+                    enabled = liquidGlassEnabled
+                ),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp
+            color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
+            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -941,10 +983,10 @@ private fun AppBottomNavBar(
 
         // Slim standalone rounded floating Search icon button (selected when Search is open)
         val searchBg by animateColorAsState(
-            targetValue = if (isSearchActive) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+            targetValue = when {
+                isSearchActive -> MaterialTheme.colorScheme.primary
+                liquidGlassEnabled -> Color.Transparent
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
             },
             label = "m3_search_nav_bg"
         )
@@ -958,14 +1000,19 @@ private fun AppBottomNavBar(
         )
         Surface(
             modifier = Modifier
-                .size(50.dp)
+                .size(if (liquidGlassEnabled) 56.dp else 50.dp)
+                .liquidGlass(
+                    hazeState = hazeState,
+                    style = navBarGlass,
+                    enabled = liquidGlassEnabled && !isSearchActive
+                )
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSearch)
                 .testTag("nav_search_button"),
             shape = CircleShape,
             color = searchBg,
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp
+            tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
+            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

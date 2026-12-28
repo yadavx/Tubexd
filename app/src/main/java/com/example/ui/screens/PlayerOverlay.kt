@@ -57,6 +57,11 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import com.example.ui.components.AppIcons
+import com.example.ui.components.LocalLiquidGlassEnabled
+import com.example.ui.components.liquidGlass
+import com.example.ui.components.rememberLiquidGlassStyle
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
@@ -393,6 +398,13 @@ private fun SpotifyNowPlayingScreen(
         label = "play_morph_corner"
     )
 
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val playerHazeState = rememberHazeState()
+    val playerBarGlass = rememberLiquidGlassStyle(
+        shape = CircleShape,
+        tintColor = palette.surfaceContainerHigh.copy(alpha = 0.28f)
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -407,6 +419,25 @@ private fun SpotifyNowPlayingScreen(
             },
         contentAlignment = Alignment.TopCenter
     ) {
+        if (liquidGlassEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(playerHazeState)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                palette.primaryContainer.copy(alpha = 0.42f),
+                                bgColor,
+                                palette.secondaryContainer.copy(alpha = 0.48f)
+                            )
+                        )
+                    )
+            )
+        }
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.components.LocalHazeState provides playerHazeState
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1006,9 +1037,14 @@ private fun SpotifyNowPlayingScreen(
                         // Bottom Floating Pill Capsule: Shuffle | Repeat | Like | Next Up
                         Surface(
                             shape = CircleShape,
-                            color = surfaceColor,
+                            color = if (liquidGlassEnabled) Color.Transparent else surfaceColor,
                             modifier = Modifier
                                 .padding(bottom = 18.dp)
+                                .liquidGlass(
+                                    hazeState = playerHazeState,
+                                    style = playerBarGlass,
+                                    enabled = liquidGlassEnabled
+                                )
                         ) {
                             Row(
                                 modifier = Modifier.padding(5.dp),
@@ -1142,6 +1178,7 @@ private fun SpotifyNowPlayingScreen(
                     }
                 }
             }
+        }
         }
     }
 

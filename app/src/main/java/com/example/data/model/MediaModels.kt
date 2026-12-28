@@ -84,7 +84,8 @@ data class AppPreferences(
     val audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
     val embedThumbnail: Boolean = true,
     val crossfadeSeconds: Int = 0,
-    val skipSilence: Boolean = false
+    val skipSilence: Boolean = false,
+    val liquidGlassEnabled: Boolean = false
 )
 
 data class DownloadRequestConfig(

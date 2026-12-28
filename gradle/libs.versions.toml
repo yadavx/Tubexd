@@ -45,6 +45,7 @@ desugarJdkLibsNio = "2.1.4"
 newpipeExtractor = "v0.27.1"
 innertubex = "v0.14.0"
 ktor = "3.1.1"
+haze = "2.1.0"
 
 
 [libraries]
@@ -106,6 +107,8 @@ desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_n
 newpipe-extractor = { group = "com.github.teamnewpipe", name = "newpipeextractor", version.ref = "newpipeExtractor" }
 innertubex = { group = "com.github.MetrolistGroup.innertubex", name = "innertubex", version.ref = "innertubex" }
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
+haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
+haze-glass = { group = "dev.chrisbanes.haze", name = "haze-glass", version.ref = "haze" }
 
 
 [plugins]

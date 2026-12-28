@@ -63,7 +63,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +77,10 @@ import coil.compose.AsyncImage
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
+import com.example.ui.components.LocalHazeState
+import com.example.ui.components.LocalLiquidGlassEnabled
+import com.example.ui.components.liquidGlass
+import com.example.ui.components.rememberLiquidGlassStyle
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 
@@ -475,13 +478,19 @@ internal fun MinimalM3NowPlayingContent(
 private fun MinimalUtilityButton(
     icon: ImageVector,
     contentDescription: String,
-    shape: Shape,
+    shape: RoundedCornerShape,
     active: Boolean,
     inkColor: Color,
     bgColor: Color,
     onClick: () -> Unit,
     testTag: String
 ) {
+    val hazeState = LocalHazeState.current
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
+    val utilGlassStyle = rememberLiquidGlassStyle(
+        shape = shape,
+        tintColor = inkColor.copy(alpha = 0.14f)
+    )
     val containerColor by animateColorAsState(
         targetValue = if (active) inkColor else Color.Transparent,
         animationSpec = tween(180),
@@ -496,9 +505,14 @@ private fun MinimalUtilityButton(
         onClick = onClick,
         shape = shape,
         color = containerColor,
-        border = if (active) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.22f)),
+        border = if (active || liquidGlassEnabled) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.22f)),
         modifier = Modifier
             .size(48.dp)
+            .liquidGlass(
+                hazeState = hazeState,
+                style = utilGlassStyle,
+                enabled = liquidGlassEnabled && !active
+            )
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center) {

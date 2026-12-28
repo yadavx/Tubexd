@@ -209,6 +209,8 @@ class MediaRepository(
 
     suspend fun setSkipSilence(enabled: Boolean) = preferencesRepository.setSkipSilence(enabled)
 
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) = preferencesRepository.setLiquidGlassEnabled(enabled)
+
     val musicSearchHistoryFlow: Flow<List<String>> = preferencesRepository.musicSearchHistoryFlow
 
     suspend fun addMusicSearchHistory(query: String) = preferencesRepository.addMusicSearchHistory(query)

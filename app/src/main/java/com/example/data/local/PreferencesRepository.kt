@@ -28,6 +28,7 @@ class PreferencesRepository(private val context: Context) {
         val EMBED_THUMBNAIL = booleanPreferencesKey("embed_thumbnail")
         val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val MUSIC_SEARCH_HISTORY = stringPreferencesKey("music_search_history")
     }
 
@@ -47,7 +48,8 @@ class PreferencesRepository(private val context: Context) {
             }.getOrDefault(AudioQualityPreset.HIGH),
             embedThumbnail = prefs[Keys.EMBED_THUMBNAIL] ?: true,
             crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 12),
-            skipSilence = prefs[Keys.SKIP_SILENCE] ?: false
+            skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
+            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false
         )
     }
 
@@ -83,6 +85,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setSkipSilence(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
+    }
+
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
     }
 
     suspend fun addMusicSearchHistory(query: String) {

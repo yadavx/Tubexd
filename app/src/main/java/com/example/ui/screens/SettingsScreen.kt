@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -160,6 +161,7 @@ fun SettingsScreen(
     onToggleAutoPlayNext: () -> Unit = {},
     onSetCrossfadeSeconds: (Int) -> Unit = {},
     onToggleSkipSilence: (Boolean) -> Unit = {},
+    onToggleLiquidGlass: (Boolean) -> Unit = {},
     onToggleEmbedThumbnail: (Boolean) -> Unit = {},
     onOpenYouTubeLogin: () -> Unit = {},
     onYouTubeSignOut: () -> Unit = {},
@@ -1174,10 +1176,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 2. Appearance (Theme + Now Playing Style inline)
+                        // 2. Appearance (Theme + Now Playing Style + Liquid Glass inline)
                         item(key = "direct_appearance") {
                             ExpressiveSettingsGroup(label = "Appearance") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1243,7 +1245,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1308,6 +1310,18 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
+                                    CompactSwitchRow(
+                                        icon = Icons.Rounded.BlurOn,
+                                        badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        title = "Liquid Glass",
+                                        subtitle = "Glass blur on Mini, Nav & Now Playing bars",
+                                        checked = preferences.liquidGlassEnabled,
+                                        onCheckedChange = onToggleLiquidGlass,
+                                        testTag = "settings_liquid_glass_switch"
+                                    )
                                 }
                             }
                         }
