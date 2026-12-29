@@ -17,12 +17,14 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 private const val DEFAULT_DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+private const val MIN_CHUNKED_FILE_BYTES = 512L * 1024L // Use 4-thread chunks for files >= 512 KB
 private val INVALID_FILE_CHARS_REGEX = Regex("""[\\/:*?"<>|]""")
 private val MULTI_SPACE_REGEX = Regex("""\s+""")
-private val defaultDownloadOkHttpClient: OkHttpClient by lazy { OkHttpClient() }
+private val defaultDownloadOkHttpClient: OkHttpClient
+    get() = FastChunkDownloader.client
 
 /**
  * Direct M4A song downloader powered by NewPipeExtractor + OkHttp.
@@ -62,11 +64,26 @@ suspend fun downloadM4aWithNewPipe(
         val safeName = fileName.replace(INVALID_FILE_CHARS_REGEX, "_").trim()
         val outFile = File(dir, "$safeName.$ext")
 
+        val cookie = context?.let { YouTubeAuthStore.getCookies(it) }
+        val probedTotal = FastChunkDownloader.probeRangeSupport(stream.content, cookie)
+        if (probedTotal >= MIN_CHUNKED_FILE_BYTES) {
+            val fastOk = FastChunkDownloader.downloadFast(
+                url = stream.content,
+                outFile = outFile,
+                totalBytes = probedTotal,
+                threads = FastChunkDownloader.DEFAULT_THREADS,
+                chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                cookie = cookie,
+                onProgress = onProgress
+            )
+            if (fastOk) return@withContext outFile
+        }
+
         val request = Request.Builder()
             .url(stream.content)
             .header("User-Agent", DEFAULT_DOWNLOAD_USER_AGENT)
             .apply {
-                context?.let { YouTubeAuthStore.getCookies(it) }?.let { header("Cookie", it) }
+                cookie?.let { header("Cookie", it) }
             }
             .build()
 
@@ -76,7 +93,7 @@ suspend fun downloadM4aWithNewPipe(
             val total = body.contentLength()
             body.byteStream().use { input ->
                 FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(8 * 1024)
+                    val buffer = ByteArray(FastChunkDownloader.READ_BUFFER_SIZE_BYTES)
                     var bytesRead: Int
                     var downloaded = 0L
                     while (input.read(buffer).also { bytesRead = it } != -1) {
@@ -101,12 +118,8 @@ suspend fun downloadM4aWithNewPipe(
  */
 class DirectMediaDownloader(private val context: Context) {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val client: OkHttpClient
+        get() = FastChunkDownloader.client
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
 
@@ -174,91 +187,133 @@ class DirectMediaDownloader(private val context: Context) {
             val outFile = uniqueFile(dir, safeName, ext)
             val tempFile = File(dir, ".${outFile.name}.part")
 
-            val request = Request.Builder()
-                .url(stream.content)
-                .header("User-Agent", USER_AGENT)
-                .apply {
-                    YouTubeAuthStore.getCookies(context)?.let { header("Cookie", it) }
-                }
-                .build()
-
-            val call = client.newCall(request)
-            activeCalls[processId] = call
+            val cookie = YouTubeAuthStore.getCookies(context)
+            val startTimeMs = System.currentTimeMillis()
+            val lastEmitMs = AtomicLong(0L)
+            val probedTotal = FastChunkDownloader.probeRangeSupport(stream.content, cookie)
 
             try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("Download failed (HTTP ${response.code})")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty response stream")
-                    val totalBytes = body.contentLength()
-                    val startTimeMs = System.currentTimeMillis()
-                    var downloadedBytes = 0L
-                    var lastEmitMs = 0L
-
-                    body.byteStream().use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(8 * 1024)
-                            var bytesRead: Int
-                            while (input.read(buffer).also { bytesRead = it } != -1) {
-                                output.write(buffer, 0, bytesRead)
-                                downloadedBytes += bytesRead
-
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmitMs >= 200L) {
-                                    lastEmitMs = now
-                                    val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
-                                    val bytesPerSec = downloadedBytes / elapsedSec
-                                    val percent = if (totalBytes > 0L) {
-                                        ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
-                                    } else {
-                                        0f
-                                    }
-                                    val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
-                                        ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
-                                    } else {
-                                        -1L
-                                    }
-                                    onProgress(
-                                        ProgressSnapshot(
-                                            progressPercent = percent,
-                                            etaSeconds = eta,
-                                            statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
-                                            speedLabel = formatSpeed(bytesPerSec),
-                                            totalSizeLabel = if (totalBytes > 0L) {
-                                                formatBytes(totalBytes)
-                                            } else {
-                                                formatBytes(downloadedBytes)
-                                            }
-                                        )
-                                    )
+                val fastSucceeded = if (probedTotal >= MIN_CHUNKED_FILE_BYTES) {
+                    FastChunkDownloader.downloadFast(
+                        url = stream.content,
+                        outFile = tempFile,
+                        totalBytes = probedTotal,
+                        threads = FastChunkDownloader.DEFAULT_THREADS,
+                        chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                        cookie = cookie,
+                        processId = processId,
+                        onBytesProgress = { downloadedBytes, totalBytes, _ ->
+                            val now = System.currentTimeMillis()
+                            val prev = lastEmitMs.get()
+                            if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                val bytesPerSec = downloadedBytes / elapsedSec
+                                val percent = ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                val eta = if (bytesPerSec > 0.0) {
+                                    ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                } else {
+                                    -1L
                                 }
+                                onProgress(
+                                    ProgressSnapshot(
+                                        progressPercent = percent,
+                                        etaSeconds = eta,
+                                        statusLine = "Fast downloading ${ext.uppercase(Locale.US)}...",
+                                        speedLabel = formatSpeed(bytesPerSec),
+                                        totalSizeLabel = formatBytes(totalBytes)
+                                    )
+                                )
                             }
-                            output.flush()
+                        }
+                    )
+                } else {
+                    false
+                }
+
+                if (!fastSucceeded) {
+                    val request = Request.Builder()
+                        .url(stream.content)
+                        .header("User-Agent", USER_AGENT)
+                        .apply {
+                            cookie?.let { header("Cookie", it) }
+                        }
+                        .build()
+
+                    val call = client.newCall(request)
+                    activeCalls[processId] = call
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException("Download failed (HTTP ${response.code})")
+                        }
+                        val body = response.body ?: throw IllegalStateException("Empty response stream")
+                        val totalBytes = body.contentLength()
+                        var downloadedBytes = 0L
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                val buffer = ByteArray(FastChunkDownloader.READ_BUFFER_SIZE_BYTES)
+                                var bytesRead: Int
+                                while (input.read(buffer).also { bytesRead = it } != -1) {
+                                    output.write(buffer, 0, bytesRead)
+                                    downloadedBytes += bytesRead
+
+                                    val now = System.currentTimeMillis()
+                                    val prev = lastEmitMs.get()
+                                    if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                        val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                        val bytesPerSec = downloadedBytes / elapsedSec
+                                        val percent = if (totalBytes > 0L) {
+                                            ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                        } else {
+                                            0f
+                                        }
+                                        val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
+                                            ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                        } else {
+                                            -1L
+                                        }
+                                        onProgress(
+                                            ProgressSnapshot(
+                                                progressPercent = percent,
+                                                etaSeconds = eta,
+                                                statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
+                                                speedLabel = formatSpeed(bytesPerSec),
+                                                totalSizeLabel = if (totalBytes > 0L) {
+                                                    formatBytes(totalBytes)
+                                                } else {
+                                                    formatBytes(downloadedBytes)
+                                                }
+                                            )
+                                        )
+                                    }
+                                }
+                                output.flush()
+                            }
                         }
                     }
-
-                    if (!tempFile.renameTo(outFile)) {
-                        tempFile.copyTo(outFile, overwrite = true)
-                        tempFile.delete()
-                    }
-                    onProgress(
-                        ProgressSnapshot(
-                            progressPercent = 100f,
-                            etaSeconds = 0L,
-                            statusLine = "Saved (${audioQuality.label})",
-                            speedLabel = "",
-                            totalSizeLabel = formatBytes(outFile.length())
-                        )
-                    )
-                    notifyMediaScanner(outFile)
-                    outFile
                 }
+
+                if (!tempFile.renameTo(outFile)) {
+                    tempFile.copyTo(outFile, overwrite = true)
+                    tempFile.delete()
+                }
+                onProgress(
+                    ProgressSnapshot(
+                        progressPercent = 100f,
+                        etaSeconds = 0L,
+                        statusLine = "Saved (${audioQuality.label})",
+                        speedLabel = "",
+                        totalSizeLabel = formatBytes(outFile.length())
+                    )
+                )
+                notifyMediaScanner(outFile)
+                outFile
             } catch (t: Throwable) {
                 if (tempFile.exists()) tempFile.delete()
                 throw t
             } finally {
                 activeCalls.remove(processId)
+                FastChunkDownloader.cancel(processId)
             }
         }
     }
@@ -328,100 +383,143 @@ class DirectMediaDownloader(private val context: Context) {
             val targetFile = uniqueFile(dir, safeName, ext)
             val tempFile = File(dir, ".${targetFile.name}.part")
 
-            val request = Request.Builder()
-                .url(streamUrl)
-                .header("User-Agent", USER_AGENT)
-                .apply {
-                    YouTubeAuthStore.getCookies(context)?.let { header("Cookie", it) }
-                }
-                .build()
-
-            val call = client.newCall(request)
-            activeCalls[processId] = call
+            val cookie = YouTubeAuthStore.getCookies(context)
+            val startTimeMs = System.currentTimeMillis()
+            val lastEmitMs = AtomicLong(0L)
+            val probedTotal = FastChunkDownloader.probeRangeSupport(streamUrl, cookie)
 
             try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IllegalStateException("Download failed (HTTP ${response.code})")
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty response stream")
-                    val totalBytes = body.contentLength()
-                    val startTimeMs = System.currentTimeMillis()
-                    var downloadedBytes = 0L
-                    var lastEmitMs = 0L
-
-                    body.byteStream().use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(16 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                                downloadedBytes += read
-
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmitMs >= 200L) {
-                                    lastEmitMs = now
-                                    val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
-                                    val bytesPerSec = downloadedBytes / elapsedSec
-                                    val percent = if (totalBytes > 0L) {
-                                        ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
-                                    } else {
-                                        0f
-                                    }
-                                    val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
-                                        ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
-                                    } else {
-                                        -1L
-                                    }
-                                    onProgress(
-                                        ProgressSnapshot(
-                                            progressPercent = percent,
-                                            etaSeconds = eta,
-                                            statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
-                                            speedLabel = formatSpeed(bytesPerSec),
-                                            totalSizeLabel = if (totalBytes > 0L) {
-                                                formatBytes(totalBytes)
-                                            } else {
-                                                formatBytes(downloadedBytes)
-                                            }
-                                        )
-                                    )
+                val fastSucceeded = if (probedTotal >= MIN_CHUNKED_FILE_BYTES) {
+                    FastChunkDownloader.downloadFast(
+                        url = streamUrl,
+                        outFile = tempFile,
+                        totalBytes = probedTotal,
+                        threads = FastChunkDownloader.DEFAULT_THREADS,
+                        chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                        cookie = cookie,
+                        processId = processId,
+                        onBytesProgress = { downloadedBytes, totalBytes, _ ->
+                            val now = System.currentTimeMillis()
+                            val prev = lastEmitMs.get()
+                            if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                val bytesPerSec = downloadedBytes / elapsedSec
+                                val percent = ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                val eta = if (bytesPerSec > 0.0) {
+                                    ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                } else {
+                                    -1L
                                 }
+                                onProgress(
+                                    ProgressSnapshot(
+                                        progressPercent = percent,
+                                        etaSeconds = eta,
+                                        statusLine = "Fast downloading ${ext.uppercase(Locale.US)}...",
+                                        speedLabel = formatSpeed(bytesPerSec),
+                                        totalSizeLabel = formatBytes(totalBytes)
+                                    )
+                                )
                             }
-                            output.flush()
+                        }
+                    )
+                } else {
+                    false
+                }
+
+                if (!fastSucceeded) {
+                    val request = Request.Builder()
+                        .url(streamUrl)
+                        .header("User-Agent", USER_AGENT)
+                        .apply {
+                            cookie?.let { header("Cookie", it) }
+                        }
+                        .build()
+
+                    val call = client.newCall(request)
+                    activeCalls[processId] = call
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException("Download failed (HTTP ${response.code})")
+                        }
+                        val body = response.body ?: throw IllegalStateException("Empty response stream")
+                        val totalBytes = body.contentLength()
+                        var downloadedBytes = 0L
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                val buffer = ByteArray(FastChunkDownloader.READ_BUFFER_SIZE_BYTES)
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    output.write(buffer, 0, read)
+                                    downloadedBytes += read
+
+                                    val now = System.currentTimeMillis()
+                                    val prev = lastEmitMs.get()
+                                    if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                        val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                        val bytesPerSec = downloadedBytes / elapsedSec
+                                        val percent = if (totalBytes > 0L) {
+                                            ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                        } else {
+                                            0f
+                                        }
+                                        val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
+                                            ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                        } else {
+                                            -1L
+                                        }
+                                        onProgress(
+                                            ProgressSnapshot(
+                                                progressPercent = percent,
+                                                etaSeconds = eta,
+                                                statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
+                                                speedLabel = formatSpeed(bytesPerSec),
+                                                totalSizeLabel = if (totalBytes > 0L) {
+                                                    formatBytes(totalBytes)
+                                                } else {
+                                                    formatBytes(downloadedBytes)
+                                                }
+                                            )
+                                        )
+                                    }
+                                }
+                                output.flush()
+                            }
                         }
                     }
-
-                    if (!tempFile.renameTo(targetFile)) {
-                        tempFile.copyTo(targetFile, overwrite = true)
-                        tempFile.delete()
-                    }
-                    onProgress(
-                        ProgressSnapshot(
-                            progressPercent = 100f,
-                            etaSeconds = 0L,
-                            statusLine = "Saved",
-                            speedLabel = "",
-                            totalSizeLabel = formatBytes(targetFile.length())
-                        )
-                    )
-                    notifyMediaScanner(targetFile)
-                    targetFile
                 }
+
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                onProgress(
+                    ProgressSnapshot(
+                        progressPercent = 100f,
+                        etaSeconds = 0L,
+                        statusLine = "Saved",
+                        speedLabel = "",
+                        totalSizeLabel = formatBytes(targetFile.length())
+                    )
+                )
+                notifyMediaScanner(targetFile)
+                targetFile
             } catch (t: Throwable) {
                 if (tempFile.exists()) tempFile.delete()
                 throw t
             } finally {
                 activeCalls.remove(processId)
+                FastChunkDownloader.cancel(processId)
             }
         }
     }
 
     fun cancelDownload(processId: String): Boolean {
-        val call = activeCalls.remove(processId) ?: return false
-        call.cancel()
-        return true
+        val cancelledChunk = FastChunkDownloader.cancel(processId)
+        val call = activeCalls.remove(processId)
+        call?.cancel()
+        return cancelledChunk || call != null
     }
 
     private fun sanitizeFileName(raw: String): String {

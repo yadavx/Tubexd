@@ -9,6 +9,8 @@ import com.example.engine.LrcLine
 import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtMusicHomeFetcher
 import com.example.engine.YtMusicRadio
+import com.example.ui.screens.CommunityPlaylist
+import com.example.ui.screens.CommunityTrack
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.pages.AlbumItem
@@ -48,6 +50,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import java.io.Closeable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
@@ -112,11 +115,25 @@ class YtMusicRepository(
         regionOverrideActive = true
     }
 
+    // Dedicated guest InnerTube client (gl = "IN", no cookies / no SAPISIDHASH) for community discovery
+    private val guestHttpClient = HttpClient(OkHttp) {
+        expectSuccess = false
+    }
+    private val guestYtMusic = InnerTube(httpClient = guestHttpClient).apply {
+        locale = YouTubeLocale(gl = INDIA_COUNTRY_CODE, hl = DEFAULT_LANGUAGE)
+        regionOverrideActive = true
+    }
+
     override fun close() {
         try {
             ytMusic.close()
         } finally {
-            httpClient.close()
+            try {
+                guestYtMusic.close()
+            } finally {
+                httpClient.close()
+                guestHttpClient.close()
+            }
         }
     }
 
@@ -245,6 +262,73 @@ class YtMusicRepository(
             }
         }.onFailure { Log.w(TAG, "getExplore failed", it) }
     }
+
+    // Guest community playlists (gl = "IN", no cookies / no SAPISIDHASH)
+    // Searches artist community playlists when artistQuery is provided, falling back to guest FEmusic_home playlists.
+    suspend fun fetchCommunityPlaylists(artistQuery: String?): List<CommunityPlaylist> =
+        withContext(Dispatchers.IO) {
+            val cleanQuery = artistQuery?.trim()?.takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
+            val candidates: List<PlaylistItem> = run {
+                val searched = if (cleanQuery != null) {
+                    runCatching {
+                        guestYtMusic.searchPage("$cleanQuery playlist", SearchFilter.COMMUNITY_PLAYLISTS)
+                            .items
+                            .filterIsInstance<PlaylistItem>()
+                            .filter { !(it.playlistId ?: it.id).isBlank() }
+                            .take(6)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                if (searched.isNotEmpty()) {
+                    searched
+                } else {
+                    runCatching {
+                        guestYtMusic.home(params = null)
+                            .sections
+                            .flatMap { it.items }
+                            .filterIsInstance<PlaylistItem>()
+                            .distinctBy { it.playlistId ?: it.id }
+                            .filter { (it.playlistId ?: it.id).isNotBlank() }
+                            .take(6)
+                    }.getOrDefault(emptyList())
+                }
+            }
+
+            if (candidates.isEmpty()) return@withContext emptyList()
+            val badgeLabel = if (cleanQuery != null) "Most loved" else "Trending"
+
+            coroutineScope {
+                candidates.map { pl ->
+                    async {
+                        val rawId = (pl.playlistId ?: pl.id).removePrefix("VL").trim()
+                        val page = runCatching { guestYtMusic.playlistPage(rawId) }.getOrNull()
+                        val previewTracks = page?.items?.items
+                            ?.filterIsInstance<SongItem>()
+                            ?.take(3)
+                            ?.map { song ->
+                                CommunityTrack(
+                                    videoId = song.id,
+                                    title = song.title.ifBlank { "Untitled Song" },
+                                    artist = song.artistNamesText(),
+                                    thumbnailUrl = song.thumbnail.orEmpty()
+                                )
+                            }
+                            .orEmpty()
+                        val cover = pl.thumbnail?.takeIf { it.isNotBlank() }
+                            ?: previewTracks.firstOrNull()?.thumbnailUrl.orEmpty()
+                        CommunityPlaylist(
+                            browseId = rawId,
+                            title = pl.title.ifBlank { "Community playlist" },
+                            viewsText = pl.subtitleText(),
+                            thumbnailUrl = cover,
+                            badgeText = badgeLabel,
+                            tracks = previewTracks
+                        )
+                    }
+                }.awaitAll()
+            }.filter { it.browseId.isNotBlank() && (it.tracks.isNotEmpty() || it.thumbnailUrl.isNotBlank()) }
+        }
 
     // 2. Filtered Search (Songs, Videos, Albums, Artists, Playlists) + Pagination
     suspend fun search(query: String, filter: SearchFilter): Result<com.metrolist.innertubex.pages.SearchPage> =

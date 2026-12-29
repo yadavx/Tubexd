@@ -59,6 +59,8 @@ import androidx.compose.material.icons.rounded.Close
 import com.example.ui.components.AppIcons
 import com.example.ui.components.LocalLiquidGlassEnabled
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.liquidGlassBorder
+import com.example.ui.components.liquidGlassFrostedSurfaceColor
 import com.example.ui.components.rememberLiquidGlassStyle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -400,9 +402,13 @@ private fun SpotifyNowPlayingScreen(
 
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val playerHazeState = rememberHazeState()
+    val playerGlassTint = palette.surfaceContainerHigh.copy(alpha = 0.56f)
+    val playerGlassSurface = liquidGlassFrostedSurfaceColor(palette.surfaceContainerHigh)
+    val playerGlassBorder = if (liquidGlassEnabled) liquidGlassBorder() else null
     val playerBarGlass = rememberLiquidGlassStyle(
         shape = CircleShape,
-        tintColor = palette.surfaceContainerHigh.copy(alpha = 0.28f)
+        tintColor = playerGlassTint,
+        backgroundColor = palette.surfaceContainerHigh.copy(alpha = 0.72f)
     )
 
     Box(
@@ -1037,13 +1043,16 @@ private fun SpotifyNowPlayingScreen(
                         // Bottom Floating Pill Capsule: Shuffle | Repeat | Like | Next Up
                         Surface(
                             shape = CircleShape,
-                            color = if (liquidGlassEnabled) Color.Transparent else surfaceColor,
+                            color = if (liquidGlassEnabled) playerGlassSurface else surfaceColor,
+                            border = playerGlassBorder,
                             modifier = Modifier
                                 .padding(bottom = 18.dp)
                                 .liquidGlass(
                                     hazeState = playerHazeState,
                                     style = playerBarGlass,
-                                    enabled = liquidGlassEnabled
+                                    enabled = liquidGlassEnabled,
+                                    shape = CircleShape,
+                                    fallbackTint = playerGlassTint
                                 )
                         ) {
                             Row(

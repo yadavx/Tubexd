@@ -37,6 +37,8 @@ import com.example.player.MEDIA3_DOWNLOAD_URI_PREFIX
 import com.example.player.MediaPlaybackBridge
 import com.example.player.MusicDownloadManagerHolder
 import com.example.player.PlayerPlaybackState
+import com.example.ui.screens.CommunityPlaylist
+import com.example.ui.screens.CommunityTrack
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumPage
 import com.metrolist.innertubex.pages.ArtistPage
@@ -150,7 +152,10 @@ data class MusicUiState(
     val radioError: String? = null,
     val lyricsData: MusicLyricsData = MusicLyricsData(),
     val isLoadingLyrics: Boolean = false,
-    val lyricsVideoId: String? = null
+    val lyricsVideoId: String? = null,
+    val communityPlaylists: List<CommunityPlaylist> = emptyList(),
+    val isLoadingCommunity: Boolean = false,
+    val communityError: String? = null
 )
 
 data class StreamVaultUiState(
@@ -277,6 +282,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             YouTubeAuthStore.authVersion.drop(1).collect {
                 loadMusicHome(forceRefresh = true)
             }
+        }
+        viewModelScope.launch {
+            history
+                .map { entries ->
+                    entries.firstOrNull {
+                        it.uploader.isNotBlank() && !it.uploader.equals("YouTube Music", ignoreCase = true)
+                    }?.uploader?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
+                }
+                .distinctUntilChanged()
+                .collect { topArtist ->
+                    if (topArtist != lastCommunityArtist) {
+                        lastCommunityArtist = topArtist
+                        loadCommunityPlaylists(topArtist)
+                    }
+                }
         }
         // Wire background MediaStyle notification controls to live player & queue
         MediaPlaybackBridge.onPlayPause = { playerController.togglePlayPause() }
@@ -1128,6 +1148,127 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun removeSongFromPlaylist(playlistId: String, songId: String) {
         userPlaylistsStore.removeSongFromPlaylist(playlistId, songId)
+    }
+
+    private var lastCommunityArtist: String? = "__INIT__"
+    private var communityFetchJob: Job? = null
+
+    fun refreshCommunityPlaylists() {
+        val topArtist = history.value.firstOrNull {
+            it.uploader.isNotBlank() && !it.uploader.equals("YouTube Music", ignoreCase = true)
+        }?.uploader?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
+        lastCommunityArtist = topArtist
+        loadCommunityPlaylists(topArtist)
+    }
+
+    private fun loadCommunityPlaylists(artistQuery: String?) {
+        communityFetchJob?.cancel()
+        communityFetchJob = viewModelScope.launch {
+            updateMusic { it.copy(isLoadingCommunity = true, communityError = null) }
+            runCatching {
+                ytMusicRepository.fetchCommunityPlaylists(artistQuery)
+            }.onSuccess { playlists ->
+                updateMusic {
+                    it.copy(
+                        communityPlaylists = playlists,
+                        isLoadingCommunity = false,
+                        communityError = null
+                    )
+                }
+            }.onFailure { err ->
+                updateMusic {
+                    it.copy(
+                        isLoadingCommunity = false,
+                        communityError = err.localizedMessage ?: "Failed to load community picks"
+                    )
+                }
+            }
+        }
+    }
+
+    fun playCommunityTrack(track: CommunityTrack) {
+        if (track.videoId.isBlank()) return
+        val meta = StreamMetadata(
+            id = track.videoId,
+            sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
+            title = track.title.ifBlank { "Untitled Song" },
+            uploader = track.artist.ifBlank { "YouTube Music" },
+            thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
+            isAudioOnly = true
+        )
+        playRelatedWithRadio(meta)
+    }
+
+    fun playCommunityPlaylist(playlist: CommunityPlaylist, startRadio: Boolean = false) {
+        if (playlist.tracks.isNotEmpty() && !startRadio) {
+            val queue = playlist.tracks.map { track ->
+                StreamMetadata(
+                    id = track.videoId,
+                    sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
+                    title = track.title.ifBlank { "Untitled Song" },
+                    uploader = track.artist.ifBlank { "YouTube Music" },
+                    thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
+                    isAudioOnly = true
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    queueSourceLabel = "Playing from ${playlist.title}",
+                    isPlayerExpanded = true
+                )
+            }
+            playMetadata(queue.first(), startPositionMs = 0L, queue = queue, preferAudio = true)
+            return
+        }
+        viewModelScope.launch {
+            val page = ytMusicRepository.getPlaylist(playlist.browseId).getOrNull()
+            val songs = page?.items?.items?.filterIsInstance<SongItem>().orEmpty()
+            if (songs.isNotEmpty()) {
+                if (startRadio) {
+                    startRadioFromSong(songs.first())
+                } else {
+                    val queue = songs.map { it.toStreamMetadata().copy(isAudioOnly = true) }
+                    _uiState.update {
+                        it.copy(
+                            queueSourceLabel = "Playing from ${playlist.title}",
+                            isPlayerExpanded = true
+                        )
+                    }
+                    playMetadata(queue.first(), startPositionMs = 0L, queue = queue, preferAudio = true)
+                }
+            } else if (playlist.tracks.isNotEmpty()) {
+                playCommunityTrack(playlist.tracks.first())
+            } else {
+                _events.emit("Unable to load tracks for ${playlist.title}")
+            }
+        }
+    }
+
+    fun saveCommunityPlaylist(playlist: CommunityPlaylist) {
+        viewModelScope.launch {
+            val page = ytMusicRepository.getPlaylist(playlist.browseId).getOrNull()
+            val fetchedSongs = page?.items?.items?.filterIsInstance<SongItem>().orEmpty()
+            val metaSongs = if (fetchedSongs.isNotEmpty()) {
+                fetchedSongs.map { it.toStreamMetadata().copy(isAudioOnly = true) }
+            } else {
+                playlist.tracks.map { track ->
+                    StreamMetadata(
+                        id = track.videoId,
+                        sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
+                        title = track.title.ifBlank { "Untitled Song" },
+                        uploader = track.artist.ifBlank { "YouTube Music" },
+                        thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
+                        isAudioOnly = true
+                    )
+                }
+            }
+            if (metaSongs.isEmpty()) {
+                _events.emit("No songs to save")
+                return@launch
+            }
+            val saved = userPlaylistsStore.createPlaylistWithSongs(playlist.title.ifBlank { "Community Playlist" }, metaSongs)
+            _events.emit("Saved \"${saved.name}\" (${saved.songs.size} songs) to Library")
+        }
     }
 
     fun saveSongsAsPlaylist(name: String, songs: List<SongItem>) {

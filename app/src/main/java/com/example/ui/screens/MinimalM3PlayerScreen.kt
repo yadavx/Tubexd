@@ -511,7 +511,9 @@ private fun MinimalUtilityButton(
             .liquidGlass(
                 hazeState = hazeState,
                 style = utilGlassStyle,
-                enabled = liquidGlassEnabled && !active
+                enabled = liquidGlassEnabled && !active,
+                shape = shape,
+                fallbackTint = inkColor.copy(alpha = 0.14f)
             )
             .testTag(testTag)
     ) {

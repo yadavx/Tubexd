@@ -116,6 +116,8 @@ import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.NowPlayingTrackState
 import com.example.ui.components.SongDownloadController
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.liquidGlassBorder
+import com.example.ui.components.liquidGlassFrostedSurfaceColor
 import com.example.ui.components.rememberLiquidGlassStyle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -321,6 +323,7 @@ fun StreamVaultApp(
                             .weight(1f)
                             .fillMaxSize()
                             .then(if (liquidGlassEnabled) Modifier.hazeSource(hazeState) else Modifier)
+                            .background(MaterialTheme.colorScheme.background)
                             .padding(top = innerPadding.calculateTopPadding())
                             .pointerInput(canSwipeTabs, uiState.currentDestination, uiState.musicState.isSearchOpen) {
                                 if (!canSwipeTabs) return@pointerInput
@@ -471,7 +474,13 @@ fun StreamVaultApp(
                                     loginIsRelogin = YouTubeAuthStore.isLoggedIn(context)
                                     loginCompletesOnboarding = false
                                     showYouTubeLogin = true
-                                }
+                                },
+                                onOpenArtistByName = viewModel::openArtistByName,
+                                onRetryCommunity = viewModel::refreshCommunityPlaylists,
+                                onPlayCommunityTrack = viewModel::playCommunityTrack,
+                                onPlayCommunityPlaylist = { pl -> viewModel.playCommunityPlaylist(pl, startRadio = false) },
+                                onRadioCommunityPlaylist = { pl -> viewModel.playCommunityPlaylist(pl, startRadio = true) },
+                                onSaveCommunityPlaylist = viewModel::saveCommunityPlaylist
                             )
 
                             AppDestination.LIBRARY -> LibraryScreen(
@@ -559,12 +568,13 @@ fun StreamVaultApp(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(if (showMiniPlayer && showNavBar) 168.dp else 104.dp)
+                            .height(if (showMiniPlayer && showNavBar) 186.dp else 118.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         scrimColor.copy(alpha = 0f),
-                                        scrimColor.copy(alpha = 0.72f)
+                                        scrimColor.copy(alpha = 0.56f),
+                                        scrimColor.copy(alpha = 0.92f)
                                     )
                                 )
                             )
@@ -841,8 +851,15 @@ private fun AppBottomNavBar(
 
     val hazeState = LocalHazeState.current
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
-    val navGlassTint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f)
-    val navBarGlass = rememberLiquidGlassStyle(shape = CircleShape, tintColor = navGlassTint)
+    val navBaseSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val navGlassTint = navBaseSurface.copy(alpha = 0.52f)
+    val navFrostedSurface = liquidGlassFrostedSurfaceColor(navBaseSurface)
+    val navGlassBorder = if (liquidGlassEnabled) liquidGlassBorder() else null
+    val navBarGlass = rememberLiquidGlassStyle(
+        shape = CircleShape,
+        tintColor = navGlassTint,
+        backgroundColor = navBaseSurface.copy(alpha = 0.72f)
+    )
 
     Row(
         modifier = Modifier
@@ -858,12 +875,15 @@ private fun AppBottomNavBar(
                 .liquidGlass(
                     hazeState = hazeState,
                     style = navBarGlass,
-                    enabled = liquidGlassEnabled
+                    enabled = liquidGlassEnabled,
+                    shape = CircleShape,
+                    fallbackTint = navGlassTint
                 ),
             shape = CircleShape,
-            color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = if (liquidGlassEnabled) navFrostedSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = navGlassBorder,
             tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
-            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp
+            shadowElevation = if (liquidGlassEnabled) 2.dp else 4.dp
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -904,10 +924,10 @@ private fun AppBottomNavBar(
                             AppDestination.SETTINGS -> if (selected) AppIcons.Settings else Icons.Outlined.Settings
                         }
                         val contentColor by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            targetValue = when {
+                                selected -> MaterialTheme.colorScheme.onPrimary
+                                liquidGlassEnabled -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             label = "m3_nav_tint"
                         )
@@ -985,7 +1005,7 @@ private fun AppBottomNavBar(
         val searchBg by animateColorAsState(
             targetValue = when {
                 isSearchActive -> MaterialTheme.colorScheme.primary
-                liquidGlassEnabled -> Color.Transparent
+                liquidGlassEnabled -> navFrostedSurface
                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
             },
             label = "m3_search_nav_bg"
@@ -1004,15 +1024,18 @@ private fun AppBottomNavBar(
                 .liquidGlass(
                     hazeState = hazeState,
                     style = navBarGlass,
-                    enabled = liquidGlassEnabled && !isSearchActive
+                    enabled = liquidGlassEnabled && !isSearchActive,
+                    shape = CircleShape,
+                    fallbackTint = navGlassTint
                 )
                 .clip(CircleShape)
                 .clickable(onClick = onOpenSearch)
                 .testTag("nav_search_button"),
             shape = CircleShape,
             color = searchBg,
+            border = if (isSearchActive) null else navGlassBorder,
             tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
-            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp
+            shadowElevation = if (liquidGlassEnabled) 2.dp else 4.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

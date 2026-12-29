@@ -637,7 +637,9 @@ internal fun ExpressiveCookieNowPlayingContent(
                         .liquidGlass(
                             hazeState = hazeState,
                             style = itemGlassStyle,
-                            enabled = liquidGlassEnabled && !active
+                            enabled = liquidGlassEnabled && !active,
+                            shape = shape,
+                            fallbackTint = dockGlassTint
                         )
                         .clip(shape)
                         .clickable(onClick = action)

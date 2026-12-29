@@ -200,6 +200,12 @@ fun MusicScreen(
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
     onOpenYouTubeLogin: (() -> Unit)? = null,
+    onOpenArtistByName: (String) -> Unit = {},
+    onRetryCommunity: () -> Unit = {},
+    onPlayCommunityTrack: (CommunityTrack) -> Unit = {},
+    onPlayCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
+    onRadioCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
+    onSaveCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var sheetSong by remember { mutableStateOf<SongItem?>(null) }
@@ -319,7 +325,10 @@ fun MusicScreen(
                     when (musicState.musicSubTab) {
                         1 -> onRefreshCharts()
                         2 -> onRefreshMoods()
-                        else -> onRefreshHome()
+                        else -> {
+                            onRefreshHome()
+                            onRetryCommunity()
+                        }
                     }
                 },
                 onPullRefreshSuspend = onPullRefreshSuspend,
@@ -330,6 +339,13 @@ fun MusicScreen(
                 onOpenYouTubeLogin = onOpenYouTubeLogin,
                 onOpenBrowseLink = onOpenBrowseLink,
                 onPlayHistory = onPlayHistory,
+                onOpenArtistByName = onOpenArtistByName,
+                onRetryCommunity = onRetryCommunity,
+                onPlayCommunityTrack = onPlayCommunityTrack,
+                onPlayCommunityPlaylist = onPlayCommunityPlaylist,
+                onRadioCommunityPlaylist = onRadioCommunityPlaylist,
+                onSaveCommunityPlaylist = onSaveCommunityPlaylist,
+                onOpenPlaylist = onOpenPlaylist,
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
                 },
@@ -397,6 +413,13 @@ private fun MusicHomeView(
     onOpenYouTubeLogin: (() -> Unit)?,
     onOpenBrowseLink: (BrowseLink) -> Unit,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit,
+    onOpenArtistByName: (String) -> Unit,
+    onRetryCommunity: () -> Unit,
+    onPlayCommunityTrack: (CommunityTrack) -> Unit,
+    onPlayCommunityPlaylist: (CommunityPlaylist) -> Unit,
+    onRadioCommunityPlaylist: (CommunityPlaylist) -> Unit,
+    onSaveCommunityPlaylist: (CommunityPlaylist) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
@@ -912,6 +935,32 @@ private fun MusicHomeView(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            if (recentHistory.isNotEmpty() && state.selectedChipParams == null) {
+                                item(key = "home_keep_listening") {
+                                    KeepListeningShelf(
+                                        recentHistory = recentHistory,
+                                        onSongClick = { hist -> onPlayHistory(hist, recentHistory) },
+                                        onArtistClick = onOpenArtistByName,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            if (state.selectedChipParams == null && (state.isLoadingCommunity || state.communityPlaylists.isNotEmpty() || state.communityError != null)) {
+                                item(key = "home_from_the_community") {
+                                    FromTheCommunityShelf(
+                                        playlists = state.communityPlaylists,
+                                        isLoading = state.isLoadingCommunity,
+                                        errorMessage = state.communityError,
+                                        onRetry = onRetryCommunity,
+                                        onOpenPlaylist = onOpenPlaylist,
+                                        onTrackClick = onPlayCommunityTrack,
+                                        onPlaylistPlay = onPlayCommunityPlaylist,
+                                        onPlaylistRadio = onRadioCommunityPlaylist,
+                                        onPlaylistSave = onSaveCommunityPlaylist,
+                                        modifier = Modifier.animateItem()
+                                    )
                                 }
                             }
                             itemsIndexed(

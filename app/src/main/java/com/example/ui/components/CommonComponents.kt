@@ -535,15 +535,19 @@ fun MiniPlayerBar(
     val inactiveRingColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
     val hazeState = LocalHazeState.current
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
-    val miniGlassTint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    val miniBaseSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val miniGlassTint = miniBaseSurface.copy(alpha = 0.56f)
+    val miniFrostedSurface = liquidGlassFrostedSurfaceColor(miniBaseSurface)
+    val miniGlassBorder = if (liquidGlassEnabled) liquidGlassBorder() else null
+    val miniShape = if (liquidGlassEnabled) RoundedCornerShape(32.dp) else CircleShape
     val miniGlassStyle = rememberLiquidGlassStyle(
         shape = RoundedCornerShape(32.dp),
-        tintColor = miniGlassTint
+        tintColor = miniGlassTint,
+        backgroundColor = miniBaseSurface.copy(alpha = 0.74f)
     )
-    val miniShape = if (liquidGlassEnabled) RoundedCornerShape(32.dp) else CircleShape
     val titleColor = if (liquidGlassEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
     val subtitleColor = if (liquidGlassEnabled) {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
     } else {
         MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f)
     }
@@ -555,14 +559,17 @@ fun MiniPlayerBar(
             .liquidGlass(
                 hazeState = hazeState,
                 style = miniGlassStyle,
-                enabled = liquidGlassEnabled
+                enabled = liquidGlassEnabled,
+                shape = RoundedCornerShape(32.dp),
+                fallbackTint = miniGlassTint
             )
             .clip(miniShape)
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
-        color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.primaryContainer,
+        color = if (liquidGlassEnabled) miniFrostedSurface else MaterialTheme.colorScheme.primaryContainer,
+        border = miniGlassBorder,
         tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
-        shadowElevation = if (liquidGlassEnabled) 0.dp else 6.dp,
+        shadowElevation = if (liquidGlassEnabled) 2.dp else 6.dp,
         shape = miniShape
     ) {
         Row(
@@ -659,6 +666,7 @@ fun MiniPlayerBar(
                 Text(
                     text = media.uploader,
                     style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (liquidGlassEnabled) FontWeight.Medium else FontWeight.Normal,
                     color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
