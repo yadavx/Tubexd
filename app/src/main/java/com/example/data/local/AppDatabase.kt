@@ -134,16 +134,120 @@ interface HistoryDao {
     suspend fun clearUnbookmarkedHistory()
 }
 
+@Entity(tableName = "similar_artists")
+data class SimilarArtistEntity(
+    @PrimaryKey val browseId: String,
+    val seedArtistId: String,
+    val seedArtistName: String,
+    val name: String,
+    val subscribersText: String?,
+    val thumbnailUrl: String,
+    val position: Int = 0,
+    val cachedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "quick_picks")
+data class QuickPickEntity(
+    @PrimaryKey val videoId: String,
+    val seedVideoId: String,
+    val seedTitle: String = "",
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String,
+    val position: Int = 0,
+    val cachedAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface PersonalizedDiscoveryDao {
+    @Query("SELECT * FROM similar_artists ORDER BY position ASC, cachedAt DESC")
+    fun observeSimilarArtists(): Flow<List<SimilarArtistEntity>>
+
+    @Query("SELECT * FROM quick_picks ORDER BY position ASC, cachedAt DESC")
+    fun observeQuickPicks(): Flow<List<QuickPickEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSimilarArtists(items: List<SimilarArtistEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuickPicks(items: List<QuickPickEntity>)
+
+    @Query("DELETE FROM similar_artists")
+    suspend fun clearSimilarArtists()
+
+    @Query("DELETE FROM quick_picks")
+    suspend fun clearQuickPicks()
+
+    @androidx.room.Transaction
+    suspend fun replaceSimilarArtists(items: List<SimilarArtistEntity>) {
+        clearSimilarArtists()
+        if (items.isNotEmpty()) insertSimilarArtists(items)
+    }
+
+    @androidx.room.Transaction
+    suspend fun replaceQuickPicks(items: List<QuickPickEntity>) {
+        clearQuickPicks()
+        if (items.isNotEmpty()) insertQuickPicks(items)
+    }
+
+    @androidx.room.Transaction
+    suspend fun clearAll() {
+        clearSimilarArtists()
+        clearQuickPicks()
+    }
+}
+
 @Database(
-    entities = [DownloadEntity::class, HistoryEntity::class],
-    version = 2,
+    entities = [
+        DownloadEntity::class,
+        HistoryEntity::class,
+        SimilarArtistEntity::class,
+        QuickPickEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun historyDao(): HistoryDao
+    abstract fun personalizedDiscoveryDao(): PersonalizedDiscoveryDao
 
     companion object {
+        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `similar_artists` (
+                        `browseId` TEXT NOT NULL,
+                        `seedArtistId` TEXT NOT NULL,
+                        `seedArtistName` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `subscribersText` TEXT,
+                        `thumbnailUrl` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `cachedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`browseId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quick_picks` (
+                        `videoId` TEXT NOT NULL,
+                        `seedVideoId` TEXT NOT NULL,
+                        `seedTitle` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `thumbnailUrl` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `cachedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`videoId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -154,6 +258,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "streamvault.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

@@ -71,7 +71,7 @@ data class MusicLyricsData(
 
 class YtMusicRepository(
     private val appContext: Context? = null
-) : Closeable {
+) : Closeable, PersonalizedGuestRepository {
 
     private val httpClient = HttpClient(OkHttp) {
         expectSuccess = false
@@ -328,6 +328,104 @@ class YtMusicRepository(
                     }
                 }.awaitAll()
             }.filter { it.browseId.isNotBlank() && (it.tracks.isNotEmpty() || it.thumbnailUrl.isNotBlank()) }
+        }
+
+    // Guest "Fans might also like" similar artists (gl = "IN", no cookies / no SAPISIDHASH)
+    override suspend fun fetchSimilarArtists(artistBrowseId: String): List<SimilarArtist> =
+        withContext(Dispatchers.IO) {
+            val cleanId = artistBrowseId.trim()
+            if (cleanId.isBlank()) return@withContext emptyList()
+            runCatching {
+                val page = guestYtMusic.artistPage(cleanId) ?: return@runCatching emptyList()
+                val preferredSections = page.sections.filter { section ->
+                    val title = section.title.orEmpty().lowercase()
+                    title.contains("fans") ||
+                        title.contains("also like") ||
+                        title.contains("similar") ||
+                        title.contains("related")
+                }
+                val primaryItems = preferredSections
+                    .flatMap { it.items }
+                    .filterIsInstance<ArtistItem>()
+                val candidates = if (primaryItems.isNotEmpty()) {
+                    primaryItems
+                } else {
+                    page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>()
+                }
+                candidates
+                    .filter { it.id.isNotBlank() && it.id != cleanId }
+                    .distinctBy { it.id }
+                    .take(15)
+                    .map { artist ->
+                        SimilarArtist(
+                            browseId = artist.id,
+                            name = artist.title.ifBlank { "Artist" },
+                            subscribersText = artist.subtitle?.takeIf { s -> s.isNotBlank() },
+                            thumbnailUrl = artist.thumbnail.orEmpty()
+                        )
+                    }
+            }.onFailure {
+                Log.w(TAG, "fetchSimilarArtists($cleanId) failed", it)
+            }.getOrDefault(emptyList())
+        }
+
+    override suspend fun resolveGuestArtistBrowseId(artistName: String): String? =
+        withContext(Dispatchers.IO) {
+            val cleanName = artistName.trim()
+            if (cleanName.isBlank()) return@withContext null
+            runCatching {
+                val items = guestYtMusic.searchPage(cleanName, SearchFilter.ARTISTS)
+                    .items
+                    .filterIsInstance<ArtistItem>()
+                items.firstOrNull { it.title.equals(cleanName, ignoreCase = true) }?.id
+                    ?: items.firstOrNull()?.id
+            }.onFailure {
+                Log.w(TAG, "resolveGuestArtistBrowseId($cleanName) failed", it)
+            }.getOrNull()
+        }
+
+    // Guest "Quick picks" radio queue from seed videoId (no cookies / no SAPISIDHASH)
+    override suspend fun fetchQuickPicks(seedVideoId: String): List<CommunityTrack> =
+        withContext(Dispatchers.IO) {
+            val cleanId = seedVideoId.trim()
+            if (cleanId.isBlank()) return@withContext emptyList()
+            val radioTracks = runCatching {
+                YtMusicRadio.fetchSimilarSongs(videoId = cleanId, cookie = null)
+                    .filter { it.id.isNotBlank() && it.id != cleanId }
+                    .distinctBy { it.id }
+                    .take(20)
+                    .map { song ->
+                        CommunityTrack(
+                            videoId = song.id,
+                            title = song.title.ifBlank { "Untitled Song" },
+                            artist = song.artist.ifBlank { "YouTube Music" },
+                            thumbnailUrl = song.thumbnailUrl
+                        )
+                    }
+            }.onFailure {
+                Log.w(TAG, "fetchQuickPicks($cleanId) failed", it)
+            }.getOrDefault(emptyList())
+
+            if (radioTracks.isNotEmpty()) return@withContext radioTracks
+
+            // Guest home fallback if radio returned empty for the seed
+            runCatching {
+                guestYtMusic.home(params = null)
+                    .sections
+                    .flatMap { it.items }
+                    .filterIsInstance<SongItem>()
+                    .filter { it.id.isNotBlank() && it.id != cleanId }
+                    .distinctBy { it.id }
+                    .take(20)
+                    .map { song ->
+                        CommunityTrack(
+                            videoId = song.id,
+                            title = song.title.ifBlank { "Untitled Song" },
+                            artist = song.artistNamesText(),
+                            thumbnailUrl = song.thumbnail.orEmpty()
+                        )
+                    }
+            }.getOrDefault(emptyList())
         }
 
     // 2. Filtered Search (Songs, Videos, Albums, Artists, Playlists) + Pagination

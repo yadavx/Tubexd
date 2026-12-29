@@ -206,9 +206,14 @@ fun MusicScreen(
     onPlayCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
     onRadioCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
     onSaveCommunityPlaylist: (CommunityPlaylist) -> Unit = {},
+    onRefreshQuickPicks: () -> Unit = {},
+    onPlayAllQuickPicks: (CommunityTrack?) -> Unit = {},
+    onRefreshSimilarArtists: () -> Unit = {},
+    onClearPersonalizedCache: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var sheetSong by remember { mutableStateOf<SongItem?>(null) }
+    var showDiscoveryCacheSheet by remember { mutableStateOf(false) }
 
     // Ordered BackHandler: Browse / Album / Playlist / Artist -> Music Search
     val showingBrowse = musicState.isLoadingBrowse || musicState.activeBrowsePage != null || musicState.browseError != null
@@ -345,6 +350,11 @@ fun MusicScreen(
                 onPlayCommunityPlaylist = onPlayCommunityPlaylist,
                 onRadioCommunityPlaylist = onRadioCommunityPlaylist,
                 onSaveCommunityPlaylist = onSaveCommunityPlaylist,
+                onRefreshQuickPicks = onRefreshQuickPicks,
+                onPlayAllQuickPicks = onPlayAllQuickPicks,
+                onRefreshSimilarArtists = onRefreshSimilarArtists,
+                onOpenSimilarArtist = { artist -> onOpenArtist(artist.browseId) },
+                onOpenCacheInfo = { showDiscoveryCacheSheet = true },
                 onOpenPlaylist = onOpenPlaylist,
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
@@ -353,6 +363,23 @@ fun MusicScreen(
                 onSongMore = { sheetSong = it }
             )
         }
+    }
+
+    if (showDiscoveryCacheSheet) {
+        PersonalizedCacheSheet(
+            quickPicksCount = musicState.quickPicks.size,
+            quickPicksSeedTitle = musicState.quickPicksSeedTitle,
+            quickPicksCachedAt = musicState.quickPicksCachedAt,
+            similarArtistsCount = musicState.similarArtists.size,
+            similarArtistsSeedName = musicState.similarArtistsSeedName,
+            similarArtistsCachedAt = musicState.similarArtistsCachedAt,
+            onRefreshAll = {
+                onRefreshQuickPicks()
+                onRefreshSimilarArtists()
+            },
+            onClearCache = onClearPersonalizedCache,
+            onDismiss = { showDiscoveryCacheSheet = false }
+        )
     }
 
     sheetSong?.let { song ->
@@ -419,6 +446,11 @@ private fun MusicHomeView(
     onPlayCommunityPlaylist: (CommunityPlaylist) -> Unit,
     onRadioCommunityPlaylist: (CommunityPlaylist) -> Unit,
     onSaveCommunityPlaylist: (CommunityPlaylist) -> Unit,
+    onRefreshQuickPicks: () -> Unit,
+    onPlayAllQuickPicks: (CommunityTrack?) -> Unit,
+    onRefreshSimilarArtists: () -> Unit,
+    onOpenSimilarArtist: (com.example.data.repository.SimilarArtist) -> Unit,
+    onOpenCacheInfo: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
@@ -947,6 +979,22 @@ private fun MusicHomeView(
                                     )
                                 }
                             }
+                            if (state.selectedChipParams == null && (state.isLoadingQuickPicks || state.quickPicks.isNotEmpty() || state.quickPicksError != null)) {
+                                item(key = "home_quick_picks") {
+                                    QuickPicksShelf(
+                                        tracks = state.quickPicks,
+                                        seedTitle = state.quickPicksSeedTitle,
+                                        cachedAt = state.quickPicksCachedAt,
+                                        isLoading = state.isLoadingQuickPicks,
+                                        errorMessage = state.quickPicksError,
+                                        onTrackClick = { track -> onPlayAllQuickPicks(track) },
+                                        onPlayAll = { onPlayAllQuickPicks(null) },
+                                        onRefresh = onRefreshQuickPicks,
+                                        onOpenCacheInfo = onOpenCacheInfo,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
                             if (state.selectedChipParams == null && (state.isLoadingCommunity || state.communityPlaylists.isNotEmpty() || state.communityError != null)) {
                                 item(key = "home_from_the_community") {
                                     FromTheCommunityShelf(
@@ -959,6 +1007,19 @@ private fun MusicHomeView(
                                         onPlaylistPlay = onPlayCommunityPlaylist,
                                         onPlaylistRadio = onRadioCommunityPlaylist,
                                         onPlaylistSave = onSaveCommunityPlaylist,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            if (state.selectedChipParams == null && (state.isLoadingSimilarArtists || state.similarArtists.isNotEmpty() || state.similarArtistsError != null)) {
+                                item(key = "home_fans_also_like") {
+                                    FansAlsoLikeShelf(
+                                        artists = state.similarArtists,
+                                        seedArtistName = state.similarArtistsSeedName,
+                                        isLoading = state.isLoadingSimilarArtists,
+                                        errorMessage = state.similarArtistsError,
+                                        onArtistClick = onOpenSimilarArtist,
+                                        onRefresh = onRefreshSimilarArtists,
                                         modifier = Modifier.animateItem()
                                     )
                                 }
