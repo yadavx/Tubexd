@@ -288,7 +288,7 @@ object MusicDownloadManagerHolder {
                 val dbProvider = MediaPlaybackFactory.getDatabaseProvider(appContext)
                 val downloadCache = MediaPlaybackFactory.getDownloadCache(appContext)
                 val httpFactory = MediaPlaybackFactory.createCookieHttpDataSourceFactory(appContext)
-                val executor = Executors.newFixedThreadPool(6)
+                val executor = Executors.newFixedThreadPool(8)
 
                 DownloadManager(
                     appContext,
@@ -297,7 +297,7 @@ object MusicDownloadManagerHolder {
                     httpFactory,
                     executor
                 ).apply {
-                    maxParallelDownloads = 4
+                    maxParallelDownloads = 6
                     addListener(object : DownloadManager.Listener {
                         override fun onDownloadChanged(
                             downloadManager: DownloadManager,

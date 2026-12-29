@@ -5,36 +5,53 @@ import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * High-speed parallel HTTP Range downloader using a shared pooled OkHttpClient,
- * 4 concurrent worker threads, 2 MB byte-range chunks, and a 64 KB read buffer.
- * Tracks active chunk calls per processId so cancellation aborts every chunk immediately.
+ * Full-speed parallel HTTP Range downloader:
+ * - Unlocked OkHttp Dispatcher (maxRequests = 64, maxRequestsPerHost = 16)
+ * - 16-connection HTTP/2 + Keep-Alive ConnectionPool
+ * - 8 concurrent chunk workers with adaptive chunk sizing (512 KB–2 MB)
+ * - 256 KB I/O read/write buffer to slash syscall overhead
+ * - Single-RTT 1-byte Range probe (with HEAD fallback)
+ * - Per-chunk retry (up to 2 fast retries) & throttled progress callbacks
+ * - Per-processId call tracking for instant cancellation
  */
 object FastChunkDownloader {
 
     private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
-    const val DEFAULT_THREADS = 4
-    const val DEFAULT_CHUNK_SIZE_BYTES = 2L * 1024L * 1024L // 2 MB per chunk
-    const val READ_BUFFER_SIZE_BYTES = 64 * 1024 // 64 KB read buffer
+    const val DEFAULT_THREADS = 8
+    const val DEFAULT_CHUNK_SIZE_BYTES = 1L * 1024L * 1024L // 1 MB default for high parallelism
+    const val READ_BUFFER_SIZE_BYTES = 256 * 1024 // 256 KB read/write buffer
+    private const val MAX_CHUNK_RETRIES = 2
+    private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 
-    // Shared OkHttpClient with connection pooling for high-throughput parallel chunks
+    private val highSpeedDispatcher = Dispatcher().apply {
+        maxRequests = 64
+        maxRequestsPerHost = 16
+    }
+
+    // Shared OkHttpClient tuned for maximum multi-range download throughput
     val client: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .dispatcher(highSpeedDispatcher)
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
@@ -43,11 +60,38 @@ object FastChunkDownloader {
     private val activeCallsByProcess = ConcurrentHashMap<String, CopyOnWriteArraySet<Call>>()
 
     /**
-     * Probes total byte length and verifies HTTP byte-range support via HEAD (with a 1-byte
-     * GET Range fallback for CDNs that reject HEAD).
+     * Picks a chunk size that saturates all workers even for smaller audio files while
+     * keeping HTTP overhead low on large video files.
+     */
+    fun optimalChunkSize(totalBytes: Long, threads: Int = DEFAULT_THREADS): Long {
+        if (totalBytes <= 0L) return DEFAULT_CHUNK_SIZE_BYTES
+        val target = totalBytes / (threads.coerceAtLeast(1) * 2L)
+        return target.coerceIn(512L * 1024L, 2L * 1024L * 1024L)
+    }
+
+    /**
+     * Fast single-RTT Range GET probe (bytes=0-0) to determine total byte length and confirm
+     * HTTP 206 byte-range support immediately, falling back to HEAD if needed.
      */
     suspend fun probeRangeSupport(url: String, cookie: String? = null): Long = withContext(Dispatchers.IO) {
         runCatching {
+            val rangeBuilder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-0")
+                .header("User-Agent", DEFAULT_USER_AGENT)
+                .header("Connection", "keep-alive")
+            if (!cookie.isNullOrBlank()) {
+                rangeBuilder.header("Cookie", cookie)
+            }
+            client.newCall(rangeBuilder.build()).execute().use { res ->
+                if (res.code == 206) {
+                    val contentRange = res.header("Content-Range").orEmpty()
+                    val total = contentRange.substringAfter('/', "").trim().toLongOrNull() ?: -1L
+                    if (total > 0L) return@runCatching total
+                }
+            }
+
+            // Fallback: HEAD request
             val headBuilder = Request.Builder()
                 .url(url)
                 .head()
@@ -62,21 +106,6 @@ object FastChunkDownloader {
                     return@runCatching contentLength
                 }
             }
-            // Fallback: 1-byte Range GET probe
-            val rangeBuilder = Request.Builder()
-                .url(url)
-                .header("Range", "bytes=0-0")
-                .header("User-Agent", DEFAULT_USER_AGENT)
-            if (!cookie.isNullOrBlank()) {
-                rangeBuilder.header("Cookie", cookie)
-            }
-            client.newCall(rangeBuilder.build()).execute().use { res ->
-                if (res.code == 206) {
-                    val contentRange = res.header("Content-Range").orEmpty()
-                    val total = contentRange.substringAfter('/', "").trim().toLongOrNull() ?: -1L
-                    if (total > 0L) return@runCatching total
-                }
-            }
             -1L
         }.getOrDefault(-1L)
     }
@@ -86,14 +115,14 @@ object FastChunkDownloader {
         outFile: File,
         totalBytes: Long,
         threads: Int = DEFAULT_THREADS,
-        chunkSize: Long = DEFAULT_CHUNK_SIZE_BYTES,
+        chunkSize: Long = optimalChunkSize(totalBytes, threads),
         cookie: String? = null,
         processId: String? = null,
         onBytesProgress: ((downloadedBytes: Long, totalBytes: Long, percent: Int) -> Unit)? = null,
         onProgress: (percent: Int) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
         if (totalBytes <= 0L) return@withContext false
-        val workerCount = threads.coerceIn(1, 8)
+        val workerCount = threads.coerceIn(1, 12)
         val safeChunkSize = chunkSize.coerceAtLeast(256L * 1024L)
         val trackedCalls = if (processId != null) {
             CopyOnWriteArraySet<Call>().also { activeCallsByProcess[processId] = it }
@@ -114,12 +143,14 @@ object FastChunkDownloader {
             }
 
             val downloaded = AtomicLong(0L)
+            val lastPercent = AtomicInteger(-1)
+            val lastEmitMs = AtomicLong(0L)
             val semaphore = Semaphore(workerCount)
             coroutineScope {
                 chunks.map { (rangeStart, rangeEnd) ->
                     async {
                         semaphore.withPermit {
-                            downloadChunk(
+                            downloadChunkWithRetry(
                                 url = url,
                                 outFile = outFile,
                                 start = rangeStart,
@@ -127,10 +158,17 @@ object FastChunkDownloader {
                                 cookie = cookie,
                                 trackedCalls = trackedCalls
                             ) { added ->
-                                val now = downloaded.addAndGet(added)
-                                val pct = ((now * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                onProgress(pct)
-                                onBytesProgress?.invoke(now, totalBytes, pct)
+                                val nowBytes = downloaded.addAndGet(added)
+                                val pct = ((nowBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                val nowMs = System.currentTimeMillis()
+                                val prevMs = lastEmitMs.get()
+                                val pctChanged = pct != lastPercent.get()
+                                if ((pctChanged && nowMs - prevMs >= PROGRESS_EMIT_INTERVAL_MS) || nowBytes >= totalBytes) {
+                                    lastPercent.set(pct)
+                                    lastEmitMs.set(nowMs)
+                                    onProgress(pct)
+                                    onBytesProgress?.invoke(nowBytes, totalBytes, pct)
+                                }
                             }
                         }
                     }
@@ -158,6 +196,43 @@ object FastChunkDownloader {
         return cancelledAny
     }
 
+    private suspend fun downloadChunkWithRetry(
+        url: String,
+        outFile: File,
+        start: Long,
+        end: Long,
+        cookie: String?,
+        trackedCalls: CopyOnWriteArraySet<Call>?,
+        onBytes: (Long) -> Unit
+    ) {
+        var attempt = 0
+        var chunkWritten = 0L
+        while (true) {
+            val resumeStart = start + chunkWritten
+            if (resumeStart > end) return
+            try {
+                downloadChunk(
+                    url = url,
+                    outFile = outFile,
+                    start = resumeStart,
+                    end = end,
+                    cookie = cookie,
+                    trackedCalls = trackedCalls
+                ) { added ->
+                    chunkWritten += added
+                    onBytes(added)
+                }
+                return
+            } catch (e: Exception) {
+                attempt++
+                if (attempt > MAX_CHUNK_RETRIES || e is kotlinx.coroutines.CancellationException) {
+                    throw e
+                }
+                delay(180L * attempt)
+            }
+        }
+    }
+
     private fun downloadChunk(
         url: String,
         outFile: File,
@@ -171,6 +246,8 @@ object FastChunkDownloader {
             .url(url)
             .header("Range", "bytes=$start-$end")
             .header("User-Agent", DEFAULT_USER_AGENT)
+            .header("Connection", "keep-alive")
+            .header("Accept-Encoding", "identity")
         if (!cookie.isNullOrBlank()) {
             reqBuilder.header("Cookie", cookie)
         }

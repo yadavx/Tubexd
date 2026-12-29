@@ -9,8 +9,6 @@ import com.example.engine.LrcLine
 import com.example.engine.YouTubeAuthStore
 import com.example.engine.YtMusicHomeFetcher
 import com.example.engine.YtMusicRadio
-import com.example.ui.screens.CommunityPlaylist
-import com.example.ui.screens.CommunityTrack
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.pages.AlbumItem
@@ -71,7 +69,7 @@ data class MusicLyricsData(
 
 class YtMusicRepository(
     private val appContext: Context? = null
-) : Closeable, PersonalizedGuestRepository {
+) : Closeable {
 
     private val httpClient = HttpClient(OkHttp) {
         expectSuccess = false
@@ -115,25 +113,11 @@ class YtMusicRepository(
         regionOverrideActive = true
     }
 
-    // Dedicated guest InnerTube client (gl = "IN", no cookies / no SAPISIDHASH) for community discovery
-    private val guestHttpClient = HttpClient(OkHttp) {
-        expectSuccess = false
-    }
-    private val guestYtMusic = InnerTube(httpClient = guestHttpClient).apply {
-        locale = YouTubeLocale(gl = INDIA_COUNTRY_CODE, hl = DEFAULT_LANGUAGE)
-        regionOverrideActive = true
-    }
-
     override fun close() {
         try {
             ytMusic.close()
         } finally {
-            try {
-                guestYtMusic.close()
-            } finally {
-                httpClient.close()
-                guestHttpClient.close()
-            }
+            httpClient.close()
         }
     }
 
@@ -262,171 +246,6 @@ class YtMusicRepository(
             }
         }.onFailure { Log.w(TAG, "getExplore failed", it) }
     }
-
-    // Guest community playlists (gl = "IN", no cookies / no SAPISIDHASH)
-    // Searches artist community playlists when artistQuery is provided, falling back to guest FEmusic_home playlists.
-    suspend fun fetchCommunityPlaylists(artistQuery: String?): List<CommunityPlaylist> =
-        withContext(Dispatchers.IO) {
-            val cleanQuery = artistQuery?.trim()?.takeIf { it.isNotBlank() && !it.equals("YouTube Music", ignoreCase = true) }
-            val candidates: List<PlaylistItem> = run {
-                val searched = if (cleanQuery != null) {
-                    runCatching {
-                        guestYtMusic.searchPage("$cleanQuery playlist", SearchFilter.COMMUNITY_PLAYLISTS)
-                            .items
-                            .filterIsInstance<PlaylistItem>()
-                            .filter { !(it.playlistId ?: it.id).isBlank() }
-                            .take(6)
-                    }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-                if (searched.isNotEmpty()) {
-                    searched
-                } else {
-                    runCatching {
-                        guestYtMusic.home(params = null)
-                            .sections
-                            .flatMap { it.items }
-                            .filterIsInstance<PlaylistItem>()
-                            .distinctBy { it.playlistId ?: it.id }
-                            .filter { (it.playlistId ?: it.id).isNotBlank() }
-                            .take(6)
-                    }.getOrDefault(emptyList())
-                }
-            }
-
-            if (candidates.isEmpty()) return@withContext emptyList()
-            val badgeLabel = if (cleanQuery != null) "Most loved" else "Trending"
-
-            coroutineScope {
-                candidates.map { pl ->
-                    async {
-                        val rawId = (pl.playlistId ?: pl.id).removePrefix("VL").trim()
-                        val page = runCatching { guestYtMusic.playlistPage(rawId) }.getOrNull()
-                        val previewTracks = page?.items?.items
-                            ?.filterIsInstance<SongItem>()
-                            ?.take(3)
-                            ?.map { song ->
-                                CommunityTrack(
-                                    videoId = song.id,
-                                    title = song.title.ifBlank { "Untitled Song" },
-                                    artist = song.artistNamesText(),
-                                    thumbnailUrl = song.thumbnail.orEmpty()
-                                )
-                            }
-                            .orEmpty()
-                        val cover = pl.thumbnail?.takeIf { it.isNotBlank() }
-                            ?: previewTracks.firstOrNull()?.thumbnailUrl.orEmpty()
-                        CommunityPlaylist(
-                            browseId = rawId,
-                            title = pl.title.ifBlank { "Community playlist" },
-                            viewsText = pl.subtitleText(),
-                            thumbnailUrl = cover,
-                            badgeText = badgeLabel,
-                            tracks = previewTracks
-                        )
-                    }
-                }.awaitAll()
-            }.filter { it.browseId.isNotBlank() && (it.tracks.isNotEmpty() || it.thumbnailUrl.isNotBlank()) }
-        }
-
-    // Guest "Fans might also like" similar artists (gl = "IN", no cookies / no SAPISIDHASH)
-    override suspend fun fetchSimilarArtists(artistBrowseId: String): List<SimilarArtist> =
-        withContext(Dispatchers.IO) {
-            val cleanId = artistBrowseId.trim()
-            if (cleanId.isBlank()) return@withContext emptyList()
-            runCatching {
-                val page = guestYtMusic.artistPage(cleanId) ?: return@runCatching emptyList()
-                val preferredSections = page.sections.filter { section ->
-                    val title = section.title.orEmpty().lowercase()
-                    title.contains("fans") ||
-                        title.contains("also like") ||
-                        title.contains("similar") ||
-                        title.contains("related")
-                }
-                val primaryItems = preferredSections
-                    .flatMap { it.items }
-                    .filterIsInstance<ArtistItem>()
-                val candidates = if (primaryItems.isNotEmpty()) {
-                    primaryItems
-                } else {
-                    page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>()
-                }
-                candidates
-                    .filter { it.id.isNotBlank() && it.id != cleanId }
-                    .distinctBy { it.id }
-                    .take(15)
-                    .map { artist ->
-                        SimilarArtist(
-                            browseId = artist.id,
-                            name = artist.title.ifBlank { "Artist" },
-                            subscribersText = artist.subtitle?.takeIf { s -> s.isNotBlank() },
-                            thumbnailUrl = artist.thumbnail.orEmpty()
-                        )
-                    }
-            }.onFailure {
-                Log.w(TAG, "fetchSimilarArtists($cleanId) failed", it)
-            }.getOrDefault(emptyList())
-        }
-
-    override suspend fun resolveGuestArtistBrowseId(artistName: String): String? =
-        withContext(Dispatchers.IO) {
-            val cleanName = artistName.trim()
-            if (cleanName.isBlank()) return@withContext null
-            runCatching {
-                val items = guestYtMusic.searchPage(cleanName, SearchFilter.ARTISTS)
-                    .items
-                    .filterIsInstance<ArtistItem>()
-                items.firstOrNull { it.title.equals(cleanName, ignoreCase = true) }?.id
-                    ?: items.firstOrNull()?.id
-            }.onFailure {
-                Log.w(TAG, "resolveGuestArtistBrowseId($cleanName) failed", it)
-            }.getOrNull()
-        }
-
-    // Guest "Quick picks" radio queue from seed videoId (no cookies / no SAPISIDHASH)
-    override suspend fun fetchQuickPicks(seedVideoId: String): List<CommunityTrack> =
-        withContext(Dispatchers.IO) {
-            val cleanId = seedVideoId.trim()
-            if (cleanId.isBlank()) return@withContext emptyList()
-            val radioTracks = runCatching {
-                YtMusicRadio.fetchSimilarSongs(videoId = cleanId, cookie = null)
-                    .filter { it.id.isNotBlank() && it.id != cleanId }
-                    .distinctBy { it.id }
-                    .take(20)
-                    .map { song ->
-                        CommunityTrack(
-                            videoId = song.id,
-                            title = song.title.ifBlank { "Untitled Song" },
-                            artist = song.artist.ifBlank { "YouTube Music" },
-                            thumbnailUrl = song.thumbnailUrl
-                        )
-                    }
-            }.onFailure {
-                Log.w(TAG, "fetchQuickPicks($cleanId) failed", it)
-            }.getOrDefault(emptyList())
-
-            if (radioTracks.isNotEmpty()) return@withContext radioTracks
-
-            // Guest home fallback if radio returned empty for the seed
-            runCatching {
-                guestYtMusic.home(params = null)
-                    .sections
-                    .flatMap { it.items }
-                    .filterIsInstance<SongItem>()
-                    .filter { it.id.isNotBlank() && it.id != cleanId }
-                    .distinctBy { it.id }
-                    .take(20)
-                    .map { song ->
-                        CommunityTrack(
-                            videoId = song.id,
-                            title = song.title.ifBlank { "Untitled Song" },
-                            artist = song.artistNamesText(),
-                            thumbnailUrl = song.thumbnail.orEmpty()
-                        )
-                    }
-            }.getOrDefault(emptyList())
-        }
 
     // 2. Filtered Search (Songs, Videos, Albums, Artists, Playlists) + Pagination
     suspend fun search(query: String, filter: SearchFilter): Result<com.metrolist.innertubex.pages.SearchPage> =

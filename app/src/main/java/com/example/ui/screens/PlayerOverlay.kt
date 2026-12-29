@@ -480,7 +480,8 @@ private fun SpotifyNowPlayingScreen(
                                 onPlayPrevious = onPlayPrevious,
                                 onSeekTo = onSeekTo,
                                 onCycleRepeatMode = onCycleRepeatMode,
-                                onToggleBookmark = onToggleBookmark
+                                onToggleBookmark = onToggleBookmark,
+                                onDownloadClick = onDownloadClick
                             )
                         }
                         PlayerStyle.CLASSIC -> {
@@ -1310,247 +1311,20 @@ private fun SpotifyNowPlayingScreen(
     }
 
     if (showSongInfoSheet) {
-        val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val artistList = remember(media.uploader) { parseArtistNames(media.uploader) }
-        val detailRows = remember(media, playbackState.durationMs, audioQualityLabel) {
-            buildList<Pair<String, String>> {
-                if (media.uploader.isNotBlank()) add("Uploader / Channel" to media.uploader)
-                add(
-                    "Quality" to if (!media.localFilePath.isNullOrBlank()) {
-                        "Offline Audio • M4A"
-                    } else if (media.isAudioOnly) {
-                        "$audioQualityLabel • M4A Audio"
-                    } else {
-                        "$audioQualityLabel • Stream"
-                    }
-                )
-                val durText = FormatUtils.formatMillis(
-                    playbackState.durationMs.takeIf { it > 0L } ?: (media.durationSec * 1000L)
-                ).takeIf { playbackState.durationMs > 0L || media.durationSec > 0L }
-                if (!durText.isNullOrBlank()) add("Duration" to durText)
-                if (media.viewCount > 0L) add("Views" to FormatUtils.formatViewCount(media.viewCount))
-                if (!media.metaText.isNullOrBlank()) add("Album / Info" to media.metaText)
-                if (!media.fileSizeLabel.isNullOrBlank()) add("File Size" to media.fileSizeLabel)
-                if (!media.extractor.isNullOrBlank()) add("Source" to media.extractor)
-                if (media.id.isNotBlank()) add("Track ID" to media.id)
-                if (media.isLive) add("Stream Type" to "Live broadcast")
-            }
-        }
-        ModalBottomSheet(
-            onDismissRequest = { showSongInfoSheet = false },
-            sheetState = infoSheetState,
-            containerColor = palette.surfaceContainerLow,
-            contentColor = onBgColor,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Song Info",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = onBgColor,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = palette.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MusicArtwork(
-                            url = media.thumbnailUrl,
-                            contentDescription = stringResource(R.string.cd_audio_art),
-                            maskShape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.size(64.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = media.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = onBgColor,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = media.uploader,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val badgeBits = listOfNotNull(
-                                FormatUtils.formatMillis(playbackState.durationMs).takeIf { playbackState.durationMs > 0L },
-                                if (!media.localFilePath.isNullOrBlank()) "Offline M4A" else audioQualityLabel
-                            ).joinToString(" · ")
-                            Text(
-                                text = badgeBits,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = primaryColor,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                if (detailRows.isNotEmpty()) {
-                    Text(
-                        text = "Details",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = mutedInk,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        detailRows.forEachIndexed { idx, (label, value) ->
-                            val rowShape = expressiveSheetRowShape(idx, detailRows.size)
-                            Surface(
-                                shape = rowShape,
-                                color = palette.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = mutedInk,
-                                        modifier = Modifier.width(120.dp)
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = onBgColor,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (media.description.isNotBlank()) {
-                    Text(
-                        text = "Caption / Description",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = mutedInk,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = palette.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = media.description.trim(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = onBgColor.copy(alpha = 0.88f),
-                            lineHeight = 19.sp,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                }
-
-                if (artistList.isNotEmpty()) {
-                    Text(
-                        text = if (artistList.size == 1) "Artist" else "Artists (${artistList.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = mutedInk,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    // Start-to-end M3 Expressive grouped rounding; tap opens artist profile
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        artistList.forEachIndexed { idx, artistName ->
-                            val rowShape = expressiveSheetRowShape(idx, artistList.size)
-                            Surface(
-                                shape = rowShape,
-                                color = palette.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(rowShape)
-                                    .clickable {
-                                        showSongInfoSheet = false
-                                        if (onOpenArtistByName != null) {
-                                            onOpenArtistByName(artistName)
-                                        } else {
-                                            onChannelClick?.invoke()
-                                        }
-                                    }
-                                    .testTag("song_info_artist_$idx")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.primaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Person,
-                                            contentDescription = null,
-                                            tint = palette.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = artistName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = onBgColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Tap to view profile",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = mutedInk
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = "Open $artistName profile",
-                                        tint = mutedInk,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        SongDetailsSheet(
+            media = media,
+            durationMs = playbackState.durationMs,
+            audioQualityLabel = audioQualityLabel,
+            isBookmarked = isBookmarked,
+            palette = palette,
+            artistList = artistList,
+            onToggleBookmark = onToggleBookmark,
+            onDownloadClick = onDownloadClick,
+            onOpenArtistByName = onOpenArtistByName,
+            onChannelClick = onChannelClick,
+            onDismiss = { showSongInfoSheet = false }
+        )
     }
 
     if (showEqualizerSheet) {

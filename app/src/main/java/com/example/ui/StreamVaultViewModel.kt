@@ -25,7 +25,6 @@ import com.example.data.repository.HomeFeedData
 import com.example.data.repository.MusicLyricsData
 import com.example.data.repository.NewPipeRepository
 import com.example.data.repository.PagedFeedResult
-import com.example.data.repository.SimilarArtist
 import com.example.data.repository.YtMusicRepository
 import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import com.example.engine.YouTubeAuthStore
@@ -38,8 +37,6 @@ import com.example.player.MEDIA3_DOWNLOAD_URI_PREFIX
 import com.example.player.MediaPlaybackBridge
 import com.example.player.MusicDownloadManagerHolder
 import com.example.player.PlayerPlaybackState
-import com.example.ui.screens.CommunityPlaylist
-import com.example.ui.screens.CommunityTrack
 import com.example.util.FormatUtils
 import com.metrolist.innertubex.pages.AlbumPage
 import com.metrolist.innertubex.pages.ArtistPage
@@ -153,20 +150,7 @@ data class MusicUiState(
     val radioError: String? = null,
     val lyricsData: MusicLyricsData = MusicLyricsData(),
     val isLoadingLyrics: Boolean = false,
-    val lyricsVideoId: String? = null,
-    val communityPlaylists: List<CommunityPlaylist> = emptyList(),
-    val isLoadingCommunity: Boolean = false,
-    val communityError: String? = null,
-    val quickPicks: List<CommunityTrack> = emptyList(),
-    val quickPicksSeedTitle: String? = null,
-    val quickPicksCachedAt: Long? = null,
-    val isLoadingQuickPicks: Boolean = false,
-    val quickPicksError: String? = null,
-    val similarArtists: List<SimilarArtist> = emptyList(),
-    val similarArtistsSeedName: String? = null,
-    val similarArtistsCachedAt: Long? = null,
-    val isLoadingSimilarArtists: Boolean = false,
-    val similarArtistsError: String? = null
+    val lyricsVideoId: String? = null
 )
 
 data class StreamVaultUiState(
@@ -227,7 +211,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private val app = application as MyApp
     private val repository = app.mediaRepository
     private val ytMusicRepository = app.ytMusicRepository
-    private val personalizedRepository = app.personalizedRepository
     private val userPlaylistsStore = UserPlaylistsStore(application)
     private val equalizerController = EqualizerController(application)
     val playerController = ExoPlayerController(application)
@@ -294,76 +277,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             YouTubeAuthStore.authVersion.drop(1).collect {
                 loadMusicHome(forceRefresh = true)
             }
-        }
-        // Reactive offline-first Room cache observers for Quick Picks & Fans might also like
-        viewModelScope.launch {
-            personalizedRepository.quickPicksFlow.collect { entities ->
-                updateMusic {
-                    it.copy(
-                        quickPicks = entities.map { e ->
-                            CommunityTrack(
-                                videoId = e.videoId,
-                                title = e.title,
-                                artist = e.artist,
-                                thumbnailUrl = e.thumbnailUrl
-                            )
-                        },
-                        quickPicksSeedTitle = entities.firstOrNull()?.seedTitle?.takeIf { s -> s.isNotBlank() },
-                        quickPicksCachedAt = entities.maxOfOrNull { e -> e.cachedAt }
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            personalizedRepository.similarArtistsFlow.collect { entities ->
-                updateMusic {
-                    it.copy(
-                        similarArtists = entities.map { e ->
-                            SimilarArtist(
-                                browseId = e.browseId,
-                                name = e.name,
-                                subscribersText = e.subscribersText,
-                                thumbnailUrl = e.thumbnailUrl
-                            )
-                        },
-                        similarArtistsSeedName = entities.firstOrNull()?.seedArtistName?.takeIf { s -> s.isNotBlank() },
-                        similarArtistsCachedAt = entities.maxOfOrNull { e -> e.cachedAt }
-                    )
-                }
-            }
-        }
-        viewModelScope.launch {
-            history
-                .map { entries ->
-                    entries.firstOrNull {
-                        it.uploader.isNotBlank() && !it.uploader.equals("YouTube Music", ignoreCase = true)
-                    }?.uploader?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
-                }
-                .distinctUntilChanged()
-                .collect { topArtist ->
-                    if (topArtist != lastCommunityArtist) {
-                        lastCommunityArtist = topArtist
-                        loadCommunityPlaylists(topArtist)
-                    }
-                    if (topArtist != null && topArtist != lastSimilarArtistsSeed) {
-                        lastSimilarArtistsSeed = topArtist
-                        loadSimilarArtists(topArtist)
-                    }
-                }
-        }
-        viewModelScope.launch {
-            history
-                .map { entries ->
-                    entries.firstOrNull { it.videoId.isNotBlank() }?.let { it.videoId to it.title }
-                }
-                .distinctUntilChanged()
-                .collect { seed ->
-                    val seedId = seed?.first ?: return@collect
-                    if (seedId != lastQuickPicksSeedVideoId) {
-                        lastQuickPicksSeedVideoId = seedId
-                        loadQuickPicks(seedId, seed.second)
-                    }
-                }
         }
         // Wire background MediaStyle notification controls to live player & queue
         MediaPlaybackBridge.onPlayPause = { playerController.togglePlayPause() }
@@ -1215,248 +1128,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     fun removeSongFromPlaylist(playlistId: String, songId: String) {
         userPlaylistsStore.removeSongFromPlaylist(playlistId, songId)
-    }
-
-    private var lastCommunityArtist: String? = "__INIT__"
-    private var communityFetchJob: Job? = null
-    private var lastSimilarArtistsSeed: String? = null
-    private var similarArtistsFetchJob: Job? = null
-    private var lastQuickPicksSeedVideoId: String? = null
-    private var quickPicksFetchJob: Job? = null
-
-    fun refreshCommunityPlaylists() {
-        val topArtist = history.value.firstOrNull {
-            it.uploader.isNotBlank() && !it.uploader.equals("YouTube Music", ignoreCase = true)
-        }?.uploader?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
-        lastCommunityArtist = topArtist
-        loadCommunityPlaylists(topArtist)
-    }
-
-    fun refreshSimilarArtists() {
-        val topArtist = history.value.firstOrNull {
-            it.uploader.isNotBlank() && !it.uploader.equals("YouTube Music", ignoreCase = true)
-        }?.uploader?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.musicState.similarArtistsSeedName
-        if (topArtist.isNullOrBlank()) return
-        lastSimilarArtistsSeed = topArtist
-        loadSimilarArtists(topArtist)
-    }
-
-    fun refreshQuickPicks() {
-        val latest = history.value.firstOrNull { it.videoId.isNotBlank() }
-        val seedId = latest?.videoId ?: return
-        lastQuickPicksSeedVideoId = seedId
-        loadQuickPicks(seedId, latest.title)
-    }
-
-    private fun loadSimilarArtists(artistName: String) {
-        similarArtistsFetchJob?.cancel()
-        similarArtistsFetchJob = viewModelScope.launch {
-            updateMusic { it.copy(isLoadingSimilarArtists = true, similarArtistsError = null) }
-            personalizedRepository.refreshSimilarArtists(artistName)
-                .onSuccess { fetched ->
-                    updateMusic { state ->
-                        state.copy(
-                            similarArtists = if (fetched.isNotEmpty()) fetched else state.similarArtists,
-                            similarArtistsSeedName = if (fetched.isNotEmpty()) artistName else state.similarArtistsSeedName,
-                            isLoadingSimilarArtists = false,
-                            similarArtistsError = null
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    updateMusic { state ->
-                        state.copy(
-                            isLoadingSimilarArtists = false,
-                            similarArtistsError = if (state.similarArtists.isEmpty()) {
-                                err.localizedMessage ?: "Failed to load similar artists"
-                            } else null
-                        )
-                    }
-                }
-        }
-    }
-
-    private fun loadQuickPicks(seedVideoId: String, seedTitle: String?) {
-        quickPicksFetchJob?.cancel()
-        quickPicksFetchJob = viewModelScope.launch {
-            updateMusic { it.copy(isLoadingQuickPicks = true, quickPicksError = null) }
-            personalizedRepository.refreshQuickPicks(seedVideoId, seedTitle)
-                .onSuccess { fetched ->
-                    updateMusic { state ->
-                        state.copy(
-                            quickPicks = if (fetched.isNotEmpty()) fetched else state.quickPicks,
-                            quickPicksSeedTitle = if (fetched.isNotEmpty()) seedTitle?.takeIf { s -> s.isNotBlank() } else state.quickPicksSeedTitle,
-                            isLoadingQuickPicks = false,
-                            quickPicksError = null
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    updateMusic { state ->
-                        state.copy(
-                            isLoadingQuickPicks = false,
-                            quickPicksError = if (state.quickPicks.isEmpty()) {
-                                err.localizedMessage ?: "Failed to load quick picks"
-                            } else null
-                        )
-                    }
-                }
-        }
-    }
-
-    fun playAllQuickPicks(startTrack: CommunityTrack? = null) {
-        val tracks = _uiState.value.musicState.quickPicks
-        if (tracks.isEmpty()) return
-        val queue = tracks.map { track ->
-            StreamMetadata(
-                id = track.videoId,
-                sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
-                title = track.title.ifBlank { "Untitled Song" },
-                uploader = track.artist.ifBlank { "YouTube Music" },
-                thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
-                isAudioOnly = true
-            )
-        }
-        val target = startTrack?.let { st -> queue.firstOrNull { it.id == st.videoId } } ?: queue.first()
-        _uiState.update {
-            it.copy(
-                queueSourceLabel = "Playing from Quick picks",
-                isPlayerExpanded = true
-            )
-        }
-        playMetadata(target, startPositionMs = 0L, queue = queue, preferAudio = true)
-    }
-
-    fun clearPersonalizedCache() {
-        viewModelScope.launch {
-            personalizedRepository.clearAll()
-            lastQuickPicksSeedVideoId = null
-            lastSimilarArtistsSeed = null
-            updateMusic {
-                it.copy(
-                    quickPicks = emptyList(),
-                    quickPicksSeedTitle = null,
-                    quickPicksCachedAt = null,
-                    quickPicksError = null,
-                    similarArtists = emptyList(),
-                    similarArtistsSeedName = null,
-                    similarArtistsCachedAt = null,
-                    similarArtistsError = null
-                )
-            }
-            _events.emit("Local discovery cache cleared")
-        }
-    }
-
-    private fun loadCommunityPlaylists(artistQuery: String?) {
-        communityFetchJob?.cancel()
-        communityFetchJob = viewModelScope.launch {
-            updateMusic { it.copy(isLoadingCommunity = true, communityError = null) }
-            runCatching {
-                ytMusicRepository.fetchCommunityPlaylists(artistQuery)
-            }.onSuccess { playlists ->
-                updateMusic {
-                    it.copy(
-                        communityPlaylists = playlists,
-                        isLoadingCommunity = false,
-                        communityError = null
-                    )
-                }
-            }.onFailure { err ->
-                updateMusic {
-                    it.copy(
-                        isLoadingCommunity = false,
-                        communityError = err.localizedMessage ?: "Failed to load community picks"
-                    )
-                }
-            }
-        }
-    }
-
-    fun playCommunityTrack(track: CommunityTrack) {
-        if (track.videoId.isBlank()) return
-        val meta = StreamMetadata(
-            id = track.videoId,
-            sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
-            title = track.title.ifBlank { "Untitled Song" },
-            uploader = track.artist.ifBlank { "YouTube Music" },
-            thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
-            isAudioOnly = true
-        )
-        playRelatedWithRadio(meta)
-    }
-
-    fun playCommunityPlaylist(playlist: CommunityPlaylist, startRadio: Boolean = false) {
-        if (playlist.tracks.isNotEmpty() && !startRadio) {
-            val queue = playlist.tracks.map { track ->
-                StreamMetadata(
-                    id = track.videoId,
-                    sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
-                    title = track.title.ifBlank { "Untitled Song" },
-                    uploader = track.artist.ifBlank { "YouTube Music" },
-                    thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
-                    isAudioOnly = true
-                )
-            }
-            _uiState.update {
-                it.copy(
-                    queueSourceLabel = "Playing from ${playlist.title}",
-                    isPlayerExpanded = true
-                )
-            }
-            playMetadata(queue.first(), startPositionMs = 0L, queue = queue, preferAudio = true)
-            return
-        }
-        viewModelScope.launch {
-            val page = ytMusicRepository.getPlaylist(playlist.browseId).getOrNull()
-            val songs = page?.items?.items?.filterIsInstance<SongItem>().orEmpty()
-            if (songs.isNotEmpty()) {
-                if (startRadio) {
-                    startRadioFromSong(songs.first())
-                } else {
-                    val queue = songs.map { it.toStreamMetadata().copy(isAudioOnly = true) }
-                    _uiState.update {
-                        it.copy(
-                            queueSourceLabel = "Playing from ${playlist.title}",
-                            isPlayerExpanded = true
-                        )
-                    }
-                    playMetadata(queue.first(), startPositionMs = 0L, queue = queue, preferAudio = true)
-                }
-            } else if (playlist.tracks.isNotEmpty()) {
-                playCommunityTrack(playlist.tracks.first())
-            } else {
-                _events.emit("Unable to load tracks for ${playlist.title}")
-            }
-        }
-    }
-
-    fun saveCommunityPlaylist(playlist: CommunityPlaylist) {
-        viewModelScope.launch {
-            val page = ytMusicRepository.getPlaylist(playlist.browseId).getOrNull()
-            val fetchedSongs = page?.items?.items?.filterIsInstance<SongItem>().orEmpty()
-            val metaSongs = if (fetchedSongs.isNotEmpty()) {
-                fetchedSongs.map { it.toStreamMetadata().copy(isAudioOnly = true) }
-            } else {
-                playlist.tracks.map { track ->
-                    StreamMetadata(
-                        id = track.videoId,
-                        sourceUrl = "https://music.youtube.com/watch?v=${track.videoId}",
-                        title = track.title.ifBlank { "Untitled Song" },
-                        uploader = track.artist.ifBlank { "YouTube Music" },
-                        thumbnailUrl = track.thumbnailUrl.takeIf { it.isNotBlank() },
-                        isAudioOnly = true
-                    )
-                }
-            }
-            if (metaSongs.isEmpty()) {
-                _events.emit("No songs to save")
-                return@launch
-            }
-            val saved = userPlaylistsStore.createPlaylistWithSongs(playlist.title.ifBlank { "Community Playlist" }, metaSongs)
-            _events.emit("Saved \"${saved.name}\" (${saved.songs.size} songs) to Library")
-        }
     }
 
     fun saveSongsAsPlaylist(name: String, songs: List<SongItem>) {

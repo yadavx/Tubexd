@@ -477,16 +477,7 @@ fun StreamVaultApp(
                                     loginCompletesOnboarding = false
                                     showYouTubeLogin = true
                                 },
-                                onOpenArtistByName = viewModel::openArtistByName,
-                                onRetryCommunity = viewModel::refreshCommunityPlaylists,
-                                onPlayCommunityTrack = viewModel::playCommunityTrack,
-                                onPlayCommunityPlaylist = { pl -> viewModel.playCommunityPlaylist(pl, startRadio = false) },
-                                onRadioCommunityPlaylist = { pl -> viewModel.playCommunityPlaylist(pl, startRadio = true) },
-                                onSaveCommunityPlaylist = viewModel::saveCommunityPlaylist,
-                                onRefreshQuickPicks = viewModel::refreshQuickPicks,
-                                onPlayAllQuickPicks = viewModel::playAllQuickPicks,
-                                onRefreshSimilarArtists = viewModel::refreshSimilarArtists,
-                                onClearPersonalizedCache = viewModel::clearPersonalizedCache
+                                onOpenArtistByName = viewModel::openArtistByName
                             )
 
                             AppDestination.LIBRARY -> LibraryScreen(

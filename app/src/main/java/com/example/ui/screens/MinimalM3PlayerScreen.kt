@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Lyrics
@@ -109,6 +110,7 @@ internal fun MinimalM3NowPlayingContent(
     onSeekTo: (Long) -> Unit,
     onCycleRepeatMode: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -199,11 +201,11 @@ internal fun MinimalM3NowPlayingContent(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Title + Artist + Share (circle) + Favorite (squircle)
+        // Title + Artist + Download (circle) + Share (circle) + Favorite (squircle)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -249,6 +251,25 @@ internal fun MinimalM3NowPlayingContent(
                         modifier = Modifier
                             .size(22.dp)
                             .graphicsLayer { scaleX = -1f }
+                    )
+                }
+            }
+
+            // Download action right beside Share (only in Minimal style)
+            Surface(
+                onClick = onDownloadClick,
+                shape = CircleShape,
+                color = inkColor,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("minimal_player_download_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download song",
+                        tint = bgColor,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

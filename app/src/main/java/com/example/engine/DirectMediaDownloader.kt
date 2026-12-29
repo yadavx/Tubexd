@@ -72,7 +72,7 @@ suspend fun downloadM4aWithNewPipe(
                 outFile = outFile,
                 totalBytes = probedTotal,
                 threads = FastChunkDownloader.DEFAULT_THREADS,
-                chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                chunkSize = FastChunkDownloader.optimalChunkSize(probedTotal),
                 cookie = cookie,
                 onProgress = onProgress
             )
@@ -199,7 +199,7 @@ class DirectMediaDownloader(private val context: Context) {
                         outFile = tempFile,
                         totalBytes = probedTotal,
                         threads = FastChunkDownloader.DEFAULT_THREADS,
-                        chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                        chunkSize = FastChunkDownloader.optimalChunkSize(probedTotal),
                         cookie = cookie,
                         processId = processId,
                         onBytesProgress = { downloadedBytes, totalBytes, _ ->
@@ -395,7 +395,7 @@ class DirectMediaDownloader(private val context: Context) {
                         outFile = tempFile,
                         totalBytes = probedTotal,
                         threads = FastChunkDownloader.DEFAULT_THREADS,
-                        chunkSize = FastChunkDownloader.DEFAULT_CHUNK_SIZE_BYTES,
+                        chunkSize = FastChunkDownloader.optimalChunkSize(probedTotal),
                         cookie = cookie,
                         processId = processId,
                         onBytesProgress = { downloadedBytes, totalBytes, _ ->

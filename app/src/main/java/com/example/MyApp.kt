@@ -10,7 +10,6 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.NewPipeRepository
-import com.example.data.repository.PersonalizedLocalRepository
 import com.example.data.repository.YtMusicRepository
 import com.example.engine.DirectMediaDownloader
 import com.example.engine.NewPipeDownloader
@@ -31,8 +30,6 @@ class MyApp : Application(), ImageLoaderFactory {
     lateinit var preferencesRepository: PreferencesRepository
         private set
     lateinit var mediaRepository: MediaRepository
-        private set
-    lateinit var personalizedRepository: PersonalizedLocalRepository
         private set
 
     override fun onCreate() {
@@ -60,10 +57,6 @@ class MyApp : Application(), ImageLoaderFactory {
             downloader = downloader,
             newPipeRepository = newPipeRepository,
             preferencesRepository = preferencesRepository
-        )
-        personalizedRepository = PersonalizedLocalRepository(
-            dao = database.personalizedDiscoveryDao(),
-            remote = ytMusicRepository
         )
     }
 
