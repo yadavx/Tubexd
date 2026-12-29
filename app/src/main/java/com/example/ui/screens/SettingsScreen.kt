@@ -1031,7 +1031,7 @@ fun SettingsScreen(
                                 )
                                 com.example.ui.components.AsMusicLogoMark(
                                     contentDescription = "AS MUSIC logo",
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(46.dp)
                                 )
                             }
                         }
@@ -1317,7 +1317,7 @@ fun SettingsScreen(
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
                                         badgeTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         title = "Liquid Glass",
-                                        subtitle = "Glass blur on Mini, Nav & Now Playing bars",
+                                        subtitle = "Full blur & reflection on mini player and nav bar",
                                         checked = preferences.liquidGlassEnabled,
                                         onCheckedChange = onToggleLiquidGlass,
                                         testTag = "settings_liquid_glass_switch"

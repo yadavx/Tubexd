@@ -89,10 +89,6 @@ import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.AppIcons
-import com.example.ui.components.LocalHazeState
-import com.example.ui.components.LocalLiquidGlassEnabled
-import com.example.ui.components.liquidGlass
-import com.example.ui.components.rememberLiquidGlassStyle
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 import kotlin.math.PI
@@ -566,10 +562,6 @@ internal fun ExpressiveCookieNowPlayingContent(
         Spacer(modifier = Modifier.height(22.dp))
 
         // Bottom 5-button Connected Rounded Dock
-        val hazeState = LocalHazeState.current
-        val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
-        val dockGlassTint = dockSurface.copy(alpha = 0.30f)
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -610,16 +602,8 @@ internal fun ExpressiveCookieNowPlayingContent(
                     )
                     else -> RoundedCornerShape(inner)
                 }
-                val itemGlassStyle = rememberLiquidGlassStyle(
-                    shape = shape,
-                    tintColor = dockGlassTint
-                )
                 val containerColor by animateColorAsState(
-                    targetValue = when {
-                        active -> onBgColor
-                        liquidGlassEnabled -> Color.Transparent
-                        else -> dockSurface
-                    },
+                    targetValue = if (active) onBgColor else dockSurface,
                     animationSpec = tween(180),
                     label = "dock_bg_$idx"
                 )
@@ -634,13 +618,6 @@ internal fun ExpressiveCookieNowPlayingContent(
                     modifier = Modifier
                         .weight(1f)
                         .height(54.dp)
-                        .liquidGlass(
-                            hazeState = hazeState,
-                            style = itemGlassStyle,
-                            enabled = liquidGlassEnabled && !active,
-                            shape = shape,
-                            fallbackTint = dockGlassTint
-                        )
                         .clip(shape)
                         .clickable(onClick = action)
                         .testTag("expressive_dock_$idx")

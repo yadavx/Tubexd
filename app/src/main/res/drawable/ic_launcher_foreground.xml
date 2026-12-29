@@ -5,10 +5,10 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.17"
-        android:scaleY="0.17"
-        android:translateX="10.48"
-        android:translateY="10.48">
+        android:scaleX="0.21"
+        android:scaleY="0.21"
+        android:translateX="0.24"
+        android:translateY="0.24">
         <!-- Flat Geometric Accent Ring -->
         <path
             android:pathData="M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"

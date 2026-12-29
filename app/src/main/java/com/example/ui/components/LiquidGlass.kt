@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -24,7 +27,8 @@ import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.hazeGlass
 
 /**
- * Ambient HazeState capturing scrollable screen content behind floating Liquid Glass bars.
+ * Ambient HazeState capturing scrollable screen content behind floating Liquid Glass bars
+ * (used exclusively on the Mini Player, Bottom Navigation Bar, and detached Search button).
  */
 val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 
@@ -33,71 +37,108 @@ val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
  */
 val LocalLiquidGlassEnabled = compositionLocalOf { false }
 
+private val FullLiquidGlassBlurStyle = HazeBlurStyle {
+    blurRadius(32.dp)
+    noiseFactor(0.06f)
+}
+
 /**
- * Builds a memoized Haze 2.1 [GlassStyle] with strong frost blur and low refraction ghosting
- * so foreground navigation and mini-player text always stays crisp and legible.
+ * Builds a memoized Haze 2.1 [GlassStyle] using an opaque [backgroundColor] combined with
+ * a heavy frosted [tintColor] at full opacity and a gentle specular highlight so sharp content
+ * scrolling behind the bar is cleanly obscured while keeping true frosted-glass depth.
  */
 @Composable
 fun rememberLiquidGlassStyle(
     shape: RoundedCornerShape = CircleShape,
     tintColor: Color,
-    backgroundColor: Color = Color.Unspecified
+    backgroundColor: Color = Color.Unspecified,
+    specularIntensity: Float = 0.55f
 ): GlassStyle {
     val resolvedBg = if (backgroundColor == Color.Unspecified) {
-        tintColor.copy(alpha = 0.78f)
+        MaterialTheme.colorScheme.background
     } else {
         backgroundColor
     }
-    return remember(shape, tintColor, resolvedBg) {
+    return remember(shape, tintColor, resolvedBg, specularIntensity) {
         GlassStyle.regular.then {
             shape(shape)
-            tint(tintColor)
             backgroundColor(resolvedBg)
+            tint(tintColor)
             alpha(1f)
-            optics {
-                copy(
-                    blurRadius = OpticalSizeValue.Fixed(30.dp),
-                    refractionDetailIntensity = 0.14f,
-                    refractionFoldStrength = 0.25f
-                )
-            }
+            specularIntensity(specularIntensity)
         }
     }
 }
 
-private val DefaultLiquidGlassBlurStyle = HazeBlurStyle {
-    blurRadius(28.dp)
-    noiseFactor(0.06f)
-}
-
 /**
- * Frosted translucent backing color layered cleanly over the blurred backdrop so background text
- * never overpowers foreground titles, artist names, or navigation labels.
+ * Translucent glass tint color helper for fallback rendering on Android 12 and below.
  */
 @Composable
 fun liquidGlassFrostedSurfaceColor(baseColor: Color): Color {
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    return baseColor.copy(alpha = if (isLight) 0.68f else 0.60f)
+    return baseColor.copy(alpha = if (isLight) 0.78f else 0.74f)
 }
 
 /**
- * Crisp subtle specular border framing floating Liquid Glass pills on both light and dark themes.
+ * Subtle reflective specular glass rim framing floating Liquid Glass pills.
  */
 @Composable
-fun liquidGlassBorder(isLightBackground: Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f): BorderStroke {
-    val edgeColor = if (isLightBackground) {
-        Color.White.copy(alpha = 0.58f)
-    } else {
-        Color.White.copy(alpha = 0.18f)
+fun liquidGlassBorder(
+    isLightBackground: Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
+): BorderStroke {
+    val brush = remember(isLightBackground) {
+        if (isLightBackground) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.72f),
+                    Color.White.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.42f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.36f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.22f)
+                )
+            )
+        }
     }
-    return remember(edgeColor) { BorderStroke(1.dp, edgeColor) }
+    return remember(brush) { BorderStroke(1.dp, brush) }
 }
 
 /**
- * Applies hardware-accelerated Haze refraction-driven Liquid Glass when [enabled] is true
- * and a valid [hazeState] is provided. On devices/emulators where AGSL RuntimeShader glass is
- * unavailable, falls back to real Haze RenderEffect blur so background text stays heavily blurred
- * instead of bleeding sharply through the pill.
+ * Subtle curved top-left internal light reflection sheen giving floating glass pills depth
+ * without washing out foreground text or icons.
+ */
+fun Modifier.liquidGlassReflectionSheen(
+    enabled: Boolean,
+    isLightBackground: Boolean
+): Modifier {
+    if (!enabled) return this
+    return this.drawWithContent {
+        drawContent()
+        val topAlpha = if (isLightBackground) 0.14f else 0.10f
+        val botAlpha = if (isLightBackground) 0.04f else 0.03f
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = topAlpha),
+                    Color.Transparent,
+                    Color.White.copy(alpha = botAlpha)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        )
+    }
+}
+
+/**
+ * Applies hardware-accelerated Haze Liquid Glass (opaque frosted backdrop + specular highlight)
+ * when [enabled] is true and a valid [hazeState] is provided. Falls back to real Haze 32.dp blur
+ * with a frosted tint on Android 12 and below so the backdrop is always softly blurred.
  */
 fun Modifier.liquidGlass(
     hazeState: HazeState?,
@@ -119,7 +160,7 @@ fun Modifier.liquidGlass(
             .clip(shape)
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
-                style = DefaultLiquidGlassBlurStyle
+                style = FullLiquidGlassBlurStyle
             )
         if (fallbackTint != Color.Unspecified) {
             base.background(fallbackTint, shape)

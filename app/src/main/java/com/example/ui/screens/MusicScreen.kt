@@ -473,7 +473,7 @@ private fun MusicHomeView(
                 ) {
                     AsMusicLogoMark(
                         contentDescription = stringResource(R.string.app_name),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(46.dp)
                     )
                     Text(
                         text = "MUSIC",

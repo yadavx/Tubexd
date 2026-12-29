@@ -220,7 +220,7 @@ internal fun AboutCreditsSubScreen(
                     ) {
                         com.example.ui.components.AsMusicLogoMark(
                             contentDescription = "AS MUSIC icon",
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(64.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

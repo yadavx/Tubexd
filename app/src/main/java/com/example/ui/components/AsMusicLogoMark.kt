@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -19,9 +20,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 
 private class AsMusicLogoPaths {
-    val squircle: Path = PathParser().parsePathString(
-        "M140,24 L372,24 A116,116 0 0 1 488,140 L488,372 A116,116 0 0 1 372,488 L140,488 A116,116 0 0 1 24,372 L24,140 A116,116 0 0 1 140,24 Z"
-    ).toPath()
     val ring: Path = PathParser().parsePathString(
         "M256,98 A158,158 0 1 0 256,414 A158,158 0 1 0 256,98 Z"
     ).toPath()
@@ -52,19 +50,17 @@ private class AsMusicLogoPaths {
 }
 
 /**
- * Multi-color Material 3 dynamic version of the AS monogram squircle logo.
- * Automatically adapts its base, ring, primary/tertiary accents, and monogram
- * to the active MaterialTheme color scheme (light, dark, and dynamic wallpaper colors).
+ * Pure transparent SVG-style AS Music vector mark with no background fill, scaled large to fill
+ * its square bounds dynamically using the active Material 3 color scheme.
  */
 @Composable
 fun AsMusicLogoMark(
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    baseColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    ringColor: Color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+    ringColor: Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f),
     primaryAccentColor: Color = MaterialTheme.colorScheme.primary,
     secondaryAccentColor: Color = MaterialTheme.colorScheme.tertiary,
-    monogramColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
+    monogramColor: Color = MaterialTheme.colorScheme.onBackground
 ) {
     val paths = remember { AsMusicLogoPaths() }
     val semanticsModifier = if (contentDescription != null) {
@@ -76,43 +72,44 @@ fun AsMusicLogoMark(
         modifier
     }
     Canvas(modifier = semanticsModifier) {
-        val factor = minOf(size.width, size.height) / 512f
-        val offsetX = (size.width - 512f * factor) / 2f
-        val offsetY = (size.height - 512f * factor) / 2f
+        // Vector ring spans x/y [98..414] plus stroke (~348 units total), centered at (256, 256).
+        val contentSpan = 348f
+        val factor = minOf(size.width, size.height) / contentSpan
+        val offsetX = (size.width / 2f) - (256f * factor)
+        val offsetY = (size.height / 2f) - (256f * factor)
         translate(left = offsetX, top = offsetY) {
-            scale(scaleX = factor, scaleY = factor, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                drawPath(path = paths.squircle, color = baseColor)
+            scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
                 drawPath(
                     path = paths.ring,
                     color = ringColor,
-                    style = Stroke(width = 18f)
+                    style = Stroke(width = 20f)
                 )
                 drawPath(
                     path = paths.accentArc,
                     color = primaryAccentColor,
-                    style = Stroke(width = 20f, cap = StrokeCap.Round)
+                    style = Stroke(width = 22f, cap = StrokeCap.Round)
                 )
                 drawPath(path = paths.eqBarSmall, color = primaryAccentColor)
                 drawPath(path = paths.eqBarTall, color = primaryAccentColor)
                 drawPath(
                     path = paths.letterA,
                     color = monogramColor,
-                    style = Stroke(width = 26f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = Stroke(width = 28f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = paths.letterABar,
                     color = monogramColor,
-                    style = Stroke(width = 22f, cap = StrokeCap.Round)
+                    style = Stroke(width = 24f, cap = StrokeCap.Round)
                 )
                 drawPath(
                     path = paths.letterS,
                     color = monogramColor,
-                    style = Stroke(width = 26f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = Stroke(width = 28f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = paths.noteStem,
                     color = secondaryAccentColor,
-                    style = Stroke(width = 15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = Stroke(width = 16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(path = paths.noteHead, color = secondaryAccentColor)
             }

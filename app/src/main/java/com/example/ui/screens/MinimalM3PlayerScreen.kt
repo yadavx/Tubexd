@@ -77,10 +77,6 @@ import coil.compose.AsyncImage
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
-import com.example.ui.components.LocalHazeState
-import com.example.ui.components.LocalLiquidGlassEnabled
-import com.example.ui.components.liquidGlass
-import com.example.ui.components.rememberLiquidGlassStyle
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 
@@ -485,12 +481,6 @@ private fun MinimalUtilityButton(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val hazeState = LocalHazeState.current
-    val liquidGlassEnabled = LocalLiquidGlassEnabled.current && hazeState != null
-    val utilGlassStyle = rememberLiquidGlassStyle(
-        shape = shape,
-        tintColor = inkColor.copy(alpha = 0.14f)
-    )
     val containerColor by animateColorAsState(
         targetValue = if (active) inkColor else Color.Transparent,
         animationSpec = tween(180),
@@ -505,16 +495,9 @@ private fun MinimalUtilityButton(
         onClick = onClick,
         shape = shape,
         color = containerColor,
-        border = if (active || liquidGlassEnabled) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.22f)),
+        border = if (active) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.22f)),
         modifier = Modifier
             .size(48.dp)
-            .liquidGlass(
-                hazeState = hazeState,
-                style = utilGlassStyle,
-                enabled = liquidGlassEnabled && !active,
-                shape = shape,
-                fallbackTint = inkColor.copy(alpha = 0.14f)
-            )
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center) {

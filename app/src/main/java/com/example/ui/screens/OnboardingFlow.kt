@@ -145,7 +145,7 @@ fun SplashScreen(
     ) {
         com.example.ui.components.AsMusicLogoMark(
             contentDescription = androidx.compose.ui.res.stringResource(id = com.example.R.string.app_name),
-            modifier = Modifier.size(116.dp)
+            modifier = Modifier.size(148.dp)
         )
     }
 }
