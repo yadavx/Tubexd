@@ -6,14 +6,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,11 +62,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -77,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -98,30 +103,10 @@ import com.example.player.PlayerPlaybackState
 import com.example.ui.components.AppIcons
 import com.example.ui.theme.CoverPalette
 import com.example.ui.theme.DisplayFontFamily
-import com.example.ui.theme.MonoFontFamily
 import com.example.util.FormatUtils
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-
-private enum class QueueFilterChip(val label: String) {
-    ALL("All"),
-    POPULAR("Popular"),
-    DISCOVER("Discover"),
-    DEEP_CUTS("Deep cuts")
-}
-
-private fun formatQueueTotalDuration(items: List<StreamMetadata>): String {
-    val totalSec = items.sumOf { it.durationSec.coerceAtLeast(0L) }
-    if (totalSec <= 0L) return ""
-    val hours = totalSec / 3600L
-    val mins = (totalSec % 3600L) / 60L
-    val secs = totalSec % 60L
-    return when {
-        hours > 0L -> "${hours}h ${mins}m ${secs}s"
-        mins > 0L -> "${mins}m ${secs}s"
-        else -> "${secs}s"
-    }
-}
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun StyledQueueScreen(
@@ -156,8 +141,10 @@ internal fun StyledQueueScreen(
     val onBgColor = palette.onBackground
     val mutedInk = onBgColor.copy(alpha = 0.70f)
     var isQueueLocked by remember { mutableStateOf(false) }
-    var selectedChip by remember { mutableStateOf(QueueFilterChip.ALL) }
     var showHeaderMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val swipeOffsetY = remember { Animatable(0f) }
+    val latestOnClose by rememberUpdatedState(onClose)
 
     // Combine current queue upcoming tracks + related radio tracks (deduplicated)
     val effectiveQueue = remember(queue, currentMedia) {
@@ -180,35 +167,20 @@ internal fun StyledQueueScreen(
             .distinctBy { it.sourceUrl.ifBlank { it.id } }
     }
 
-    // Unified list entries for filtering chips (deduplicated so LazyColumn keys can never collide)
-    val displayUpcoming = remember(upcomingFromQueue, extraRadio, selectedChip) {
-        val combined = (upcomingFromQueue.map { (idx, item) -> QueueRowEntry.InQueue(idx, item) } +
+    val displayUpcoming = remember(upcomingFromQueue, extraRadio) {
+        (upcomingFromQueue.map { (idx, item) -> QueueRowEntry.InQueue(idx, item) } +
             extraRadio.map { QueueRowEntry.Radio(it) })
             .distinctBy { it.item.sourceUrl.ifBlank { it.item.id } }
-        when (selectedChip) {
-            QueueFilterChip.ALL -> combined
-            QueueFilterChip.POPULAR -> combined.sortedByDescending { it.item.viewCount.takeIf { v -> v > 0 } ?: it.item.durationSec }
-            QueueFilterChip.DISCOVER -> combined.drop(1).ifEmpty { combined }.reversed().let { rev ->
-                val odds = rev.filterIndexed { i, _ -> i % 2 == 1 }
-                val evens = rev.filterIndexed { i, _ -> i % 2 == 0 }
-                odds + evens
-            }
-            QueueFilterChip.DEEP_CUTS -> combined.reversed()
-        }
     }
 
-    val allStatsItems = remember(activeTrack, upcomingFromQueue, extraRadio) {
-        listOf(activeTrack) + upcomingFromQueue.map { it.second } + extraRadio
-    }
-    val totalDurationStr = remember(allStatsItems) { formatQueueTotalDuration(allStatsItems) }
     val listState = rememberLazyListState()
-    var lastRequestedSize by remember { mutableStateOf(-1) }
+    var lastRequestedSize by remember(activeTrack.id) { mutableIntStateOf(-1) }
     val currentOnLoadMoreRelated by rememberUpdatedState(onLoadMoreRelated)
     val context = LocalContext.current
 
     // Guarded snapshotFlow pagination using live layoutInfo count so Queue never loops/freezes near bottom
-    LaunchedEffect(listState, hasMore, isLoadingMore) {
-        if (!hasMore || isLoadingMore) return@LaunchedEffect
+    LaunchedEffect(listState, hasMore, isLoadingMore, isLoadingRelated) {
+        if (!hasMore || isLoadingMore || isLoadingRelated) return@LaunchedEffect
         snapshotFlow {
             val total = listState.layoutInfo.totalItemsCount
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -222,127 +194,145 @@ internal fun StyledQueueScreen(
             }
     }
 
+    val swipeUpBackGesture: () -> Unit = {
+        scope.launch {
+            swipeOffsetY.animateTo(
+                targetValue = -320f,
+                animationSpec = tween(160)
+            )
+            latestOnClose()
+            swipeOffsetY.snapTo(0f)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
+            .graphicsLayer {
+                translationY = swipeOffsetY.value
+                alpha = (1f + swipeOffsetY.value / 700f).coerceIn(0.65f, 1f)
+            }
     ) {
-        // Centered drag handle pill (tap to dismiss back to Now Playing)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClose)
-                .padding(top = 10.dp, bottom = 6.dp)
-                .testTag("queue_drag_handle"),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(onBgColor.copy(alpha = 0.28f))
-            )
-        }
-
-        // Header: "Queue" + Lock + More
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Queue",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = onBgColor,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                onClick = { isQueueLocked = !isQueueLocked },
-                modifier = Modifier.testTag("queue_lock_button")
-            ) {
-                Icon(
-                    imageVector = if (isQueueLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                    contentDescription = if (isQueueLocked) "Unlock queue" else "Lock queue",
-                    tint = if (isQueueLocked) palette.primary else onBgColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Box {
-                IconButton(
-                    onClick = { showHeaderMenu = true },
-                    modifier = Modifier.testTag("queue_header_more")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Queue options",
-                        tint = onBgColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = showHeaderMenu,
-                    onDismissRequest = { showHeaderMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Back to Now Playing") },
-                        onClick = {
-                            showHeaderMenu = false
-                            onClose()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Load more similar") },
-                        onClick = {
-                            showHeaderMenu = false
-                            onLoadMoreRelated()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Player options") },
-                        onClick = {
-                            showHeaderMenu = false
-                            onOpenMore()
-                        }
-                    )
-                }
-            }
-        }
-
-        // Seed song title + stats summary
+        // Header area supporting smooth swipe-up back gesture
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (swipeOffsetY.value + dragAmount).coerceIn(-420f, 0f)
+                            scope.launch { swipeOffsetY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            if (swipeOffsetY.value < -110f) {
+                                swipeUpBackGesture()
+                            } else {
+                                scope.launch {
+                                    swipeOffsetY.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                swipeOffsetY.animateTo(
+                                    0f,
+                                    spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        }
+                    )
+                }
         ) {
-            Text(
-                text = activeTrack.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = onBgColor.copy(alpha = 0.88f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            val statsText = buildString {
-                val count = allStatsItems.size
-                append(if (count == 1) "1 song" else "$count songs")
-                if (totalDurationStr.isNotBlank()) {
-                    append(" • ")
-                    append(totalDurationStr)
+            // Centered drag handle pill (tap or swipe up to dismiss back to Now Playing)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = swipeUpBackGesture)
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .testTag("queue_drag_handle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(onBgColor.copy(alpha = 0.28f))
+                )
+            }
+
+            // Header: "Queue" + Lock + More
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Queue",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = onBgColor,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { isQueueLocked = !isQueueLocked },
+                    modifier = Modifier.testTag("queue_lock_button")
+                ) {
+                    Icon(
+                        imageVector = if (isQueueLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        contentDescription = if (isQueueLocked) "Unlock queue" else "Lock queue",
+                        tint = if (isQueueLocked) palette.primary else onBgColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { showHeaderMenu = true },
+                        modifier = Modifier.testTag("queue_header_more")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Queue options",
+                            tint = onBgColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showHeaderMenu,
+                        onDismissRequest = { showHeaderMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Back to Now Playing") },
+                            onClick = {
+                                showHeaderMenu = false
+                                swipeUpBackGesture()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Load more similar") },
+                            onClick = {
+                                showHeaderMenu = false
+                                onLoadMoreRelated()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Player options") },
+                            onClick = {
+                                showHeaderMenu = false
+                                onOpenMore()
+                            }
+                        )
+                    }
                 }
             }
-            Text(
-                text = statsText,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-                color = mutedInk
-            )
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // 3-Button Connected Segmented Action Pill Bar: Shuffle | Repeat | Autoplay (∞)
         Row(
@@ -415,68 +405,7 @@ internal fun StyledQueueScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // "Continue Playing" / "Autoplaying similar music"
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-        ) {
-            Text(
-                text = "Continue Playing",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = onBgColor
-            )
-            Text(
-                text = if (autoPlayNext) "Autoplaying similar music" else "Autoplay paused",
-                style = MaterialTheme.typography.bodySmall,
-                color = mutedInk
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Filter Chips: All | Popular | Discover | Deep cuts
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(QueueFilterChip.entries, key = { it.name }) { chip ->
-                val selected = selectedChip == chip
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { selectedChip = chip }
-                        .testTag("queue_chip_${chip.name.lowercase()}")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) onBgColor else palette.surfaceContainer,
-                            border = if (selected) null else BorderStroke(
-                                1.dp,
-                                palette.outlineVariant.copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Text(
-                                text = chip.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) bgColor else onBgColor,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Queue Song Cards List
         LazyColumn(
@@ -486,7 +415,10 @@ internal fun StyledQueueScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Currently Playing Highlighted Card (circular artwork + live status + heart + more)
-            item(key = "queue_now_playing_${activeTrack.id}") {
+            item(
+                key = "queue_now_playing_${activeTrack.sourceUrl.ifBlank { activeTrack.id }}",
+                contentType = "queue_active"
+            ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = palette.primaryContainer,
@@ -576,7 +508,7 @@ internal fun StyledQueueScreen(
             }
 
             if (isLoadingRelated && displayUpcoming.isEmpty()) {
-                item(key = "queue_loading_related") {
+                item(key = "queue_loading_related", contentType = "queue_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -588,118 +520,33 @@ internal fun StyledQueueScreen(
                 }
             }
 
-            itemsIndexed(
+            items(
                 items = displayUpcoming,
-                key = { _, entry ->
+                key = { entry ->
                     when (entry) {
-                        is QueueRowEntry.InQueue -> "q_${entry.queueIndex}_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
+                        is QueueRowEntry.InQueue -> "q_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
                         is QueueRowEntry.Radio -> "r_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
                     }
                 },
-                contentType = { _, _ -> "queue_row" }
-            ) { _, entry ->
-                val item = entry.item
-                var rowMenuOpen by remember { mutableStateOf(false) }
-                val thumbRequest = remember(item.thumbnailUrl) {
-                    ImageRequest.Builder(context)
-                        .data(item.thumbnailUrl)
-                        .size(144, 144)
-                        .crossfade(false)
-                        .build()
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = palette.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            when (entry) {
-                                is QueueRowEntry.InQueue -> onPlayQueueIndex(entry.queueIndex)
-                                is QueueRowEntry.Radio -> onPlayRelatedItem(entry.item)
-                            }
-                        }
-                        .testTag("queue_row_${item.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsyncImage(
-                            model = thumbRequest,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.surfaceContainerHigh)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = onBgColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val durStr = if (item.durationSec > 0L) " • ${FormatUtils.formatDuration(item.durationSec)}" else ""
-                            Text(
-                                text = "${item.uploader}$durStr",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { rowMenuOpen = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Song options",
-                                    tint = mutedInk,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = rowMenuOpen,
-                                onDismissRequest = { rowMenuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Play next") },
-                                    onClick = {
-                                        rowMenuOpen = false
-                                        onEnqueueNext(item)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Add to playlist") },
-                                    onClick = {
-                                        rowMenuOpen = false
-                                        onAddToPlaylist(item)
-                                    }
-                                )
-                                if (entry is QueueRowEntry.InQueue && !isQueueLocked) {
-                                    DropdownMenuItem(
-                                        text = { Text("Remove from queue") },
-                                        onClick = {
-                                            rowMenuOpen = false
-                                            onRemoveQueueItem(entry.queueIndex)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                contentType = { "queue_row" }
+            ) { entry ->
+                StyledQueueRow(
+                    entry = entry,
+                    isQueueLocked = isQueueLocked,
+                    cardColor = palette.surfaceContainer,
+                    artworkPlaceholderColor = palette.surfaceContainerHigh,
+                    titleColor = onBgColor,
+                    mutedColor = mutedInk,
+                    onPlayQueueIndex = onPlayQueueIndex,
+                    onPlayRelatedItem = onPlayRelatedItem,
+                    onEnqueueNext = onEnqueueNext,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onRemoveQueueItem = onRemoveQueueItem
+                )
             }
 
             if (isLoadingMore) {
-                item(key = "queue_loading_more") {
+                item(key = "queue_loading_more", contentType = "queue_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -715,12 +562,184 @@ internal fun StyledQueueScreen(
                 }
             }
         }
+
+        // Bottom swipe-up back handle zone (zero scroll conflict with queue list)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (swipeOffsetY.value + dragAmount).coerceIn(-420f, 0f)
+                            scope.launch { swipeOffsetY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            if (swipeOffsetY.value < -90f) {
+                                swipeUpBackGesture()
+                            } else {
+                                scope.launch {
+                                    swipeOffsetY.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                swipeOffsetY.animateTo(
+                                    0f,
+                                    spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        }
+                    )
+                }
+                .clickable(onClick = swipeUpBackGesture)
+                .testTag("queue_swipe_up_back_bar"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(onBgColor.copy(alpha = 0.28f))
+            )
+        }
     }
 }
 
-private sealed class QueueRowEntry(val item: StreamMetadata) {
-    class InQueue(val queueIndex: Int, item: StreamMetadata) : QueueRowEntry(item)
-    class Radio(item: StreamMetadata) : QueueRowEntry(item)
+@Composable
+private fun StyledQueueRow(
+    entry: QueueRowEntry,
+    isQueueLocked: Boolean,
+    cardColor: Color,
+    artworkPlaceholderColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+    onPlayQueueIndex: (Int) -> Unit,
+    onPlayRelatedItem: (StreamMetadata) -> Unit,
+    onEnqueueNext: (StreamMetadata) -> Unit,
+    onAddToPlaylist: (StreamMetadata) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit
+) {
+    val item = entry.item
+    val context = LocalContext.current
+    var rowMenuOpen by remember { mutableStateOf(false) }
+    val thumbRequest = remember(item.thumbnailUrl, context) {
+        ImageRequest.Builder(context)
+            .data(item.thumbnailUrl)
+            .size(144, 144)
+            .crossfade(false)
+            .build()
+    }
+    val subtitle = remember(item.uploader, item.durationSec) {
+        if (item.durationSec > 0L) {
+            "${item.uploader} • ${FormatUtils.formatDuration(item.durationSec)}"
+        } else {
+            item.uploader
+        }
+    }
+    val latestEntry by rememberUpdatedState(entry)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cardColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                when (val current = latestEntry) {
+                    is QueueRowEntry.InQueue -> onPlayQueueIndex(current.queueIndex)
+                    is QueueRowEntry.Radio -> onPlayRelatedItem(current.item)
+                }
+            }
+            .testTag("queue_row_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = thumbRequest,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(artworkPlaceholderColor)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = titleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box {
+                IconButton(onClick = { rowMenuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Song options",
+                        tint = mutedColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = rowMenuOpen,
+                    onDismissRequest = { rowMenuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Play next") },
+                        onClick = {
+                            rowMenuOpen = false
+                            onEnqueueNext(item)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to playlist") },
+                        onClick = {
+                            rowMenuOpen = false
+                            onAddToPlaylist(item)
+                        }
+                    )
+                    val current = latestEntry
+                    if (current is QueueRowEntry.InQueue && !isQueueLocked) {
+                        DropdownMenuItem(
+                            text = { Text("Remove from queue") },
+                            onClick = {
+                                rowMenuOpen = false
+                                onRemoveQueueItem(current.queueIndex)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+private sealed class QueueRowEntry(open val item: StreamMetadata) {
+    @Immutable
+    data class InQueue(val queueIndex: Int, override val item: StreamMetadata) : QueueRowEntry(item)
+    @Immutable
+    data class Radio(override val item: StreamMetadata) : QueueRowEntry(item)
 }
 
 @Composable

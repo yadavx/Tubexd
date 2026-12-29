@@ -74,9 +74,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -88,6 +90,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.ThreeBarWaveAnimation
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.zIndex
@@ -97,6 +100,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import com.example.R
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
@@ -123,19 +129,32 @@ fun MusicArtwork(
     isCircular: Boolean = false,
     maskShape: Shape? = null,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    targetSize: Int = 720,
     modifier: Modifier = Modifier
 ) {
     val shape = maskShape ?: if (isCircular) ArtistMaskShape else RoundedCornerShape(8.dp)
-    val hdUrl = remember(url) { url.toHdArtworkUrl(targetSize = 720) }
+    val context = LocalContext.current
+    val hdUrl = remember(url, targetSize) { url.toHdArtworkUrl(targetSize = targetSize) }
+    val imageRequest = remember(hdUrl, targetSize, context) {
+        if (hdUrl.isNullOrBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(hdUrl)
+                .size(targetSize)
+                .crossfade(false)
+                .build()
+        }
+    }
     Box(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
-        if (!hdUrl.isNullOrBlank()) {
+        if (imageRequest != null) {
             AsyncImage(
-                model = hdUrl,
+                model = imageRequest,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -211,6 +230,7 @@ fun MusicSongRow(
                 MusicArtwork(
                     url = song.thumbnail,
                     contentDescription = stringResource(R.string.cd_audio_art),
+                    targetSize = 192,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (isActive) {
@@ -1011,31 +1031,14 @@ fun MusicSongActionsSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 primaryGroup.forEachIndexed { idx, (icon, label, action) ->
-                    val isHighlight = idx == 1
                     SheetActionRow(
                         icon = icon,
                         label = label,
                         shape = expressiveQueueShape(idx, primaryGroup.size),
-                        containerColor = if (isHighlight) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        badgeColor = if (isHighlight) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        iconTint = if (isHighlight) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        textColor = if (isHighlight) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        textColor = MaterialTheme.colorScheme.onSurface,
                         onClick = action
                     )
                 }
@@ -1045,10 +1048,10 @@ fun MusicSongActionsSheet(
                 icon = AppIcons.Download,
                 label = "Download M4A song",
                 shape = RoundedCornerShape(22.dp),
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                badgeColor = MaterialTheme.colorScheme.tertiary,
-                iconTint = MaterialTheme.colorScheme.onTertiary,
-                textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                iconTint = MaterialTheme.colorScheme.onSurface,
+                textColor = MaterialTheme.colorScheme.onSurface,
                 onClick = onDownloadM4a
             )
         }
@@ -1307,28 +1310,50 @@ fun YtMusicUpNextTab(
     onAddToPlaylist: ((StreamMetadata) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
-        derivedStateOf {
+    val safeIndex = currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+    val currentSong = queue.getOrNull(safeIndex)
+    var lastRequestedSize by remember(currentSong?.id) { mutableIntStateOf(-1) }
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(listState, hasMore, isLoadingMore, isLoadingRelated, autoPlay) {
+        if (!hasMore || isLoadingMore || isLoadingRelated || !autoPlay) return@LaunchedEffect
+        snapshotFlow {
             val info = listState.layoutInfo
             val total = info.totalItemsCount
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 3
+            total to (total > 2 && lastVisible >= (total - 3).coerceAtLeast(1))
         }
-    }
-    LaunchedEffect(shouldLoadMore, hasMore, autoPlay, queue.size) {
-        if (shouldLoadMore && hasMore && autoPlay) onLoadMore()
+            .distinctUntilChanged()
+            .filter { (total, nearEnd) -> nearEnd && total != lastRequestedSize }
+            .collect { (total, _) ->
+                lastRequestedSize = total
+                currentOnLoadMore()
+            }
     }
 
-    val safeIndex = currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
-    val currentSong = queue.getOrNull(safeIndex)
     val previouslyPlayed = remember(queue, safeIndex) {
-        if (queue.isNotEmpty() && safeIndex > 0) queue.subList(0, safeIndex).toList() else emptyList()
+        if (queue.isNotEmpty() && safeIndex > 0) {
+            queue.subList(0, safeIndex).mapIndexed { idx, song -> idx to song }
+                .distinctBy { it.second.sourceUrl.ifBlank { it.second.id } }
+        } else {
+            emptyList()
+        }
     }
     val upNextSongs = remember(queue, safeIndex) {
-        if (queue.isNotEmpty() && safeIndex + 1 < queue.size) queue.subList(safeIndex + 1, queue.size).toList() else emptyList()
+        if (queue.isNotEmpty() && safeIndex + 1 < queue.size) {
+            queue.subList(safeIndex + 1, queue.size).mapIndexed { offset, song -> (safeIndex + 1 + offset) to song }
+                .distinctBy { it.second.sourceUrl.ifBlank { it.second.id } }
+        } else {
+            emptyList()
+        }
     }
-    val existingUrls = remember(queue) { queue.map { it.sourceUrl }.toSet() }
-    val extraRelated = remember(relatedQueue, existingUrls) { relatedQueue.filter { it.sourceUrl !in existingUrls } }
+    val existingKeys = remember(queue) {
+        queue.mapTo(HashSet(queue.size)) { it.sourceUrl.ifBlank { it.id } }
+    }
+    val extraRelated = remember(relatedQueue, existingKeys) {
+        relatedQueue
+            .filter { it.sourceUrl.ifBlank { it.id } !in existingKeys }
+            .distinctBy { it.sourceUrl.ifBlank { it.id } }
+    }
 
     LazyColumn(
         state = listState,
@@ -1340,7 +1365,7 @@ fun YtMusicUpNextTab(
     ) {
         // Now playing header
         if (currentSong != null) {
-            item(key = "queue_now_playing") {
+            item(key = "queue_now_playing", contentType = "queue_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1351,6 +1376,7 @@ fun YtMusicUpNextTab(
                         url = currentSong.thumbnailUrl,
                         contentDescription = stringResource(R.string.cd_audio_art),
                         maskShape = RoundedCornerShape(12.dp),
+                        targetSize = 192,
                         modifier = Modifier.size(54.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1382,7 +1408,7 @@ fun YtMusicUpNextTab(
         }
 
         // Continue playing + Endless queue switch
-        item(key = "up_next_header") {
+        item(key = "up_next_header", contentType = "queue_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1433,7 +1459,7 @@ fun YtMusicUpNextTab(
 
         // Previously played (N)
         if (previouslyPlayed.isNotEmpty()) {
-            item(key = "queue_prev_header") {
+            item(key = "queue_prev_header", contentType = "queue_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1455,10 +1481,12 @@ fun YtMusicUpNextTab(
                     )
                 }
             }
-            itemsIndexed(
+            items(
                 items = previouslyPlayed,
-                key = { idx, song -> "prev_${idx}_${song.id}_${song.sourceUrl.hashCode()}" }
-            ) { idx, song ->
+                key = { (_, song) -> "prev_${song.sourceUrl.ifBlank { song.id }}" },
+                contentType = { "queue_track" }
+            ) { (idx, song) ->
+                val latestIdx by rememberUpdatedState(idx)
                 QueueTrackRow(
                     song = song,
                     dimmed = true,
@@ -1467,21 +1495,21 @@ fun YtMusicUpNextTab(
                     canMoveUp = false,
                     canMoveDown = false,
                     canRemove = queue.size > 1,
-                    onClick = { onPlayIndex(idx) },
+                    onClick = { onPlayIndex(latestIdx) },
                     onMoveUp = {},
                     onMoveDown = {},
                     onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(song) } },
-                    onRemove = { onRemoveItem(idx) },
+                    onRemove = { onRemoveItem(latestIdx) },
                     testTag = "queue_prev_$idx"
                 )
             }
-            item(key = "queue_prev_spacer") {
+            item(key = "queue_prev_spacer", contentType = "queue_spacer") {
                 Spacer(modifier = Modifier.height(14.dp))
             }
         }
 
         // Up next section
-        item(key = "queue_up_next_label") {
+        item(key = "queue_up_next_label", contentType = "queue_header") {
             Text(
                 text = "Up next",
                 style = MaterialTheme.typography.titleMedium,
@@ -1492,7 +1520,7 @@ fun YtMusicUpNextTab(
         }
 
         if (upNextSongs.isEmpty() && extraRelated.isEmpty() && !isLoadingRelated) {
-            item(key = "up_next_empty") {
+            item(key = "up_next_empty", contentType = "queue_header") {
                 Text(
                     text = "No upcoming songs queued.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1502,11 +1530,12 @@ fun YtMusicUpNextTab(
             }
         }
 
-        itemsIndexed(
+        items(
             items = upNextSongs,
-            key = { offset, song -> "upnext_${offset}_${song.id}_${song.sourceUrl.hashCode()}" }
-        ) { offset, song ->
-            val realIndex = safeIndex + 1 + offset
+            key = { (_, song) -> "upnext_${song.sourceUrl.ifBlank { song.id }}" },
+            contentType = { "queue_track" }
+        ) { (realIndex, song) ->
+            val latestIndex by rememberUpdatedState(realIndex)
             QueueTrackRow(
                 song = song,
                 dimmed = false,
@@ -1515,18 +1544,18 @@ fun YtMusicUpNextTab(
                 canMoveUp = realIndex > safeIndex + 1,
                 canMoveDown = realIndex < queue.lastIndex,
                 canRemove = queue.size > 1,
-                onClick = { onPlayIndex(realIndex) },
-                onMoveUp = { onMoveItem(realIndex, realIndex - 1) },
-                onMoveDown = { onMoveItem(realIndex, realIndex + 1) },
+                onClick = { onPlayIndex(latestIndex) },
+                onMoveUp = { onMoveItem(latestIndex, latestIndex - 1) },
+                onMoveDown = { onMoveItem(latestIndex, latestIndex + 1) },
                 onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(song) } },
-                onRemove = { onRemoveItem(realIndex) },
+                onRemove = { onRemoveItem(latestIndex) },
                 testTag = "queue_item_$realIndex"
             )
         }
 
         // Seamless Related songs right under Up next
         if (isLoadingRelated && extraRelated.isEmpty()) {
-            item(key = "up_next_related_loading") {
+            item(key = "up_next_related_loading", contentType = "queue_loading") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1544,10 +1573,11 @@ fun YtMusicUpNextTab(
                 }
             }
         } else if (extraRelated.isNotEmpty()) {
-            itemsIndexed(
+            items(
                 items = extraRelated,
-                key = { idx, item -> "upnext_rel_${idx}_${item.id}" }
-            ) { rIdx, item ->
+                key = { item -> "upnext_rel_${item.sourceUrl.ifBlank { item.id }}" },
+                contentType = { "queue_track" }
+            ) { item ->
                 QueueTrackRow(
                     song = item,
                     dimmed = false,
@@ -1562,11 +1592,11 @@ fun YtMusicUpNextTab(
                     onAddNext = { onEnqueueNext(item) },
                     onAddToPlaylist = onAddToPlaylist?.let { cb -> { cb(item) } },
                     onRemove = {},
-                    testTag = "related_item_$rIdx"
+                    testTag = "related_item_${item.id}"
                 )
             }
         } else if (!relatedError.isNullOrBlank()) {
-            item(key = "up_next_related_err") {
+            item(key = "up_next_related_err", contentType = "queue_header") {
                 Text(
                     text = relatedError,
                     style = MaterialTheme.typography.bodySmall,
@@ -1577,7 +1607,7 @@ fun YtMusicUpNextTab(
         }
 
         if (isLoadingMore) {
-            item(key = "up_next_loading_more") {
+            item(key = "up_next_loading_more", contentType = "queue_loading") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1623,6 +1653,7 @@ private fun QueueTrackRow(
             url = song.thumbnailUrl,
             contentDescription = stringResource(R.string.cd_audio_art),
             maskShape = RoundedCornerShape(10.dp),
+            targetSize = 192,
             modifier = Modifier.size(48.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -1780,9 +1811,10 @@ fun YtMusicLyricsTab(
                             animationSpec = tween(durationMillis = 1600, easing = LinearEasing)
                         )
                     }
+                } else {
+                    pulseGlowAnim.snapTo(0.16f)
                 }
             }
-            val effectiveGlow = if (isPlaying) pulseGlowAnim.value else 0.16f
 
             LaunchedEffect(activeIndex) {
                 if (activeIndex >= 0 && syncedLines.isNotEmpty()) {
@@ -1797,7 +1829,8 @@ fun YtMusicLyricsTab(
             ) {
                 itemsIndexed(
                     items = syncedLines,
-                    key = { idx, line -> "lyr_${idx}_${line.startMillis}" }
+                    key = { idx, line -> "lyr_${idx}_${line.startMillis}" },
+                    contentType = { _, _ -> "lyric_line" }
                 ) { index, line ->
                     val isActive = index == activeIndex
                     val isPast = index < activeIndex
@@ -1843,16 +1876,18 @@ fun YtMusicLyricsTab(
                             .clickable { onSeekTo(line.startMillis) }
                             .then(
                                 if (isActive) {
-                                    Modifier.background(
-                                        brush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                accentColor.copy(alpha = effectiveGlow * 0.55f),
-                                                accentColor.copy(alpha = effectiveGlow * 0.22f),
-                                                Color.Transparent
+                                    Modifier.drawBehind {
+                                        val glow = if (isPlaying) pulseGlowAnim.value else 0.16f
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    accentColor.copy(alpha = glow * 0.55f),
+                                                    accentColor.copy(alpha = glow * 0.22f),
+                                                    Color.Transparent
+                                                )
                                             )
-                                        ),
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
+                                        )
+                                    }
                                 } else {
                                     Modifier
                                 }
@@ -1949,16 +1984,22 @@ private fun YtMusicRelatedTab(
     onLoadMore: () -> Unit
 ) {
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
-        derivedStateOf {
+    var lastRequestedSize by remember { mutableIntStateOf(-1) }
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(listState, hasMore, isLoading, isLoadingMore) {
+        if (!hasMore || isLoading || isLoadingMore) return@LaunchedEffect
+        snapshotFlow {
             val info = listState.layoutInfo
             val total = info.totalItemsCount
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 3
+            total to (total > 1 && lastVisible >= (total - 3).coerceAtLeast(1))
         }
-    }
-    LaunchedEffect(shouldLoadMore, hasMore, relatedQueue.size) {
-        if (shouldLoadMore && hasMore) onLoadMore()
+            .distinctUntilChanged()
+            .filter { (total, nearEnd) -> nearEnd && total != lastRequestedSize }
+            .collect { (total, _) ->
+                lastRequestedSize = total
+                currentOnLoadMore()
+            }
     }
 
     when {
@@ -1990,7 +2031,7 @@ private fun YtMusicRelatedTab(
                 .testTag("related_tracks_list"),
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
-            item(key = "related_header") {
+            item(key = "related_header", contentType = "related_header") {
                 Text(
                     text = "Related tracks",
                     style = MaterialTheme.typography.labelLarge,
@@ -1999,7 +2040,11 @@ private fun YtMusicRelatedTab(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
-            items(relatedQueue, key = { "related_${it.id}" }) { item ->
+            items(
+                items = relatedQueue,
+                key = { "related_${it.sourceUrl.ifBlank { it.id }}" },
+                contentType = { "related_track" }
+            ) { item ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2010,6 +2055,7 @@ private fun YtMusicRelatedTab(
                     MusicArtwork(
                         url = item.thumbnailUrl,
                         contentDescription = stringResource(R.string.cd_audio_art),
+                        targetSize = 192,
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))

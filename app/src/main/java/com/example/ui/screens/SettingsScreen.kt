@@ -66,6 +66,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -999,39 +1000,30 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 2.dp),
+                                    .padding(top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (onBack != null) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    IconButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.testTag("settings_back_button")
                                     ) {
-                                        IconButton(
-                                            onClick = onBack,
-                                            modifier = Modifier.testTag("settings_back_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                contentDescription = stringResource(R.string.cd_back),
-                                                tint = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.cd_back),
+                                            tint = MaterialTheme.colorScheme.onBackground
+                                        )
                                     }
                                 }
                                 Text(
                                     text = "Settings",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                    style = MaterialTheme.typography.headlineSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = (-0.5).sp
+                                        letterSpacing = (-0.3).sp
                                     ),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.weight(1f)
-                                )
-                                com.example.ui.components.AsMusicLogoMark(
-                                    contentDescription = "AS MUSIC logo",
-                                    modifier = Modifier.size(46.dp)
                                 )
                             }
                         }
@@ -1245,7 +1237,8 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1311,7 +1304,8 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.BlurOn,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1474,7 +1468,8 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.FastForward,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1486,7 +1481,8 @@ fun SettingsScreen(
                                         testTag = "settings_skip_silence_switch"
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.AutoMode,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1515,7 +1511,8 @@ fun SettingsScreen(
                                         onClick = onOpenDownloads
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.Image,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1611,7 +1608,8 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1668,7 +1666,8 @@ fun SettingsScreen(
                                         onClick = { activeSubPage = SettingsSubPage.ABOUT }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Verified,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1702,7 +1701,8 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                SettingsCardDivider()
+                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.AccountCircle,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1740,16 +1740,16 @@ private fun CompactSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         ExpressiveIconBadge(icon = icon, containerColor = badgeColor, iconTint = badgeTint)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -1780,17 +1780,17 @@ private fun CompactActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(horizontal = 18.dp, vertical = 15.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         ExpressiveIconBadge(icon = icon, containerColor = badgeColor, iconTint = badgeTint)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -1799,11 +1799,6 @@ private fun CompactActionRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -1928,26 +1923,40 @@ private fun DeveloperSocialRow(
 }
 
 @Composable
+private fun SettingsCardDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 80.dp, end = 20.dp),
+        thickness = 0.8.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    )
+}
+
+@Composable
 private fun ExpressiveSettingsGroup(
     label: String,
     content: @Composable () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(
+                letterSpacing = 0.9.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
             modifier = Modifier.padding(start = 16.dp)
         )
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            content()
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
         }
     }
 }
@@ -1957,13 +1966,7 @@ private fun ExpressiveSettingsItem(
     shape: RoundedCornerShape,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = shape
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         content()
     }
 }
@@ -1976,7 +1979,7 @@ private fun ExpressiveIconBadge(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(46.dp)
             .clip(CircleShape)
             .background(containerColor),
         contentAlignment = Alignment.Center
@@ -1985,7 +1988,7 @@ private fun ExpressiveIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(22.dp)
         )
     }
 }

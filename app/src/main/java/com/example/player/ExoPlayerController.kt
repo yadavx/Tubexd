@@ -3,6 +3,7 @@ package com.example.player
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -32,6 +33,7 @@ fun playLocalSong(file: File, exoPlayer: ExoPlayer, onError: (String) -> Unit) {
     exoPlayer.playWhenReady = true
 }
 
+@Immutable
 data class PlayerPlaybackState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
@@ -282,11 +284,20 @@ class ExoPlayerController(context: Context) {
         } else if (exoPlayer.volume < 0.99f && fadeMs == 0L) {
             exoPlayer.volume = 1f
         }
-        _state.value = _state.value.copy(
+        val current = _state.value
+        val playing = exoPlayer.isPlaying
+        if (current.currentPositionMs == position &&
+            current.durationMs == duration &&
+            current.bufferedPositionMs == buffered &&
+            current.isPlaying == playing
+        ) {
+            return
+        }
+        _state.value = current.copy(
             currentPositionMs = position,
             durationMs = duration,
             bufferedPositionMs = buffered,
-            isPlaying = exoPlayer.isPlaying
+            isPlaying = playing
         )
     }
 

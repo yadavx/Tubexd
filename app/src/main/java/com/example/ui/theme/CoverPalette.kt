@@ -9,6 +9,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,7 @@ import kotlin.math.abs
  * Harmonious Material 3 Expressive tonal palette extracted strictly
  * from the currently playing song's cover art.
  */
+@Immutable
 data class CoverPalette(
     val background: Color,
     val onBackground: Color,

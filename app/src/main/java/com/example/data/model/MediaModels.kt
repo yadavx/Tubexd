@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
+
 enum class FormatType {
     VIDEO_MP4,
     AUDIO_M4A;
@@ -55,6 +57,7 @@ enum class AudioQualityPreset(
     LOW(label = "Low", badge = "64k", targetKbps = 64)
 }
 
+@Immutable
 data class StreamMetadata(
     val id: String,
     val sourceUrl: String,
@@ -77,6 +80,7 @@ data class StreamMetadata(
     val isUploaderVerified: Boolean = false
 )
 
+@Immutable
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val playerStyle: PlayerStyle = PlayerStyle.EXPRESSIVE,

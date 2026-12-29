@@ -177,7 +177,6 @@ data class StreamVaultUiState(
     val isPlayerExpanded: Boolean = false,
     val isFullscreen: Boolean = false,
     val channelOverlay: ChannelOverlayState? = null,
-    val downloadSheetTarget: StreamMetadata? = null,
     val isResolvingDownloadTarget: Boolean = false,
     val isScanningDirectory: Boolean = false,
     val diskFiles: List<LocalMediaFile> = emptyList(),
@@ -241,7 +240,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     )
 
     val activeDownloadCount: StateFlow<Int> = repository.activeDownloads
-        .combine(_uiState) { active, _ -> active.size }
+        .map { it.size }
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -916,7 +916,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     fun handleSharedText(sharedText: String) {
         val url = FormatUtils.extractFirstUrl(sharedText) ?: return
         _uiState.update { it.copy(searchQuery = url, currentDestination = AppDestination.HOME) }
-        openDownloadSheetForUrl(url)
+        quickDownloadFromUrl(url)
     }
 
     private fun performSearch(query: String, showInQueryBox: Boolean) {
@@ -1855,44 +1855,20 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun openDownloadSheet(item: StreamMetadata) {
-        _uiState.update { it.copy(downloadSheetTarget = item) }
-    }
-
-    fun openDownloadSheetForUrl(url: String) {
+    fun quickDownloadFromUrl(url: String) {
         val normalized = FormatUtils.normalizeUrl(url)
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isResolvingDownloadTarget = true,
-                    downloadSheetTarget = StreamMetadata(
-                        id = normalized.hashCode().toString(),
-                        sourceUrl = normalized,
-                        title = "Fetching video info...",
-                        uploader = "Analyzing link"
-                    )
-                )
-            }
+            _events.emit("Fetching song info...")
             val result = repository.resolveStream(normalized)
             result.fold(
                 onSuccess = { info ->
-                    _uiState.update {
-                        it.copy(
-                            isResolvingDownloadTarget = false,
-                            downloadSheetTarget = info
-                        )
-                    }
+                    quickDownload(info.copy(isAudioOnly = true), FormatType.AUDIO_M4A)
                 },
                 onFailure = { error ->
-                    _uiState.update { it.copy(isResolvingDownloadTarget = false) }
-                    _events.emit(error.message ?: "Could not fetch video metadata.")
+                    _events.emit(error.message ?: "Could not fetch media metadata.")
                 }
             )
         }
-    }
-
-    fun dismissDownloadSheet() {
-        _uiState.update { it.copy(downloadSheetTarget = null, isResolvingDownloadTarget = false) }
     }
 
     fun startDownload(
@@ -1910,7 +1886,6 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         )
         _uiState.update {
             it.copy(
-                downloadSheetTarget = null,
                 isResolvingDownloadTarget = false
             )
         }
@@ -3252,24 +3227,36 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             val result = ytMusicRepository.getMoreQueue(cont)
             result.fold(
                 onSuccess = { page ->
-                    musicQueueContinuation = page.continuation
-                    val more = page.items.map { it.toStreamMetadata().copy(isAudioOnly = true) }
+                    val nextCont = page.continuation?.takeIf { it != cont }
+                    val more = page.items
+                        .map { it.toStreamMetadata().copy(isAudioOnly = true) }
+                        .distinctBy { it.sourceUrl.ifBlank { it.id } }
+                    var addedAnyToRadio = false
                     updateMusic { current ->
+                        val existingKeys = current.radioQueue.mapTo(HashSet(current.radioQueue.size)) {
+                            it.sourceUrl.ifBlank { it.id }
+                        }
+                        val freshRadio = more.filter { existingKeys.add(it.sourceUrl.ifBlank { it.id }) }
+                        addedAnyToRadio = freshRadio.isNotEmpty()
                         current.copy(
-                            radioQueue = (current.radioQueue + more).distinctBy { it.id },
+                            radioQueue = if (freshRadio.isEmpty()) current.radioQueue else current.radioQueue + freshRadio,
                             isLoadingMoreRadio = false,
-                            hasMoreRadio = page.continuation != null
+                            hasMoreRadio = nextCont != null && addedAnyToRadio
                         )
                     }
+                    musicQueueContinuation = if (addedAnyToRadio) nextCont else null
                     if (_uiState.value.autoPlayNext && more.isNotEmpty()) {
                         _uiState.update { state ->
-                            val existingIds = state.playbackQueue.map { it.id }.toSet()
-                            val fresh = more.filter { it.id !in existingIds }
+                            val existingKeys = state.playbackQueue.mapTo(HashSet(state.playbackQueue.size)) {
+                                it.sourceUrl.ifBlank { it.id }
+                            }
+                            val fresh = more.filter { existingKeys.add(it.sourceUrl.ifBlank { it.id }) }
                             if (fresh.isEmpty()) state else state.copy(playbackQueue = state.playbackQueue + fresh)
                         }
                     }
                 },
                 onFailure = {
+                    musicQueueContinuation = null
                     updateMusic { it.copy(isLoadingMoreRadio = false, hasMoreRadio = false) }
                 }
             )

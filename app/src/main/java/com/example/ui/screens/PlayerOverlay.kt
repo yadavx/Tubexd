@@ -416,7 +416,17 @@ private fun SpotifyNowPlayingScreen(
         ) {
             AnimatedContent(
                 targetState = activeSubView,
-                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(180)) },
+                transitionSpec = {
+                    if (targetState == PlayerSubView.QUEUE) {
+                        (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                            fadeOut(tween(140))
+                    } else if (initialState == PlayerSubView.QUEUE) {
+                        fadeIn(tween(180)) togetherWith
+                            (slideOutVertically(tween(220)) { -it / 3 } + fadeOut(tween(180)))
+                    } else {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(180))
+                    }
+                },
                 label = "now_playing_subview_switch",
                 modifier = Modifier.weight(1f)
             ) { subView ->
@@ -1279,15 +1289,14 @@ private fun SpotifyNowPlayingScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     primaryActions.forEachIndexed { idx, (icon, label, action) ->
-                        val isHighlight = idx == 0
                         CoverSheetActionRow(
                             icon = icon,
                             label = label,
                             shape = expressiveSheetRowShape(idx, primaryActions.size),
-                            containerColor = if (isHighlight) palette.primaryContainer else palette.surfaceContainerHigh,
-                            badgeColor = if (isHighlight) primaryColor else palette.surfaceContainerHighest,
-                            iconTint = if (isHighlight) onPrimaryColor else primaryColor,
-                            textColor = if (isHighlight) palette.onPrimaryContainer else onBgColor,
+                            containerColor = palette.surfaceContainerHigh,
+                            badgeColor = palette.surfaceContainerHighest,
+                            iconTint = onBgColor,
+                            textColor = onBgColor,
                             onClick = action
                         )
                     }
@@ -1297,10 +1306,10 @@ private fun SpotifyNowPlayingScreen(
                     icon = AppIcons.Download,
                     label = "Download",
                     shape = RoundedCornerShape(22.dp),
-                    containerColor = palette.tertiaryContainer,
-                    badgeColor = tertiaryColor,
-                    iconTint = onTertiaryColor,
-                    textColor = palette.onTertiaryContainer,
+                    containerColor = palette.surfaceContainerHigh,
+                    badgeColor = palette.surfaceContainerHighest,
+                    iconTint = onBgColor,
+                    textColor = onBgColor,
                     onClick = {
                         showMoreSheet = false
                         onQuickAudioClick()

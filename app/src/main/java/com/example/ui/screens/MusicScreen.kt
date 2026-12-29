@@ -49,7 +49,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
@@ -60,6 +64,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -257,6 +263,8 @@ fun MusicScreen(
                 onPlayAll = { songs ->
                     songs.firstOrNull()?.let { onPlaySong(it, songs) }
                 },
+                onShuffle = onShuffleSongs,
+                onStartRadio = onStartRadio,
                 onDownloadAll = onDownloadSongs,
                 onSaveAsPlaylist = onSaveCollectionAsPlaylist,
                 onSongMore = { sheetSong = it }
@@ -418,8 +426,17 @@ private fun MusicHomeView(
             total > 0 && lastVisible >= total - 2
         }
     }
-    LaunchedEffect(shouldLoadMore, state.musicSubTab, state.hasMoreHome, state.sections.size) {
-        if (state.musicSubTab == 0 && shouldLoadMore && state.hasMoreHome) onLoadMore()
+    LaunchedEffect(
+        shouldLoadMore,
+        state.musicSubTab,
+        state.hasMoreHome,
+        state.isLoadingHome,
+        state.isLoadingMoreHome,
+        state.sections.size
+    ) {
+        if (state.musicSubTab == 0 && shouldLoadMore && state.hasMoreHome && !state.isLoadingHome && !state.isLoadingMoreHome) {
+            onLoadMore()
+        }
     }
 
     val subTabs = remember { listOf("Home", "Charts", "Moods") }
@@ -1161,8 +1178,16 @@ private fun MusicSearchView(
             total > 0 && lastVisible >= total - 4
         }
     }
-    LaunchedEffect(shouldLoadMore, state.hasMoreSearch, state.searchResults.size) {
-        if (shouldLoadMore && state.hasMoreSearch) onLoadMore()
+    LaunchedEffect(
+        shouldLoadMore,
+        state.hasMoreSearch,
+        state.isSearching,
+        state.isLoadingMoreSearch,
+        state.searchResults.size
+    ) {
+        if (shouldLoadMore && state.hasMoreSearch && !state.isSearching && !state.isLoadingMoreSearch) {
+            onLoadMore()
+        }
     }
 
     Column(
@@ -2199,12 +2224,19 @@ private fun MusicPlaylistView(
     onLoadMore: () -> Unit,
     onItemClick: (YTItem, List<SongItem>) -> Unit,
     onPlayAll: (List<SongItem>) -> Unit,
+    onShuffle: (List<SongItem>) -> Unit,
+    onStartRadio: (SongItem) -> Unit,
     onDownloadAll: (List<SongItem>) -> Unit,
     onSaveAsPlaylist: (String, List<SongItem>) -> Unit,
     onSongMore: (SongItem) -> Unit
 ) {
     val page = state.activePlaylistPage
     val listState = rememberLazyListState()
+    var isSearchExpanded by remember(page?.playlist?.id) { mutableStateOf(false) }
+    var searchQuery by remember(page?.playlist?.id) { mutableStateOf("") }
+    var isMoreMenuExpanded by remember(page?.playlist?.id) { mutableStateOf(false) }
+    var isSavedLocally by remember(page?.playlist?.id) { mutableStateOf(false) }
+
     val shouldLoadMore by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -2215,17 +2247,47 @@ private fun MusicPlaylistView(
     }
     val isCollapsed by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 230
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 280
         }
     }
-    LaunchedEffect(shouldLoadMore, state.hasMorePlaylist, state.activePlaylistItems.size) {
-        if (shouldLoadMore && state.hasMorePlaylist) onLoadMore()
+    LaunchedEffect(
+        shouldLoadMore,
+        state.hasMorePlaylist,
+        state.isLoadingPlaylist,
+        state.isLoadingMorePlaylist,
+        state.activePlaylistItems.size
+    ) {
+        if (shouldLoadMore && state.hasMorePlaylist && !state.isLoadingPlaylist && !state.isLoadingMorePlaylist) {
+            onLoadMore()
+        }
     }
     val songs = remember(state.activePlaylistItems) {
         state.activePlaylistItems.filterIsInstance<SongItem>()
     }
+    val filteredItems = remember(state.activePlaylistItems, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            state.activePlaylistItems
+        } else {
+            state.activePlaylistItems.filter { item ->
+                val sub = when (item) {
+                    is SongItem -> item.artists.joinToString(", ") { it.name }
+                    is AlbumItem -> item.subtitleText()
+                    is PlaylistItem -> item.subtitleText()
+                    is ArtistItem -> item.subtitleText()
+                    else -> ""
+                }
+                item.title.contains(q, ignoreCase = true) || sub.contains(q, ignoreCase = true)
+            }
+        }
+    }
 
     val bgColor = MaterialTheme.colorScheme.background
+    val topBarAlpha by animateFloatAsState(
+        targetValue = if (isCollapsed || isSearchExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "playlist_topbar_alpha"
+    )
 
     Box(
         modifier = Modifier
@@ -2248,132 +2310,469 @@ private fun MusicPlaylistView(
             }
 
             else -> {
+                val countLabel = page.countText?.takeIf { it.isNotBlank() }
+                    ?: if (songs.size == 1) "1 song" else "${songs.size} songs"
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 24.dp)
+                    contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 28.dp)
                 ) {
                     item(key = "playlist_hero") {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(bgColor)
+                                .padding(top = 74.dp, start = 16.dp, end = 16.dp, bottom = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            ExpressiveHeroBackdrop(imageUrl = page.playlist.thumbnail)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 248.dp, start = 20.dp, end = 20.dp, bottom = 14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.size(220.dp)
                             ) {
-                                Text(
-                                    text = page.playlist.title,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val meta = listOfNotNull(page.playlist.subtitleText(), page.countText).joinToString(" • ")
-                                if (meta.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-                                    ) {
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (!page.description.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = page.description!!,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
+                                val thumb = page.playlist.thumbnail?.toHdArtworkUrl() ?: page.playlist.thumbnail
+                                if (!thumb.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = thumb,
+                                        contentDescription = page.playlist.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                }
-                                if (songs.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Button(
-                                            onClick = { onPlayAll(songs) },
-                                            shape = ExpressiveStartSegmentShape,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.onBackground,
-                                                contentColor = MaterialTheme.colorScheme.background
-                                            ),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("playlist_play_all_button")
-                                        ) {
-                                            Icon(AppIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Play all (${songs.size})", fontWeight = FontWeight.SemiBold)
-                                        }
-                                        HeroTonalIconButton(
-                                            icon = AppIcons.Download,
-                                            contentDescription = "Download playlist",
-                                            onClick = { onDownloadAll(songs) },
-                                            testTag = "playlist_download_button",
-                                            shape = ExpressiveMiddleSegmentShape
-                                        )
-                                        HeroTonalIconButton(
-                                            icon = AppIcons.PlaylistAdd,
-                                            contentDescription = "Save playlist to library",
-                                            onClick = { onSaveAsPlaylist(page.playlist.title, songs) },
-                                            testTag = "playlist_add_playlist_button",
-                                            shape = ExpressiveEndSegmentShape
+                                        Icon(
+                                            imageVector = Icons.Rounded.MusicNote,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(64.dp)
                                         )
                                     }
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(22.dp))
+
+                            Text(
+                                text = page.playlist.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = countLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (songs.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(22.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 520.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            PlaylistCircleAction(
+                                                icon = if (isSavedLocally) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                label = if (isSavedLocally) "Saved" else "Save",
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                testTag = "playlist_add_playlist_button",
+                                                onClick = {
+                                                    isSavedLocally = true
+                                                    onSaveAsPlaylist(page.playlist.title, songs)
+                                                }
+                                            )
+                                            PlaylistCircleAction(
+                                                icon = AppIcons.Shuffle,
+                                                label = "Shuffle",
+                                                containerColor = MaterialTheme.colorScheme.onSurface,
+                                                contentColor = MaterialTheme.colorScheme.surface,
+                                                testTag = "playlist_shuffle_button",
+                                                onClick = { onShuffle(songs) }
+                                            )
+                                            PlaylistCircleAction(
+                                                icon = Icons.Rounded.GraphicEq,
+                                                label = "Radio",
+                                                containerColor = MaterialTheme.colorScheme.onSurface,
+                                                contentColor = MaterialTheme.colorScheme.surface,
+                                                testTag = "playlist_radio_button",
+                                                onClick = { songs.firstOrNull()?.let(onStartRadio) }
+                                            )
+                                            PlaylistCircleAction(
+                                                icon = AppIcons.Download,
+                                                label = "Download",
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                testTag = "playlist_download_button",
+                                                onClick = { onDownloadAll(songs) }
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = { onPlayAll(songs) },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.onSurface,
+                                                contentColor = MaterialTheme.colorScheme.surface
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(54.dp)
+                                                .testTag("playlist_play_all_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Play",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
                     }
-                    itemsIndexed(state.activePlaylistItems, key = { idx, item -> "pl_${idx}_${item.id}" }) { _, item ->
-                        MusicGenericRow(
-                            item = item,
-                            onClick = { onItemClick(item, songs) },
-                            onSongMore = onSongMore
-                        )
+
+                    if (filteredItems.isEmpty() && searchQuery.isNotBlank()) {
+                        item(key = "playlist_search_empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp, horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No matching tracks for \"$searchQuery\"",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = filteredItems,
+                            key = { idx, item -> "pl_${idx}_${item.id}" },
+                            contentType = { _, _ -> "playlist_track" }
+                        ) { _, item ->
+                            MusicGenericRow(
+                                item = item,
+                                onClick = { onItemClick(item, songs) },
+                                onSongMore = onSongMore
+                            )
+                        }
                     }
-                    if (state.isLoadingMorePlaylist) {
-                        item {
+
+                    if (state.isLoadingMorePlaylist && searchQuery.isBlank()) {
+                        item(key = "playlist_loading_more") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp)) }
+                            ) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
-                ExpressiveCollapsingTopBar(
-                    title = page.playlist.title,
-                    isCollapsed = isCollapsed,
-                    onBack = onBack,
-                    testTag = "music_playlist_back",
-                    modifier = Modifier.align(Alignment.TopCenter)
+
+                // Floating S149 circular top bar: Back | Search + More
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .background(bgColor.copy(alpha = topBarAlpha * 0.96f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (isSearchExpanded) {
+                                        isSearchExpanded = false
+                                        searchQuery = ""
+                                    } else {
+                                        onBack()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("music_playlist_back")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        if (isSearchExpanded) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 16.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                text = "Filter songs...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("playlist_search_input")
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (searchQuery.isNotEmpty()) {
+                                                searchQuery = ""
+                                            } else {
+                                                isSearchExpanded = false
+                                            }
+                                        },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isCollapsed,
+                                    enter = fadeIn(tween(180)),
+                                    exit = fadeOut(tween(140))
+                                ) {
+                                    Text(
+                                        text = page.playlist.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { isSearchExpanded = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("playlist_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Search,
+                                        contentDescription = "Search in playlist",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            Box {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = { isMoreMenuExpanded = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("playlist_more_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.MoreVert,
+                                            contentDescription = "More playlist options",
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = isMoreMenuExpanded,
+                                    onDismissRequest = { isMoreMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Shuffle play") },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Shuffle, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            isMoreMenuExpanded = false
+                                            if (songs.isNotEmpty()) onShuffle(songs)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Download all") },
+                                        leadingIcon = {
+                                            Icon(AppIcons.Download, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            isMoreMenuExpanded = false
+                                            if (songs.isNotEmpty()) onDownloadAll(songs)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Save to library") },
+                                        leadingIcon = {
+                                            Icon(AppIcons.PlaylistAdd, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            isMoreMenuExpanded = false
+                                            if (songs.isNotEmpty()) {
+                                                isSavedLocally = true
+                                                onSaveAsPlaylist(page.playlist.title, songs)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (isCollapsed && !isSearchExpanded) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistCircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = Modifier
+                .size(56.dp)
+                .testTag(testTag)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

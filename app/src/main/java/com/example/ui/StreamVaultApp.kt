@@ -108,7 +108,6 @@ import com.example.engine.YtAccountInfo
 import com.example.engine.fetchAndParseAccountInfo
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.AppIcons
-import com.example.ui.components.DownloadOptionsSheet
 import com.example.ui.components.LocalHazeState
 import com.example.ui.components.LocalLiquidGlassEnabled
 import com.example.ui.components.LocalNowPlayingTrackState
@@ -447,12 +446,8 @@ fun StreamVaultApp(
                                 onCloseBrowsePage = viewModel::closeMusicBrowsePage,
                                 onRetryBrowsePage = viewModel::retryMusicBrowsePage,
                                 onShuffleSongs = viewModel::shuffleMusicSongs,
-                                onDownloadMedia = { meta, format ->
-                                    if (format.isAudio) {
-                                        viewModel.quickDownload(meta, format)
-                                    } else {
-                                        viewModel.openDownloadSheet(meta)
-                                    }
+                                onDownloadMedia = { meta, _ ->
+                                    viewModel.quickDownload(meta.copy(isAudioOnly = true), FormatType.AUDIO_M4A)
                                 },
                                 onDownloadSongs = viewModel::downloadSongList,
                                 onSaveCollectionAsPlaylist = viewModel::saveSongsAsPlaylist,
@@ -495,7 +490,7 @@ fun StreamVaultApp(
                                 bottomContentPadding = bottomPad,
                                 onSelectDownloadFilter = viewModel::setDownloadFilter,
                                 onRefreshDirectory = viewModel::refreshMyYtAppDirectory,
-                                onAddUrlDownload = viewModel::openDownloadSheetForUrl,
+                                onAddUrlDownload = viewModel::quickDownloadFromUrl,
                                 onPlayOffline = viewModel::playOfflineDownload,
                                 onPlayLocalFile = viewModel::playLocalMediaFile,
                                 onCancelDownload = viewModel::cancelDownload,
@@ -635,7 +630,7 @@ fun StreamVaultApp(
                         onSeekTo = viewModel.playerController::seekTo,
                         onSeekBy = viewModel.playerController::seekBy,
                         onChangeSpeed = viewModel.playerController::setPlaybackSpeed,
-                        onDownloadClick = { viewModel.openDownloadSheet(media) },
+                        onDownloadClick = { viewModel.quickDownload(media.copy(isAudioOnly = true), FormatType.AUDIO_M4A) },
                         onQuickAudioClick = { viewModel.quickDownload(media, FormatType.AUDIO_M4A) },
                         onToggleBookmark = { viewModel.toggleBookmark(media) },
                         queue = uiState.playbackQueue,
@@ -698,24 +693,6 @@ fun StreamVaultApp(
                 )
             }
 
-
-            // Download Options Sheet (for MP4 quality selection or URL downloads)
-            uiState.downloadSheetTarget?.let { target ->
-                DownloadOptionsSheet(
-                    target = target,
-                    isResolving = uiState.isResolvingDownloadTarget,
-                    preferences = preferences,
-                    displayDownloadPath = uiState.displayDownloadPath,
-                    onDismiss = viewModel::dismissDownloadSheet,
-                    onStartDownload = { format, videoQ ->
-                        viewModel.startDownload(
-                            metadata = target,
-                            formatType = format,
-                            videoQuality = videoQ
-                        )
-                    }
-                )
-            }
 
             // UP NEXT (with merged Related) / LYRICS Bottom Sheet
             if (uiState.musicState.isLyricsQueueSheetOpen) {
