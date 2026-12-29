@@ -87,8 +87,11 @@ import com.example.R
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.MusicLyricsData
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.AppIcons
+import com.example.ui.components.PlaybackMode
+import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 import kotlin.math.PI
@@ -132,6 +135,7 @@ private val ExpressiveCookieMask = ScallopedCookieShape(lobes = 12, amplitudeFra
 @Composable
 internal fun ExpressiveCookieNowPlayingContent(
     media: StreamMetadata,
+    exoPlayer: ExoPlayer,
     hdArtworkUrl: String?,
     playbackState: PlayerPlaybackState,
     isResolvingStream: Boolean,
@@ -141,6 +145,9 @@ internal fun ExpressiveCookieNowPlayingContent(
     lyricsData: MusicLyricsData = MusicLyricsData(),
     palette: CoverPalette,
     sleepTimerRemainingSec: Long?,
+    playbackMode: PlaybackMode = PlaybackMode.SONG,
+    isLoadingVideoMode: Boolean = false,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onMinimize: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenLyrics: () -> Unit,
@@ -281,36 +288,49 @@ internal fun ExpressiveCookieNowPlayingContent(
             }
         }
 
-        // Centered 12-lobe Scalloped Cookie Artwork
-        BoxWithConstraints(
+        // YT Music-style Song / Video switcher + 12-lobe Scalloped Cookie Artwork
+        SongVideoPlayerArea(
+            exoPlayer = exoPlayer,
+            mode = playbackMode,
+            isLoadingVideo = isLoadingVideoMode,
+            showModeSwitcher = media.localFilePath.isNullOrBlank(),
+            onSelectMode = onSelectPlaybackMode,
+            containerColor = dockSurface,
+            selectedColor = onBgColor,
+            selectedContentColor = bgColor,
+            unselectedContentColor = onBgColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
+                .weight(1f)
         ) {
-            val heroSize = minOf(maxWidth - 28.dp, maxHeight - 8.dp, 316.dp).coerceAtLeast(180.dp)
-            Box(
-                modifier = Modifier
-                    .size(heroSize)
-                    .scale(artScale)
-                    .clip(ExpressiveCookieMask)
-                    .background(palette.surfaceContainerHigh),
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                if (!hdArtworkUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = hdArtworkUrl,
-                        contentDescription = media.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = media.title,
-                        tint = mutedInk,
-                        modifier = Modifier.size(72.dp)
-                    )
+                val heroSize = minOf(maxWidth - 28.dp, maxHeight - 8.dp, 316.dp).coerceAtLeast(180.dp)
+                Box(
+                    modifier = Modifier
+                        .size(heroSize)
+                        .scale(artScale)
+                        .clip(ExpressiveCookieMask)
+                        .background(palette.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!hdArtworkUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = hdArtworkUrl,
+                            contentDescription = media.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = media.title,
+                            tint = mutedInk,
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
                 }
             }
         }

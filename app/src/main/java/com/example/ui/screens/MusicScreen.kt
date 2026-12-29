@@ -122,6 +122,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
@@ -207,6 +208,7 @@ fun MusicScreen(
     onOpenSettings: (() -> Unit)? = null,
     onOpenYouTubeLogin: (() -> Unit)? = null,
     onOpenArtistByName: (String) -> Unit = {},
+    allDownloads: List<DownloadEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     var sheetSong by remember { mutableStateOf<SongItem?>(null) }
@@ -353,8 +355,14 @@ fun MusicScreen(
     sheetSong?.let { song ->
         val albumId = song.album?.id?.takeIf { it.isNotBlank() }
         val artistId = song.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+        val songDownload = remember(allDownloads, song.id) {
+            allDownloads.firstOrNull { dl ->
+                dl.videoUrl.contains(song.id) || dl.title.equals(song.title, ignoreCase = true)
+            }
+        }
         MusicSongActionsSheet(
             song = song,
+            downloadState = songDownload,
             onDismiss = { sheetSong = null },
             onPlay = {
                 sheetSong = null
@@ -381,8 +389,12 @@ fun MusicScreen(
                 }
             },
             onDownloadM4a = {
-                sheetSong = null
-                onDownloadMedia(song.toStreamMetadata().copy(isAudioOnly = true), FormatType.AUDIO_M4A)
+                val isAlreadyRunning = songDownload?.status == com.example.data.model.DownloadStatus.DOWNLOADING.name ||
+                    songDownload?.status == com.example.data.model.DownloadStatus.QUEUED.name ||
+                    songDownload?.status == com.example.data.model.DownloadStatus.PROCESSING.name
+                if (!isAlreadyRunning) {
+                    onDownloadMedia(song.toStreamMetadata().copy(isAudioOnly = true), FormatType.AUDIO_M4A)
+                }
             },
             onDownloadMp4 = {
                 sheetSong = null
@@ -2319,40 +2331,77 @@ private fun MusicPlaylistView(
                     contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 28.dp)
                 ) {
                     item(key = "playlist_hero") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 74.dp, start = 16.dp, end = 16.dp, bottom = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        val thumb = page.playlist.thumbnail?.toHdArtworkUrl() ?: page.playlist.thumbnail
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shadowElevation = 6.dp,
-                                modifier = Modifier.size(220.dp)
-                            ) {
-                                val thumb = page.playlist.thumbnail?.toHdArtworkUrl() ?: page.playlist.thumbnail
-                                if (!thumb.isNullOrBlank()) {
+                            // M3 Expressive blurred cover artwork backdrop behind the floating square art
+                            if (!thumb.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(410.dp)
+                                        .align(Alignment.TopCenter)
+                                ) {
                                     AsyncImage(
                                         model = thumb,
-                                        contentDescription = page.playlist.title,
+                                        contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .blur(
+                                                radius = 38.dp,
+                                                edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                            )
                                     )
-                                } else {
                                     Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(64.dp)
-                                        )
-                                    }
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.0f to bgColor.copy(alpha = 0.24f),
+                                                    0.42f to bgColor.copy(alpha = 0.36f),
+                                                    0.74f to bgColor.copy(alpha = 0.78f),
+                                                    1.0f to bgColor
+                                                )
+                                            )
+                                    )
                                 }
                             }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 74.dp, start = 16.dp, end = 16.dp, bottom = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shadowElevation = 10.dp,
+                                    modifier = Modifier.size(220.dp)
+                                ) {
+                                    if (!thumb.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = thumb,
+                                            contentDescription = page.playlist.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(64.dp)
+                                            )
+                                        }
+                                    }
+                                }
 
                             Spacer(modifier = Modifier.height(22.dp))
 
@@ -2479,6 +2528,7 @@ private fun MusicPlaylistView(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }

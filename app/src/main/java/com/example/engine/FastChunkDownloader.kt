@@ -34,21 +34,21 @@ import okhttp3.Request
 object FastChunkDownloader {
 
     private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
-    const val DEFAULT_THREADS = 8
-    const val DEFAULT_CHUNK_SIZE_BYTES = 1L * 1024L * 1024L // 1 MB default for high parallelism
+    const val DEFAULT_THREADS = 12
+    const val DEFAULT_CHUNK_SIZE_BYTES = 768L * 1024L // 768 KB default for ultra parallelism
     const val READ_BUFFER_SIZE_BYTES = 256 * 1024 // 256 KB read/write buffer
     private const val MAX_CHUNK_RETRIES = 2
-    private const val PROGRESS_EMIT_INTERVAL_MS = 120L
+    private const val PROGRESS_EMIT_INTERVAL_MS = 100L
 
     private val highSpeedDispatcher = Dispatcher().apply {
-        maxRequests = 64
-        maxRequestsPerHost = 16
+        maxRequests = 96
+        maxRequestsPerHost = 24
     }
 
-    // Shared OkHttpClient tuned for maximum multi-range download throughput
+    // Shared OkHttpClient tuned for ultra-fast multi-range download throughput
     val client: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(highSpeedDispatcher)
-        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
@@ -66,7 +66,7 @@ object FastChunkDownloader {
     fun optimalChunkSize(totalBytes: Long, threads: Int = DEFAULT_THREADS): Long {
         if (totalBytes <= 0L) return DEFAULT_CHUNK_SIZE_BYTES
         val target = totalBytes / (threads.coerceAtLeast(1) * 2L)
-        return target.coerceIn(512L * 1024L, 2L * 1024L * 1024L)
+        return target.coerceIn(384L * 1024L, 1536L * 1024L)
     }
 
     /**
@@ -122,8 +122,8 @@ object FastChunkDownloader {
         onProgress: (percent: Int) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
         if (totalBytes <= 0L) return@withContext false
-        val workerCount = threads.coerceIn(1, 12)
-        val safeChunkSize = chunkSize.coerceAtLeast(256L * 1024L)
+        val workerCount = threads.coerceIn(1, 16)
+        val safeChunkSize = chunkSize.coerceAtLeast(192L * 1024L)
         val trackedCalls = if (processId != null) {
             CopyOnWriteArraySet<Call>().also { activeCallsByProcess[processId] = it }
         } else {

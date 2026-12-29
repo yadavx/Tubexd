@@ -426,7 +426,13 @@ fun StreamVaultApp(
                                 onRemoveSearchHistory = viewModel::removeMusicSearchHistoryItem,
                                 onClearSearchHistory = viewModel::clearMusicSearchHistory,
                                 onLoadMoreSearch = viewModel::loadMoreMusicSearch,
-                                onPlaySong = { song, _ -> viewModel.startRadioFromSong(song) },
+                                onPlaySong = { song, queue ->
+                                    if (queue.size > 1) {
+                                        viewModel.playMusicSong(song, queue, startRadioIfSingle = false)
+                                    } else {
+                                        viewModel.startRadioFromSong(song)
+                                    }
+                                },
                                 onStartRadio = viewModel::startRadioFromSong,
                                 onOpenLyricsForSong = { song -> viewModel.openLyricsForSong(song, initialTab = 1) },
                                 onOpenAlbum = viewModel::openAlbum,
@@ -451,6 +457,7 @@ fun StreamVaultApp(
                                 },
                                 onDownloadSongs = viewModel::downloadSongList,
                                 onSaveCollectionAsPlaylist = viewModel::saveSongsAsPlaylist,
+                                allDownloads = downloads,
                                 onPlayHistory = { hist, _ ->
                                     viewModel.playRelatedWithRadio(
                                         StreamMetadata(
@@ -672,7 +679,11 @@ fun StreamVaultApp(
                         onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
                         onToggleEqEnabled = viewModel::setEqualizerEnabled,
                         onSelectEqPreset = viewModel::applyEqualizerPreset,
-                        onEqBandLevelChange = viewModel::setEqualizerBandLevel
+                        onEqBandLevelChange = viewModel::setEqualizerBandLevel,
+                        allDownloads = downloads,
+                        playbackMode = uiState.playbackMode,
+                        isLoadingVideoMode = uiState.isLoadingVideoMode,
+                        onSelectPlaybackMode = viewModel::setPlaybackMode
                     )
                 }
             }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import com.example.ui.components.AppIcons
 import androidx.compose.material.icons.rounded.DragHandle
@@ -56,6 +57,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -925,6 +927,7 @@ private fun MusicEntityRow(
 @Composable
 fun MusicSongActionsSheet(
     song: SongItem,
+    downloadState: com.example.data.local.DownloadEntity? = null,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onStartRadio: () -> Unit,
@@ -1044,9 +1047,27 @@ fun MusicSongActionsSheet(
                 }
             }
 
-            SheetActionRow(
-                icon = AppIcons.Download,
-                label = "Download M4A song",
+            val dlStatus = downloadState?.status
+            val isDlActive = dlStatus == com.example.data.model.DownloadStatus.QUEUED.name ||
+                dlStatus == com.example.data.model.DownloadStatus.DOWNLOADING.name ||
+                dlStatus == com.example.data.model.DownloadStatus.PROCESSING.name
+            val isDlDone = dlStatus == com.example.data.model.DownloadStatus.COMPLETED.name
+            val dlPct = (downloadState?.progressPercent ?: 0f).coerceIn(0f, 100f)
+            val dlLabel = when {
+                isDlDone -> "Downloaded"
+                isDlActive && dlPct >= 1f -> {
+                    val speed = downloadState?.speedLabel.orEmpty()
+                    if (speed.isNotBlank()) "Downloading… ${dlPct.toInt()}% • $speed"
+                    else "Downloading… ${dlPct.toInt()}%"
+                }
+                isDlActive -> "Downloading…"
+                else -> "Download M4A song"
+            }
+            SheetDownloadActionRow(
+                label = dlLabel,
+                isActive = isDlActive,
+                isDone = isDlDone,
+                progressFraction = dlPct / 100f,
                 shape = RoundedCornerShape(22.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1054,6 +1075,108 @@ fun MusicSongActionsSheet(
                 textColor = MaterialTheme.colorScheme.onSurface,
                 onClick = onDownloadM4a
             )
+        }
+    }
+}
+
+@Composable
+internal fun SheetDownloadActionRow(
+    label: String,
+    isActive: Boolean,
+    isDone: Boolean,
+    progressFraction: Float,
+    shape: RoundedCornerShape,
+    containerColor: Color,
+    badgeColor: Color,
+    iconTint: Color,
+    textColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = shape,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = !isActive, onClick = onClick)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(badgeColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isActive -> {
+                            if (progressFraction > 0.01f) {
+                                CircularProgressIndicator(
+                                    progress = { progressFraction.coerceIn(0f, 1f) },
+                                    strokeWidth = 2.5.dp,
+                                    color = iconTint,
+                                    trackColor = iconTint.copy(alpha = 0.2f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.5.dp,
+                                    color = iconTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        isDone -> Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Downloaded",
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        else -> Icon(
+                            imageVector = AppIcons.Download,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (isActive) {
+                if (progressFraction > 0.01f) {
+                    LinearProgressIndicator(
+                        progress = { progressFraction.coerceIn(0f, 1f) },
+                        color = iconTint,
+                        trackColor = iconTint.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = iconTint,
+                        trackColor = iconTint.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
+                }
+            }
         }
     }
 }

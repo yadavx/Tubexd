@@ -69,7 +69,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -992,40 +995,75 @@ private fun UserPlaylistDetailView(
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             item(key = "playlist_header") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.size(204.dp)
-                    ) {
-                        val cover = playlist.coverUrl
-                        if (!cover.isNullOrBlank()) {
+                val bgColor = MaterialTheme.colorScheme.background
+                val cover = playlist.coverUrl
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (!cover.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(340.dp)
+                                .align(Alignment.TopCenter)
+                        ) {
                             AsyncImage(
                                 model = cover,
-                                contentDescription = playlist.name,
+                                contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .blur(
+                                        radius = 36.dp,
+                                        edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                    )
                             )
-                        } else {
                             Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.QueueMusic,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(58.dp)
-                                )
-                            }
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.0f to bgColor.copy(alpha = 0.25f),
+                                            0.50f to bgColor.copy(alpha = 0.45f),
+                                            0.80f to bgColor.copy(alpha = 0.85f),
+                                            1.0f to bgColor
+                                        )
+                                    )
+                            )
                         }
                     }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shadowElevation = 10.dp,
+                            modifier = Modifier.size(204.dp)
+                        ) {
+                            if (!cover.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = cover,
+                                    contentDescription = playlist.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.QueueMusic,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(58.dp)
+                                    )
+                                }
+                            }
+                        }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
@@ -1181,6 +1219,7 @@ private fun UserPlaylistDetailView(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

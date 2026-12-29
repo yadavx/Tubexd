@@ -218,6 +218,23 @@ class ExoPlayerController(context: Context) {
         exoPlayer.playWhenReady = true
     }
 
+    fun switchPlaybackMode(
+        mode: com.example.ui.components.PlaybackMode,
+        audioUrl: String,
+        videoUrl: String?,
+        isMuxedVideo: Boolean = false
+    ) {
+        _state.value = _state.value.copy(errorMessage = null, httpStatusCode = null, isBuffering = true)
+        com.example.ui.components.switchPlaybackMode(
+            exoPlayer = exoPlayer,
+            mode = mode,
+            audioUrl = audioUrl,
+            videoUrl = videoUrl,
+            isMuxedVideo = isMuxedVideo,
+            context = appContext
+        )
+    }
+
     fun togglePlayPause() {
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()

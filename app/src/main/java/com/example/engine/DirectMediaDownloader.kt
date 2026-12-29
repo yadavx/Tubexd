@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 private const val DEFAULT_DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
-private const val MIN_CHUNKED_FILE_BYTES = 512L * 1024L // Use 4-thread chunks for files >= 512 KB
+private const val MIN_CHUNKED_FILE_BYTES = 128L * 1024L // Use 12-thread chunks for files >= 128 KB
 private val INVALID_FILE_CHARS_REGEX = Regex("""[\\/:*?"<>|]""")
 private val MULTI_SPACE_REGEX = Regex("""\s+""")
 private val defaultDownloadOkHttpClient: OkHttpClient
@@ -205,7 +205,7 @@ class DirectMediaDownloader(private val context: Context) {
                         onBytesProgress = { downloadedBytes, totalBytes, _ ->
                             val now = System.currentTimeMillis()
                             val prev = lastEmitMs.get()
-                            if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                            if (now - prev >= 120L && lastEmitMs.compareAndSet(prev, now)) {
                                 val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
                                 val bytesPerSec = downloadedBytes / elapsedSec
                                 val percent = ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
@@ -218,7 +218,7 @@ class DirectMediaDownloader(private val context: Context) {
                                     ProgressSnapshot(
                                         progressPercent = percent,
                                         etaSeconds = eta,
-                                        statusLine = "Fast downloading ${ext.uppercase(Locale.US)}...",
+                                        statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
                                         speedLabel = formatSpeed(bytesPerSec),
                                         totalSizeLabel = formatBytes(totalBytes)
                                     )
@@ -259,7 +259,7 @@ class DirectMediaDownloader(private val context: Context) {
 
                                     val now = System.currentTimeMillis()
                                     val prev = lastEmitMs.get()
-                                    if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                    if (now - prev >= 120L && lastEmitMs.compareAndSet(prev, now)) {
                                         val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
                                         val bytesPerSec = downloadedBytes / elapsedSec
                                         val percent = if (totalBytes > 0L) {

@@ -22,6 +22,7 @@ import com.example.data.model.StreamMetadata
 import com.example.data.model.ThemeMode
 import com.example.data.model.VideoQualityPreset
 import com.example.engine.DirectMediaDownloader
+import com.example.player.DownloadNotificationTracker
 import com.example.player.MEDIA3_DOWNLOAD_URI_PREFIX
 import com.example.player.MusicDownloadManagerHolder
 import kotlinx.coroutines.CancellationException
@@ -83,6 +84,9 @@ class MediaRepository(
                             filePath = "$MEDIA3_DOWNLOAD_URI_PREFIX$id",
                             fileSizeBytes = download.bytesDownloaded
                         )
+                        downloadDao.getById(id)?.let { completed ->
+                            DownloadNotificationTracker.postCompletedNow(appContext, completed)
+                        }
                     }
                 }
                 Download.STATE_FAILED -> {
@@ -309,6 +313,11 @@ class MediaRepository(
         }
     }
 
+    suspend fun resolveVideoPlaybackStreams(
+        url: String
+    ): Result<NewPipeRepository.VideoModeStreams> =
+        newPipeRepository.resolveVideoPlaybackStreams(url)
+
     suspend fun buildHomeFeed(): HomeFeedData = newPipeRepository.buildHomeFeed()
 
     suspend fun getKioskPaged(
@@ -449,7 +458,7 @@ class MediaRepository(
             val onProgress: (com.example.data.model.ProgressSnapshot) -> Unit = { snap ->
                 val now = System.currentTimeMillis()
                 val prev = lastEmit.get()
-                if (snap.progressPercent >= 99.5f || now - prev >= 250L) {
+                if (snap.progressPercent >= 99.5f || now - prev >= 150L) {
                     lastEmit.set(now)
                     val derivedStatus = if (snap.progressPercent >= 99.5f) {
                         DownloadStatus.PROCESSING.name
@@ -474,16 +483,34 @@ class MediaRepository(
                 if (isAudio) {
                     val videoId = YtMusicRepository.extractVideoId(config.metadata.sourceUrl)
                         .ifBlank { config.metadata.id }
-                    val (streamUrl, _) = downloader.resolveAudioStreamUrl(
+                    downloader.downloadM4aWithNewPipeTracked(
                         videoId = videoId,
-                        audioQuality = config.audioQuality
-                    ).getOrElse { err -> throw err }
-
-                    val request = DownloadRequest.Builder(processId, Uri.parse(streamUrl))
-                        .setCustomCacheKey(config.metadata.sourceUrl)
-                        .build()
-
-                    MusicDownloadManagerHolder.enqueueDownload(appContext, request)
+                        fileName = config.metadata.title,
+                        processId = processId,
+                        audioQuality = config.audioQuality,
+                        onProgress = onProgress
+                    ).fold(
+                        onSuccess = { file ->
+                            downloadDao.markCompleted(
+                                processId = processId,
+                                filePath = file.absolutePath,
+                                fileSizeBytes = file.length()
+                            )
+                            downloadDao.getById(processId)?.let { completed ->
+                                DownloadNotificationTracker.postCompletedNow(appContext, completed)
+                            }
+                        },
+                        onFailure = { error ->
+                            val existing = downloadDao.getById(processId)
+                            if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
+                            downloadDao.markEnded(
+                                processId = processId,
+                                status = DownloadStatus.FAILED.name,
+                                errorMessage = error.message ?: "Download failed",
+                                statusLine = "Failed"
+                            )
+                        }
+                    )
                 } else {
                     val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
                         videoUrlOrId = config.metadata.sourceUrl,
@@ -506,6 +533,9 @@ class MediaRepository(
                                 filePath = file.absolutePath,
                                 fileSizeBytes = file.length()
                             )
+                            downloadDao.getById(processId)?.let { completed ->
+                                DownloadNotificationTracker.postCompletedNow(appContext, completed)
+                            }
                         },
                         onFailure = { error ->
                             val existing = downloadDao.getById(processId)

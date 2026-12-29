@@ -31,8 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 const val MUSIC_DOWNLOAD_CHANNEL_ID = "music_downloads"
 const val MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID = "music_downloads_complete"
@@ -55,14 +57,28 @@ internal fun cropBitmapCenterSquare(source: Bitmap): Bitmap {
  */
 object DownloadNotificationTracker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var seeded = false
-    private val knownCompletedIds = HashSet<String>()
+    private val notifiedCompletedIds = ConcurrentHashMap.newKeySet<String>()
+    private val completionNotifCounter = AtomicInteger(4000)
     private val artworkCache = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    @Volatile
+    private var initialExistingSeeded = false
 
     @Volatile
     private var activeSummaryTitles: List<String> = emptyList()
 
     fun getActiveTitles(): List<String> = activeSummaryTitles
+
+    /**
+     * Marks an in-progress download complete and guarantees its completion notification
+     * is posted immediately even if the UI collector hasn't observed the row yet.
+     */
+    fun postCompletedNow(context: Context, entity: DownloadEntity) {
+        val appContext = context.applicationContext
+        ensureChannels(appContext)
+        val nm = appContext.getSystemService(NotificationManager::class.java) ?: return
+        if (!notifiedCompletedIds.add(entity.processId)) return
+        postCompletedNotification(appContext, nm, entity)
+    }
 
     fun sync(context: Context, downloads: List<DownloadEntity>) {
         val appContext = context.applicationContext
@@ -70,13 +86,23 @@ object DownloadNotificationTracker {
         val nm = appContext.getSystemService(NotificationManager::class.java) ?: return
 
         val completedNow = downloads.filter { it.status == DownloadStatus.COMPLETED.name }
-        if (!seeded) {
-            completedNow.forEach { knownCompletedIds.add(it.processId) }
-            seeded = true
+        if (!initialExistingSeeded) {
+            initialExistingSeeded = true
+            // Only skip old completed items from previous app runs; never suppress active/recent ones
+            val recentCutoffMs = System.currentTimeMillis() - 15_000L
+            completedNow.forEach { entity ->
+                val doneAt = entity.completedAt ?: entity.createdAt
+                if (doneAt < recentCutoffMs) {
+                    notifiedCompletedIds.add(entity.processId)
+                } else if (notifiedCompletedIds.add(entity.processId)) {
+                    postCompletedNotification(appContext, nm, entity)
+                }
+            }
         } else {
-            val newlyCompleted = completedNow.filter { knownCompletedIds.add(it.processId) }
-            newlyCompleted.forEach { entity ->
-                postCompletedNotification(appContext, nm, entity)
+            completedNow.forEach { entity ->
+                if (notifiedCompletedIds.add(entity.processId)) {
+                    postCompletedNotification(appContext, nm, entity)
+                }
             }
         }
 
@@ -95,7 +121,9 @@ object DownloadNotificationTracker {
         val avgProgress = active.map { it.progressPercent.coerceIn(0f, 100f) }.average().toInt()
         val lead = active.first()
         val leadThumb = lead.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
-        val cachedBmp = if (!leadThumb.isNullOrBlank()) artworkCache[leadThumb] else null
+        val cachedBmp = synchronized(artworkCache) {
+            if (!leadThumb.isNullOrBlank()) artworkCache[leadThumb] else null
+        }
 
         postActiveListNotification(appContext, nm, active, avgProgress, cachedBmp)
 
@@ -104,7 +132,9 @@ object DownloadNotificationTracker {
                 val bmp = loadCroppedArtwork(appContext, leadThumb)
                 if (bmp != null) {
                     synchronized(artworkCache) { artworkCache[leadThumb] = bmp }
-                    postActiveListNotification(appContext, nm, active, avgProgress, bmp)
+                    if (activeSummaryTitles.isNotEmpty()) {
+                        postActiveListNotification(appContext, nm, active, avgProgress, bmp)
+                    }
                 }
             }
         }
@@ -117,14 +147,19 @@ object DownloadNotificationTracker {
         avgProgress: Int,
         artwork: Bitmap?
     ) {
+        val lead = active.first()
         val title = if (active.size == 1) {
-            "Downloading: ${active.first().title}"
+            "Downloading: ${lead.title}"
         } else {
             "Downloading ${active.size} songs • $avgProgress%"
         }
         val subtitle = if (active.size == 1) {
-            val p = active.first().progressPercent.toInt().coerceIn(0, 100)
-            if (p > 0) "$p% • ${active.first().uploader}" else active.first().uploader
+            val p = lead.progressPercent.toInt().coerceIn(0, 100)
+            buildList {
+                if (p > 0) add("$p%")
+                if (lead.speedLabel.isNotBlank()) add(lead.speedLabel)
+                if (lead.uploader.isNotBlank()) add(lead.uploader)
+            }.joinToString(" • ").ifBlank { "Starting download..." }
         } else {
             active.take(3).joinToString(", ") { it.title }
         }
@@ -136,7 +171,11 @@ object DownloadNotificationTracker {
             .setSummaryText("$avgProgress% complete")
         active.take(6).forEach { entity ->
             val pct = entity.progressPercent.toInt().coerceIn(0, 100)
-            val pctLabel = if (pct > 0) "$pct%" else "..."
+            val pctLabel = when {
+                pct > 0 && entity.speedLabel.isNotBlank() -> "$pct% (${entity.speedLabel})"
+                pct > 0 -> "$pct%"
+                else -> "..."
+            }
             inbox.addLine("$pctLabel  ${entity.title}")
         }
         if (active.size > 6) {
@@ -167,15 +206,17 @@ object DownloadNotificationTracker {
         nm: NotificationManager,
         entity: DownloadEntity
     ) {
-        val notifId = 3000 + (entity.processId.hashCode() and 0x0FFF)
+        val notifId = completionNotifCounter.incrementAndGet()
         val thumbUrl = entity.thumbnailUrl.toHdArtworkUrl(targetSize = 256)
         val show: (Bitmap?) -> Unit = { bmp ->
             val builder = NotificationCompat.Builder(context, MUSIC_DOWNLOAD_COMPLETE_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_music)
-                .setContentTitle("✓ Downloaded")
+                .setContentTitle("Download complete")
                 .setContentText(entity.title)
                 .setSubText(entity.uploader.ifBlank { "AS MUSIC" })
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(openAppIntent(context))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -183,9 +224,12 @@ object DownloadNotificationTracker {
                 builder.setLargeIcon(bmp)
             }
             runCatching { nm.notify(notifId, builder.build()) }
+                .onFailure { Log.w("DownloadNotif", "notify failed: ${it.message}") }
         }
 
-        val cached = if (!thumbUrl.isNullOrBlank()) artworkCache[thumbUrl] else null
+        val cached = synchronized(artworkCache) {
+            if (!thumbUrl.isNullOrBlank()) artworkCache[thumbUrl] else null
+        }
         if (cached != null || thumbUrl.isNullOrBlank()) {
             show(cached)
         } else {

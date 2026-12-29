@@ -185,7 +185,7 @@ class NewPipeRepository {
                 audioStreams = info.audioStreams,
                 videoStreams = info.videoStreams,
                 audioOnly = audioOnly
-            ) ?: throw IllegalStateException("NewPipeExtractor found no playable stream URL.")
+            ) ?: throw IllegalStateException("AS MUSIC found no playable stream URL.")
             buildMetadataFromStreamInfo(info, videoUrl, chosenUrl, audioOnly)
         }
     }
@@ -224,7 +224,7 @@ class NewPipeRepository {
             viewCount = info.viewCount.coerceAtLeast(0L),
             description = info.description?.content.orEmpty(),
             isAudioOnly = audioOnly,
-            extractor = "NewPipeExtractor",
+            extractor = "AS MUSIC",
             uploaderAvatarUrl = avatarUrl
                 ?: channelUrl?.let { avatarCache[it] }
                 ?: avatarCache[uploaderName.lowercase(Locale.US)],
@@ -285,6 +285,75 @@ class NewPipeRepository {
         }.onFailure { e ->
             Log.w(TAG, "resolveFastStreamUrl failed for $videoUrlOrId (audioOnly=$audioOnly)", e)
         }.getOrNull()
+    }
+
+    data class VideoModeStreams(
+        val audioUrl: String,
+        val videoUrl: String?,
+        val isMuxed: Boolean
+    )
+
+    suspend fun resolveVideoPlaybackStreams(
+        videoUrlOrId: String
+    ): Result<VideoModeStreams> = withContext(Dispatchers.IO) {
+        runCatching {
+            val videoUrl = normalizeYouTubeUrl(videoUrlOrId)
+            val info = StreamInfo.getInfo(youtube, videoUrl)
+
+            val audioUrl = pickBestStreamUrl(
+                audioStreams = info.audioStreams,
+                videoStreams = null,
+                audioOnly = true
+            )
+
+            // Prefer adaptive MP4 video-only <= 720p for crisp quality & fast switching
+            val adaptiveCandidates = info.videoOnlyStreams.orEmpty()
+                .filter { it.isUrl && !it.content.isNullOrBlank() }
+                .filter {
+                    val fmt = it.format
+                    fmt?.suffix.equals("mp4", ignoreCase = true) ||
+                        fmt?.mimeType?.contains("mp4", ignoreCase = true) == true
+                }
+            val bestAdaptive = adaptiveCandidates
+                .filter { it.height in 1..720 }
+                .maxByOrNull { it.height }
+                ?: adaptiveCandidates.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+
+            if (!audioUrl.isNullOrBlank() && bestAdaptive?.content != null) {
+                return@runCatching VideoModeStreams(
+                    audioUrl = audioUrl,
+                    videoUrl = bestAdaptive.content,
+                    isMuxed = false
+                )
+            }
+
+            // Fallback: muxed MP4 stream <= 720p
+            val muxedCandidates = info.videoStreams.orEmpty()
+                .filter { it.isUrl && !it.content.isNullOrBlank() }
+            val bestMuxed = muxedCandidates
+                .filter {
+                    val fmt = it.format
+                    fmt?.suffix.equals("mp4", ignoreCase = true) ||
+                        fmt?.mimeType?.contains("mp4", ignoreCase = true) == true
+                }
+                .let { list ->
+                    list.filter { it.height in 1..720 }.maxByOrNull { it.height }
+                        ?: list.maxByOrNull { it.height }
+                }
+                ?: muxedCandidates.maxByOrNull { it.height }
+
+            if (bestMuxed?.content != null) {
+                return@runCatching VideoModeStreams(
+                    audioUrl = audioUrl ?: bestMuxed.content,
+                    videoUrl = bestMuxed.content,
+                    isMuxed = true
+                )
+            }
+
+            throw IllegalStateException("No playable video stream available for this track")
+        }.onFailure { e ->
+            Log.w(TAG, "resolveVideoPlaybackStreams failed for $videoUrlOrId", e)
+        }
     }
 
     private fun pickBestStreamUrl(

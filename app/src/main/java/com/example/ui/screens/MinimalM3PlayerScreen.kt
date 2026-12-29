@@ -77,7 +77,10 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.player.PlayerPlaybackState
+import com.example.ui.components.PlaybackMode
+import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 
@@ -91,6 +94,7 @@ import com.example.util.FormatUtils
 @Composable
 internal fun MinimalM3NowPlayingContent(
     media: StreamMetadata,
+    exoPlayer: ExoPlayer,
     hdArtworkUrl: String?,
     playbackState: PlayerPlaybackState,
     isResolvingStream: Boolean,
@@ -98,6 +102,9 @@ internal fun MinimalM3NowPlayingContent(
     repeatMode: RepeatMode,
     palette: CoverPalette,
     sleepTimerRemainingSec: Long?,
+    playbackMode: PlaybackMode = PlaybackMode.SONG,
+    isLoadingVideoMode: Boolean = false,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onMinimize: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenLyrics: () -> Unit,
@@ -173,29 +180,42 @@ internal fun MinimalM3NowPlayingContent(
             )
         }
 
-        // Responsive large rounded square cover artwork
-        BoxWithConstraints(
+        // YT Music-style Song / Video switcher + large rounded square cover artwork
+        SongVideoPlayerArea(
+            exoPlayer = exoPlayer,
+            mode = playbackMode,
+            isLoadingVideo = isLoadingVideoMode,
+            showModeSwitcher = media.localFilePath.isNullOrBlank(),
+            onSelectMode = onSelectPlaybackMode,
+            containerColor = inkColor.copy(alpha = 0.08f),
+            selectedColor = inkColor,
+            selectedContentColor = bgColor,
+            unselectedContentColor = inkColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
+                .weight(1f)
         ) {
-            val artSize = minOf(maxWidth - 4.dp, maxHeight - 20.dp).coerceAtLeast(180.dp)
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = inkColor.copy(alpha = 0.08f),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .size(artSize)
-                    .scale(artScale)
-                    .testTag("minimal_player_artwork")
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
-                    model = hdArtworkUrl ?: media.thumbnailUrl,
-                    contentDescription = media.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                val artSize = minOf(maxWidth - 4.dp, maxHeight - 12.dp).coerceAtLeast(180.dp)
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = inkColor.copy(alpha = 0.08f),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .size(artSize)
+                        .scale(artScale)
+                        .testTag("minimal_player_artwork")
+                ) {
+                    AsyncImage(
+                        model = hdArtworkUrl ?: media.thumbnailUrl,
+                        contentDescription = media.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 

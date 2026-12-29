@@ -138,7 +138,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.DownloadEntity
 import com.example.data.local.UserPlaylist
+import com.example.data.model.DownloadStatus
 import com.example.data.model.PlayerStyle
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
@@ -153,6 +155,8 @@ import com.example.player.openSystemAudioOutputSwitcher
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.components.EqualizerSheet
+import com.example.ui.components.PlaybackMode
+import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.DefaultCoverPalette
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalCoverPalette
@@ -217,10 +221,15 @@ fun PlayerOverlay(
     onToggleEqEnabled: (Boolean) -> Unit = {},
     onSelectEqPreset: (EqPreset) -> Unit = {},
     onEqBandLevelChange: (Short, Short) -> Unit = { _, _ -> },
+    allDownloads: List<DownloadEntity> = emptyList(),
+    playbackMode: PlaybackMode = PlaybackMode.SONG,
+    isLoadingVideoMode: Boolean = false,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     SpotifyNowPlayingScreen(
         media = media,
+        exoPlayer = exoPlayer,
         playbackState = playbackState,
         isResolvingStream = isResolvingStream,
         isBookmarked = isBookmarked,
@@ -268,6 +277,10 @@ fun PlayerOverlay(
         onToggleEqEnabled = onToggleEqEnabled,
         onSelectEqPreset = onSelectEqPreset,
         onEqBandLevelChange = onEqBandLevelChange,
+        allDownloads = allDownloads,
+        playbackMode = playbackMode,
+        isLoadingVideoMode = isLoadingVideoMode,
+        onSelectPlaybackMode = onSelectPlaybackMode,
         modifier = modifier
     )
 }
@@ -282,6 +295,7 @@ private enum class PlayerSubView {
 @Composable
 private fun SpotifyNowPlayingScreen(
     media: StreamMetadata,
+    exoPlayer: ExoPlayer,
     playbackState: PlayerPlaybackState,
     isResolvingStream: Boolean,
     isBookmarked: Boolean,
@@ -329,6 +343,10 @@ private fun SpotifyNowPlayingScreen(
     onToggleEqEnabled: (Boolean) -> Unit,
     onSelectEqPreset: (EqPreset) -> Unit,
     onEqBandLevelChange: (Short, Short) -> Unit,
+    allDownloads: List<DownloadEntity> = emptyList(),
+    playbackMode: PlaybackMode = PlaybackMode.SONG,
+    isLoadingVideoMode: Boolean = false,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -436,6 +454,7 @@ private fun SpotifyNowPlayingScreen(
                         PlayerStyle.EXPRESSIVE -> {
                             ExpressiveCookieNowPlayingContent(
                                 media = media,
+                                exoPlayer = exoPlayer,
                                 hdArtworkUrl = hdArtworkUrl,
                                 playbackState = playbackState,
                                 isResolvingStream = isResolvingStream,
@@ -445,6 +464,9 @@ private fun SpotifyNowPlayingScreen(
                                 lyricsData = lyricsData,
                                 palette = palette,
                                 sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                playbackMode = playbackMode,
+                                isLoadingVideoMode = isLoadingVideoMode,
+                                onSelectPlaybackMode = onSelectPlaybackMode,
                                 onMinimize = onMinimize,
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
@@ -468,6 +490,7 @@ private fun SpotifyNowPlayingScreen(
                         PlayerStyle.MINIMAL -> {
                             MinimalM3NowPlayingContent(
                                 media = media,
+                                exoPlayer = exoPlayer,
                                 hdArtworkUrl = hdArtworkUrl,
                                 playbackState = playbackState,
                                 isResolvingStream = isResolvingStream,
@@ -475,6 +498,9 @@ private fun SpotifyNowPlayingScreen(
                                 repeatMode = repeatMode,
                                 palette = palette,
                                 sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                playbackMode = playbackMode,
+                                isLoadingVideoMode = isLoadingVideoMode,
+                                onSelectPlaybackMode = onSelectPlaybackMode,
                                 onMinimize = onMinimize,
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onOpenLyrics = { activeSubView = PlayerSubView.LYRICS },
@@ -541,50 +567,63 @@ private fun SpotifyNowPlayingScreen(
                             )
                         }
 
-                        // Full-size centered square cover artwork cleanly below the top bar
-                        BoxWithConstraints(
+                        // YT Music-style Song / Video switcher + centered square cover artwork
+                        SongVideoPlayerArea(
+                            exoPlayer = exoPlayer,
+                            mode = playbackMode,
+                            isLoadingVideo = isLoadingVideoMode,
+                            showModeSwitcher = media.localFilePath.isNullOrBlank(),
+                            onSelectMode = onSelectPlaybackMode,
+                            containerColor = surfaceVariantColor,
+                            selectedColor = primaryColor,
+                            selectedContentColor = onPrimaryColor,
+                            unselectedContentColor = onBgColor,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .padding(top = 6.dp, bottom = 6.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(top = 2.dp, bottom = 6.dp)
                         ) {
-                            val artSize = minOf(maxWidth, maxHeight).coerceAtLeast(180.dp)
-                            Box(
-                                modifier = Modifier
-                                    .size(artSize)
-                                    .scale(artScale)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(surfaceVariantColor),
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (!hdArtworkUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = hdArtworkUrl,
-                                        contentDescription = stringResource(R.string.cd_audio_art),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_audio_disc),
-                                        contentDescription = stringResource(R.string.cd_audio_art),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                                if (isResolvingStream || playbackState.isBuffering) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.28f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 3.dp,
-                                            modifier = Modifier.size(44.dp)
+                                val artSize = minOf(maxWidth, maxHeight).coerceAtLeast(180.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(artSize)
+                                        .scale(artScale)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(surfaceVariantColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!hdArtworkUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = hdArtworkUrl,
+                                            contentDescription = stringResource(R.string.cd_audio_art),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.img_audio_disc),
+                                            contentDescription = stringResource(R.string.cd_audio_art),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    if (isResolvingStream || playbackState.isBuffering) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.Black.copy(alpha = 0.28f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 3.dp,
+                                                modifier = Modifier.size(44.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1302,17 +1341,43 @@ private fun SpotifyNowPlayingScreen(
                     }
                 }
 
-                CoverSheetActionRow(
-                    icon = AppIcons.Download,
-                    label = "Download",
+                val mediaDownload = remember(allDownloads, media.id, media.sourceUrl) {
+                    allDownloads.firstOrNull { dl ->
+                        (media.sourceUrl.isNotBlank() && dl.videoUrl == media.sourceUrl) ||
+                            (media.id.isNotBlank() && dl.videoUrl.contains(media.id)) ||
+                            dl.title.equals(media.title, ignoreCase = true)
+                    }
+                }
+                val dlStatus = mediaDownload?.status
+                val isDlActive = dlStatus == DownloadStatus.QUEUED.name ||
+                    dlStatus == DownloadStatus.DOWNLOADING.name ||
+                    dlStatus == DownloadStatus.PROCESSING.name
+                val isDlDone = dlStatus == DownloadStatus.COMPLETED.name
+                val dlPct = (mediaDownload?.progressPercent ?: 0f).coerceIn(0f, 100f)
+                val dlLabel = when {
+                    isDlDone -> "Downloaded"
+                    isDlActive && dlPct >= 1f -> {
+                        val speed = mediaDownload?.speedLabel.orEmpty()
+                        if (speed.isNotBlank()) "Downloading… ${dlPct.toInt()}% • $speed"
+                        else "Downloading… ${dlPct.toInt()}%"
+                    }
+                    isDlActive -> "Downloading…"
+                    else -> "Download"
+                }
+                SheetDownloadActionRow(
+                    label = dlLabel,
+                    isActive = isDlActive,
+                    isDone = isDlDone,
+                    progressFraction = dlPct / 100f,
                     shape = RoundedCornerShape(22.dp),
                     containerColor = palette.surfaceContainerHigh,
                     badgeColor = palette.surfaceContainerHighest,
                     iconTint = onBgColor,
                     textColor = onBgColor,
                     onClick = {
-                        showMoreSheet = false
-                        onQuickAudioClick()
+                        if (!isDlActive) {
+                            onQuickAudioClick()
+                        }
                     }
                 )
             }
