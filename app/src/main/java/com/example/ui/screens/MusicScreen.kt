@@ -2720,8 +2720,28 @@ private fun MusicPlaylistView(
             }
 
             else -> {
-                val countLabel = page.countText?.takeIf { it.isNotBlank() }
+                val totalDurationSec = remember(songs) {
+                    songs.sumOf { it.durationSeconds?.toLong() ?: 0L }
+                }
+                val durationLabel = remember(totalDurationSec) {
+                    if (totalDurationSec <= 0L) "" else {
+                        val hours = totalDurationSec / 3600L
+                        val mins = (totalDurationSec % 3600L) / 60L
+                        when {
+                            hours > 0L && mins > 0L -> "${hours}h ${mins}m"
+                            hours > 0L -> "${hours}h"
+                            mins > 0L -> "${mins}m"
+                            else -> "<1m"
+                        }
+                    }
+                }
+                val baseCountLabel = page.countText?.takeIf { it.isNotBlank() }
                     ?: if (songs.size == 1) "1 song" else "${songs.size} songs"
+                val countLabel = if (durationLabel.isNotBlank() && !baseCountLabel.contains("hour", true) && !baseCountLabel.contains("min", true)) {
+                    "$baseCountLabel • $durationLabel"
+                } else {
+                    baseCountLabel
+                }
 
                 LazyColumn(
                     state = listState,
@@ -2729,24 +2749,57 @@ private fun MusicPlaylistView(
                     contentPadding = PaddingValues(bottom = bottomContentPadding.calculateBottomPadding() + 28.dp)
                 ) {
                     item(key = "playlist_hero") {
-                        val thumb = page.playlist.thumbnail?.toHdArtworkUrl() ?: page.playlist.thumbnail
+                        val thumb = page.playlist.thumbnail?.toHdArtworkUrl(1080) ?: page.playlist.thumbnail
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(bgColor)
                         ) {
+                            // Full-bleed blurred cover art backdrop fading seamlessly behind status bar into bgColor
+                            if (!thumb.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(430.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = thumb,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .blur(
+                                                radius = 48.dp,
+                                                edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                            )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0.0f to bgColor.copy(alpha = 0.25f),
+                                                    0.35f to bgColor.copy(alpha = 0.45f),
+                                                    0.72f to bgColor.copy(alpha = 0.86f),
+                                                    1.0f to bgColor
+                                                )
+                                            )
+                                    )
+                                }
+                            }
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .statusBarsPadding()
-                                    .padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 18.dp),
+                                    .padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = RoundedCornerShape(30.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shadowElevation = 10.dp,
-                                    modifier = Modifier.size(220.dp)
+                                    shadowElevation = 14.dp,
+                                    modifier = Modifier.size(216.dp)
                                 ) {
                                     if (!thumb.isNullOrBlank()) {
                                         AsyncImage(
@@ -2770,132 +2823,166 @@ private fun MusicPlaylistView(
                                     }
                                 }
 
-                            Spacer(modifier = Modifier.height(22.dp))
-
-                            Text(
-                                text = page.playlist.title,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = countLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (songs.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(22.dp))
 
+                                Text(
+                                    text = page.playlist.title,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
                                 Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .widthIn(max = 520.dp)
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
                                 ) {
-                                    Column(
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MusicNote,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = countLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (songs.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(22.dp))
+
+                                    Surface(
+                                        shape = RoundedCornerShape(30.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
+                                        tonalElevation = 2.dp,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 20.dp),
-                                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                                            .widthIn(max = 520.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceEvenly,
-                                            verticalAlignment = Alignment.Top
-                                        ) {
-                                            PlaylistCircleAction(
-                                                icon = if (isSavedLocally) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                                label = if (isSavedLocally) "Saved" else "Save",
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                                testTag = "playlist_add_playlist_button",
-                                                onClick = {
-                                                    isSavedLocally = true
-                                                    onSaveAsPlaylist(page.playlist.title, songs)
-                                                }
-                                            )
-                                            PlaylistCircleAction(
-                                                icon = AppIcons.Shuffle,
-                                                label = "Shuffle",
-                                                containerColor = MaterialTheme.colorScheme.onSurface,
-                                                contentColor = MaterialTheme.colorScheme.surface,
-                                                testTag = "playlist_shuffle_button",
-                                                onClick = { onShuffle(songs) }
-                                            )
-                                            PlaylistCircleAction(
-                                                icon = Icons.Rounded.GraphicEq,
-                                                label = "Radio",
-                                                containerColor = MaterialTheme.colorScheme.onSurface,
-                                                contentColor = MaterialTheme.colorScheme.surface,
-                                                testTag = "playlist_radio_button",
-                                                onClick = { songs.firstOrNull()?.let(onStartRadio) }
-                                            )
-                                            PlaylistCircleAction(
-                                                icon = AppIcons.Download,
-                                                label = "Download",
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                                testTag = "playlist_download_button",
-                                                onClick = { onDownloadAll(songs) }
-                                            )
-                                        }
-
-                                        Button(
-                                            onClick = { onPlayAll(songs) },
-                                            shape = CircleShape,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.onSurface,
-                                                contentColor = MaterialTheme.colorScheme.surface
-                                            ),
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(54.dp)
-                                                .testTag("playlist_play_all_button")
+                                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                                            verticalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = AppIcons.PlayArrow,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = "Play",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                PlaylistCircleAction(
+                                                    icon = if (isSavedLocally) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                    label = if (isSavedLocally) "Saved" else "Save",
+                                                    containerColor = if (isSavedLocally) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
+                                                    contentColor = if (isSavedLocally) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    testTag = "playlist_add_playlist_button",
+                                                    onClick = {
+                                                        isSavedLocally = true
+                                                        onSaveAsPlaylist(page.playlist.title, songs)
+                                                    }
+                                                )
+                                                PlaylistCircleAction(
+                                                    icon = AppIcons.Shuffle,
+                                                    label = "Shuffle",
+                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    testTag = "playlist_shuffle_button",
+                                                    onClick = { onShuffle(songs) }
+                                                )
+                                                PlaylistCircleAction(
+                                                    icon = Icons.Rounded.GraphicEq,
+                                                    label = "Radio",
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    testTag = "playlist_radio_button",
+                                                    onClick = { songs.firstOrNull()?.let(onStartRadio) }
+                                                )
+                                                PlaylistCircleAction(
+                                                    icon = AppIcons.Download,
+                                                    label = "Download",
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                                    testTag = "playlist_download_button",
+                                                    onClick = { onDownloadAll(songs) }
+                                                )
+                                            }
+
+                                            Button(
+                                                onClick = { onPlayAll(songs) },
+                                                shape = CircleShape,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(56.dp)
+                                                    .testTag("playlist_play_all_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.PlayArrow,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Play",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (filteredItems.isNotEmpty()) {
+                        item(key = "playlist_tracks_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Songs",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = "${filteredItems.size}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
