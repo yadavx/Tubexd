@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -16,18 +17,20 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -59,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -80,7 +82,6 @@ import com.example.data.model.StreamMetadata
 import com.example.player.PlayerPlaybackState
 import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.components.PlaybackMode
-import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 
@@ -120,22 +121,15 @@ internal fun MinimalM3NowPlayingContent(
     onCycleRepeatMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onDownloadClick: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
     modifier: Modifier = Modifier
 ) {
-    val bgColor = palette.background
-    val inkColor = palette.onBackground
-    val mutedInk = inkColor.copy(alpha = 0.65f)
-    val tonalSurface = inkColor.copy(alpha = 0.08f)
+    val colorScheme = MaterialTheme.colorScheme
+    val bgColor = colorScheme.background
+    val inkColor = colorScheme.onBackground
+    val mutedInk = colorScheme.onSurfaceVariant
+    val tonalSurface = colorScheme.surfaceContainerHigh
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-
-    val artScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0.97f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "now_playing_art_scale"
-    )
 
     val playCorner by animateDpAsState(
         targetValue = if (playbackState.isPlaying) 24.dp else 32.dp,
@@ -150,16 +144,17 @@ internal fun MinimalM3NowPlayingContent(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
-            .padding(horizontal = 20.dp),
+            .verticalScroll(scrollState),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Centered header ("Now Playing" + song title), tap to minimize
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(onClick = onMinimize)
-                .padding(top = 10.dp, bottom = 10.dp)
+                .padding(top = 10.dp, bottom = 12.dp)
                 .testTag("minimal_player_header"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -182,65 +177,44 @@ internal fun MinimalM3NowPlayingContent(
             )
         }
 
-        // Large rounded-square artwork with Song / Video switcher support
-        SongVideoPlayerArea(
-            exoPlayer = exoPlayer,
-            mode = playbackMode,
-            isLoadingVideo = isLoadingVideoMode,
-            showModeSwitcher = media.localFilePath.isNullOrBlank(),
-            onSelectMode = onSelectPlaybackMode,
-            containerColor = tonalSurface,
-            selectedColor = inkColor,
-            selectedContentColor = bgColor,
-            unselectedContentColor = inkColor,
+        // Large flat edge-to-edge square artwork (zero radius, zero padding)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .aspectRatio(1f)
+                .background(tonalSurface)
+                .testTag("minimal_player_artwork"),
+            contentAlignment = Alignment.Center
         ) {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                val artSize = minOf(maxWidth, maxHeight - 8.dp).coerceAtLeast(180.dp)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = tonalSurface,
+            AsyncImage(
+                model = hdArtworkUrl ?: media.thumbnailUrl,
+                contentDescription = media.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (isResolvingStream || playbackState.isBuffering) {
+                Box(
                     modifier = Modifier
-                        .size(artSize)
-                        .scale(artScale)
-                        .testTag("minimal_player_artwork")
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        AsyncImage(
-                            model = hdArtworkUrl ?: media.thumbnailUrl,
-                            contentDescription = media.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        if (isResolvingStream || playbackState.isBuffering) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.28f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                            }
-                        }
-                    }
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(40.dp)
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // Title + Artist on left; Joined Download + Heart pill on right
+        // Title + Artist on left; Black Download + Heart pills with white icons on right
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -291,7 +265,7 @@ internal fun MinimalM3NowPlayingContent(
 
                 Surface(
                     shape = downloadShape,
-                    color = inkColor,
+                    color = Color.Black,
                     modifier = Modifier
                         .size(width = 50.dp, height = 48.dp)
                         .testTag("minimal_player_download_button")
@@ -300,8 +274,8 @@ internal fun MinimalM3NowPlayingContent(
                         if (media.localFilePath.isNullOrBlank()) {
                             DirectSongDownloadButton(
                                 metadata = media.copy(isAudioOnly = true),
-                                idleTint = bgColor,
-                                completedTint = bgColor
+                                idleTint = Color.White,
+                                completedTint = Color.White
                             )
                         } else {
                             Box(
@@ -313,7 +287,7 @@ internal fun MinimalM3NowPlayingContent(
                                 Icon(
                                     imageVector = Icons.Rounded.Download,
                                     contentDescription = "Offline file",
-                                    tint = bgColor,
+                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -321,20 +295,10 @@ internal fun MinimalM3NowPlayingContent(
                     }
                 }
 
-                val favContainerColor by animateColorAsState(
-                    targetValue = if (isBookmarked) palette.primary else inkColor,
-                    animationSpec = tween(200),
-                    label = "np_fav_bg"
-                )
-                val favIconTint by animateColorAsState(
-                    targetValue = if (isBookmarked) palette.onPrimary else bgColor,
-                    animationSpec = tween(200),
-                    label = "np_fav_tint"
-                )
                 Surface(
                     onClick = onToggleBookmark,
                     shape = favoriteShape,
-                    color = favContainerColor,
+                    color = Color.Black,
                     modifier = Modifier
                         .size(width = 50.dp, height = 48.dp)
                         .testTag("minimal_player_favorite_button")
@@ -343,7 +307,7 @@ internal fun MinimalM3NowPlayingContent(
                         Icon(
                             imageVector = if (isBookmarked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (isBookmarked) "Remove from liked" else "Add to liked",
-                            tint = favIconTint,
+                            tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -380,13 +344,16 @@ internal fun MinimalM3NowPlayingContent(
             },
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
                 .testTag("minimal_player_seek_bar")
         )
 
         Spacer(modifier = Modifier.height(4.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
@@ -405,7 +372,9 @@ internal fun MinimalM3NowPlayingContent(
 
         // Primary transport row: Circle Previous | Wide Rounded Play/Pause Pill | Circle Next
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -508,7 +477,8 @@ internal fun MinimalM3NowPlayingContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {

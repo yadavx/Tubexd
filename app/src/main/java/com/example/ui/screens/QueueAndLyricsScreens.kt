@@ -82,10 +82,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -139,9 +143,10 @@ internal fun StyledQueueScreen(
     onOpenMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = palette.background
-    val onBgColor = palette.onBackground
-    val mutedInk = onBgColor.copy(alpha = 0.70f)
+    val colorScheme = MaterialTheme.colorScheme
+    val bgColor = colorScheme.background
+    val onBgColor = colorScheme.onBackground
+    val mutedInk = colorScheme.onSurfaceVariant
     var isQueueLocked by remember { mutableStateOf(false) }
     var showHeaderMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -223,14 +228,58 @@ internal fun StyledQueueScreen(
             }
     }
 
-    val swipeUpBackGesture: () -> Unit = {
+    val dismissDownGesture: () -> Unit = {
         scope.launch {
             swipeOffsetY.animateTo(
-                targetValue = -320f,
-                animationSpec = tween(160)
+                targetValue = 520f,
+                animationSpec = tween(180)
             )
             latestOnClose()
             swipeOffsetY.snapTo(0f)
+        }
+    }
+
+    val nestedScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f && swipeOffsetY.value > 0f) {
+                    val consumed = maxOf(available.y, -swipeOffsetY.value)
+                    scope.launch { swipeOffsetY.snapTo((swipeOffsetY.value + consumed).coerceAtLeast(0f)) }
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput &&
+                    available.y > 0f &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    val next = (swipeOffsetY.value + available.y).coerceAtLeast(0f)
+                    scope.launch { swipeOffsetY.snapTo(next) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (swipeOffsetY.value > 0f) {
+                    if (swipeOffsetY.value > 140f || available.y > 900f) {
+                        swipeOffsetY.animateTo(520f, tween(180))
+                        latestOnClose()
+                        swipeOffsetY.snapTo(0f)
+                    } else {
+                        swipeOffsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                    }
+                    return available
+                }
+                return Velocity.Zero
+            }
         }
     }
 
@@ -238,24 +287,25 @@ internal fun StyledQueueScreen(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
+            .nestedScroll(nestedScrollConnection)
             .graphicsLayer {
                 translationY = swipeOffsetY.value
-                alpha = (1f + swipeOffsetY.value / 700f).coerceIn(0.65f, 1f)
+                alpha = (1f - swipeOffsetY.value / 1100f).coerceIn(0.6f, 1f)
             }
     ) {
-        // Header area supporting smooth swipe-up back gesture
+        // Header area supporting smooth swipe-down back gesture
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onVerticalDrag = { _, dragAmount ->
-                            val next = (swipeOffsetY.value + dragAmount).coerceIn(-420f, 0f)
+                            val next = (swipeOffsetY.value + dragAmount).coerceAtLeast(0f)
                             scope.launch { swipeOffsetY.snapTo(next) }
                         },
                         onDragEnd = {
-                            if (swipeOffsetY.value < -110f) {
-                                swipeUpBackGesture()
+                            if (swipeOffsetY.value > 120f) {
+                                dismissDownGesture()
                             } else {
                                 scope.launch {
                                     swipeOffsetY.animateTo(
@@ -276,11 +326,11 @@ internal fun StyledQueueScreen(
                     )
                 }
         ) {
-            // Centered drag handle pill (tap or swipe up to dismiss back to Now Playing)
+            // Centered drag handle pill (tap or swipe down to dismiss back to Now Playing)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = swipeUpBackGesture)
+                    .clickable(onClick = dismissDownGesture)
                     .padding(top = 10.dp, bottom = 6.dp)
                     .testTag("queue_drag_handle"),
                 contentAlignment = Alignment.Center
@@ -334,7 +384,7 @@ internal fun StyledQueueScreen(
                     Icon(
                         imageVector = if (isQueueLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = if (isQueueLocked) "Unlock queue" else "Lock queue",
-                        tint = if (isQueueLocked) palette.primary else onBgColor,
+                        tint = if (isQueueLocked) colorScheme.primary else onBgColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -358,7 +408,7 @@ internal fun StyledQueueScreen(
                             text = { Text("Back to Now Playing") },
                             onClick = {
                                 showHeaderMenu = false
-                                swipeUpBackGesture()
+                                dismissDownGesture()
                             }
                         )
                         DropdownMenuItem(
@@ -420,12 +470,12 @@ internal fun StyledQueueScreen(
                     else -> RoundedCornerShape(targetCorner)
                 }
                 val bg by animateColorAsState(
-                    targetValue = if (active) palette.primary else palette.surfaceContainerHigh,
+                    targetValue = if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
                     animationSpec = tween(180),
                     label = "q_seg_bg_$idx"
                 )
                 val fg by animateColorAsState(
-                    targetValue = if (active) palette.onPrimary else onBgColor,
+                    targetValue = if (active) colorScheme.onPrimary else onBgColor,
                     animationSpec = tween(180),
                     label = "q_seg_fg_$idx"
                 )
@@ -472,7 +522,7 @@ internal fun StyledQueueScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = palette.primaryContainer,
+                    color = colorScheme.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp)
@@ -498,7 +548,7 @@ internal fun StyledQueueScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(palette.surfaceContainerHigh)
+                                .background(colorScheme.surfaceContainerHigh)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -509,7 +559,7 @@ internal fun StyledQueueScreen(
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                     contentDescription = null,
-                                    tint = palette.onPrimaryContainer,
+                                    tint = colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
@@ -518,7 +568,7 @@ internal fun StyledQueueScreen(
                                         letterSpacing = 0.6.sp
                                     ),
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.onPrimaryContainer.copy(alpha = 0.85f)
+                                    color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                 )
                             }
                             Spacer(modifier = Modifier.height(2.dp))
@@ -526,7 +576,7 @@ internal fun StyledQueueScreen(
                                 text = activeTrack.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.onPrimaryContainer,
+                                color = colorScheme.onPrimaryContainer,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("queue_playing_song_title")
@@ -541,7 +591,7 @@ internal fun StyledQueueScreen(
                             Text(
                                 text = subText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = palette.onPrimaryContainer.copy(alpha = 0.78f),
+                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -553,7 +603,7 @@ internal fun StyledQueueScreen(
                             Icon(
                                 imageVector = if (isBookmarked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "Favorite",
-                                tint = palette.onPrimaryContainer,
+                                tint = colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -561,7 +611,7 @@ internal fun StyledQueueScreen(
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "More options",
-                                tint = palette.onPrimaryContainer,
+                                tint = colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -618,7 +668,7 @@ internal fun StyledQueueScreen(
                             .padding(vertical = 28.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = palette.primary, strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(color = colorScheme.primary, strokeWidth = 2.5.dp)
                     }
                 }
             }
@@ -627,7 +677,7 @@ internal fun StyledQueueScreen(
                 items = displayUpcoming,
                 key = { entry ->
                     when (entry) {
-                        is QueueRowEntry.InQueue -> "q_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
+                        is QueueRowEntry.InQueue -> "q_${entry.queueIndex}_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
                         is QueueRowEntry.Radio -> "r_${entry.item.sourceUrl.ifBlank { entry.item.id }}"
                     }
                 },
@@ -636,8 +686,8 @@ internal fun StyledQueueScreen(
                 StyledQueueRow(
                     entry = entry,
                     isQueueLocked = isQueueLocked,
-                    cardColor = palette.surfaceContainer,
-                    artworkPlaceholderColor = palette.surfaceContainerHigh,
+                    cardColor = colorScheme.surfaceContainer,
+                    artworkPlaceholderColor = colorScheme.surfaceContainerHigh,
                     titleColor = onBgColor,
                     mutedColor = mutedInk,
                     onPlayQueueIndex = onPlayQueueIndex,
@@ -657,59 +707,13 @@ internal fun StyledQueueScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(
-                            color = palette.primary,
+                            color = colorScheme.primary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
-        }
-
-        // Bottom swipe-up back handle zone (zero scroll conflict with queue list)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { _, dragAmount ->
-                            val next = (swipeOffsetY.value + dragAmount).coerceIn(-420f, 0f)
-                            scope.launch { swipeOffsetY.snapTo(next) }
-                        },
-                        onDragEnd = {
-                            if (swipeOffsetY.value < -90f) {
-                                swipeUpBackGesture()
-                            } else {
-                                scope.launch {
-                                    swipeOffsetY.animateTo(
-                                        0f,
-                                        spring(stiffness = Spring.StiffnessMediumLow)
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                swipeOffsetY.animateTo(
-                                    0f,
-                                    spring(stiffness = Spring.StiffnessMediumLow)
-                                )
-                            }
-                        }
-                    )
-                }
-                .clickable(onClick = swipeUpBackGesture)
-                .testTag("queue_swipe_up_back_bar"),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(42.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(onBgColor.copy(alpha = 0.28f))
-            )
         }
     }
 }
@@ -863,10 +867,14 @@ internal fun StyledLyricsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val bgColor = palette.background
-    val onBgColor = palette.onBackground
-    val mutedInk = onBgColor.copy(alpha = 0.68f)
+    val lyricsScheme = MaterialTheme.colorScheme
+    val bgColor = lyricsScheme.background
+    val onBgColor = lyricsScheme.onBackground
+    val mutedInk = lyricsScheme.onSurfaceVariant
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
+    val lyricsScope = rememberCoroutineScope()
+    val lyricsSwipeOffsetY = remember { Animatable(0f) }
+    val latestLyricsOnClose by rememberUpdatedState(onClose)
 
     // Real system media volume control synced with hardware volume buttons
     val audioManager = remember(context) {
@@ -895,86 +903,126 @@ internal fun StyledLyricsScreen(
         }
     }
 
+    val dismissLyricsDown: () -> Unit = {
+        lyricsScope.launch {
+            lyricsSwipeOffsetY.animateTo(520f, tween(180))
+            latestLyricsOnClose()
+            lyricsSwipeOffsetY.snapTo(0f)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to palette.surfaceContainerHigh.copy(alpha = 0.92f),
-                    0.5f to bgColor,
-                    1.0f to bgColor
-                )
-            )
+            .background(bgColor)
+            .graphicsLayer {
+                translationY = lyricsSwipeOffsetY.value
+                alpha = (1f - lyricsSwipeOffsetY.value / 1100f).coerceIn(0.6f, 1f)
+            }
     ) {
-        // Drag handle pill (tap to dismiss back to Now Playing)
-        Box(
+        // Header supporting smooth swipe-down back gesture
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClose)
-                .padding(top = 10.dp, bottom = 6.dp)
-                .testTag("lyrics_drag_handle"),
-            contentAlignment = Alignment.Center
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (lyricsSwipeOffsetY.value + dragAmount).coerceAtLeast(0f)
+                            lyricsScope.launch { lyricsSwipeOffsetY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            if (lyricsSwipeOffsetY.value > 120f) {
+                                dismissLyricsDown()
+                            } else {
+                                lyricsScope.launch {
+                                    lyricsSwipeOffsetY.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            lyricsScope.launch {
+                                lyricsSwipeOffsetY.animateTo(
+                                    0f,
+                                    spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        }
+                    )
+                }
         ) {
+            // Drag handle pill (tap or swipe down to dismiss back to Now Playing)
             Box(
                 modifier = Modifier
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(onBgColor.copy(alpha = 0.28f))
-            )
-        }
-
-        // Compact Header: rounded-square art + title/artist + More circle
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AsyncImage(
-                model = hdArtworkUrl,
-                contentDescription = media.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.surfaceContainerHigh)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = media.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = onBgColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = media.uploader.ifBlank { "Unknown artist" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = mutedInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    .fillMaxWidth()
+                    .clickable(onClick = dismissLyricsDown)
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .testTag("lyrics_drag_handle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(onBgColor.copy(alpha = 0.28f))
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = CircleShape,
-                color = onBgColor.copy(alpha = 0.14f),
+
+            // Compact Header: rounded-square art + title/artist + More circle
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenMore)
-                    .testTag("lyrics_header_more")
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreHoriz,
-                        contentDescription = stringResource(R.string.cd_more_options),
-                        tint = onBgColor,
-                        modifier = Modifier.size(22.dp)
+                AsyncImage(
+                    model = hdArtworkUrl,
+                    contentDescription = media.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(lyricsScheme.surfaceContainerHigh)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = media.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = onBgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = media.uploader.ifBlank { "Unknown artist" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = onBgColor.copy(alpha = 0.10f),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenMore)
+                        .testTag("lyrics_header_more")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                            tint = onBgColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }

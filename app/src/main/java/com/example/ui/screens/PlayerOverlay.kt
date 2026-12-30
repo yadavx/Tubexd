@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -22,6 +23,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -101,6 +104,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,15 +120,21 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -395,29 +406,100 @@ private fun SpotifyNowPlayingScreen(
 
     val hdArtworkUrl = remember(media.thumbnailUrl) { media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080) }
     val palette = LocalCoverPalette.current ?: DefaultCoverPalette
-    val bgColor = palette.background
-    val onBgColor = palette.onBackground
-    val primaryColor = palette.primary
-    val onPrimaryColor = palette.onPrimary
-    val surfaceColor = palette.surface
-    val surfaceVariantColor = palette.surfaceVariant
-    val tertiaryColor = palette.tertiary
-    val onTertiaryColor = palette.onTertiary
-    val mutedInk = onBgColor.copy(alpha = 0.74f)
-
-    val playCorner by animateDpAsState(
-        targetValue = if (playbackState.isPlaying) 26.dp else 44.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "play_morph_corner"
-    )
+    val bgColor = MaterialTheme.colorScheme.background
+    val onBgColor = MaterialTheme.colorScheme.onBackground
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val mutedInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val nowPlayingScrollState = rememberScrollState(initial = 0)
+    val dismissOffsetY = remember { Animatable(0f) }
+    val overlayScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
+    val latestOnMinimize by rememberUpdatedState(onMinimize)
+    val hasOpenSheet = playlistPickerTarget != null ||
+        showSleepTimerSheet ||
+        showEqualizerSheet ||
+        showSongInfoSheet ||
+        showMoreSheet
+    val canSwipeDownAnywhere = activeSubView == PlayerSubView.NONE && !hasOpenSheet
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationY = dismissOffsetY.value
+                alpha = (1f - dismissOffsetY.value / 1400f).coerceIn(0.65f, 1f)
+            }
             .background(bgColor)
+            .pointerInput(canSwipeDownAnywhere) {
+                if (!canSwipeDownAnywhere) return@pointerInput
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var draggingDismiss = false
+                    var aborted = false
+
+                    while (!aborted) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            break
+                        }
+                        val delta = change.positionChange()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        totalDx += delta.x
+                        totalDy += delta.y
+
+                        if (!draggingDismiss) {
+                            val movedEnough = abs(totalDx) > touchSlop || abs(totalDy) > touchSlop
+                            if (movedEnough) {
+                                if (abs(totalDx) > abs(totalDy) * 0.9f) {
+                                    // Horizontal gesture (e.g. seek bar scrubbing) — yield immediately
+                                    aborted = true
+                                } else if (totalDy > 0f && nowPlayingScrollState.value == 0) {
+                                    draggingDismiss = true
+                                    change.consume()
+                                    val next = (dismissOffsetY.value + delta.y).coerceAtLeast(0f)
+                                    overlayScope.launch { dismissOffsetY.snapTo(next) }
+                                } else if (totalDy < 0f) {
+                                    // Upward scroll — let ScrollState handle it naturally
+                                    aborted = true
+                                }
+                            }
+                        } else {
+                            change.consume()
+                            val next = (dismissOffsetY.value + delta.y).coerceAtLeast(0f)
+                            overlayScope.launch { dismissOffsetY.snapTo(next) }
+                        }
+                    }
+
+                    if (draggingDismiss) {
+                        val vy = velocityTracker.calculateVelocity().y
+                        if (dismissOffsetY.value > dismissThresholdPx || vy > 900f) {
+                            overlayScope.launch {
+                                dismissOffsetY.animateTo(
+                                    targetValue = size.height.toFloat().coerceAtLeast(900f),
+                                    animationSpec = tween(180)
+                                )
+                                latestOnMinimize()
+                                dismissOffsetY.snapTo(0f)
+                            }
+                        } else {
+                            overlayScope.launch {
+                                dismissOffsetY.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -443,7 +525,7 @@ private fun SpotifyNowPlayingScreen(
                             fadeOut(tween(140))
                     } else if (initialState == PlayerSubView.QUEUE) {
                         fadeIn(tween(180)) togetherWith
-                            (slideOutVertically(tween(220)) { -it / 3 } + fadeOut(tween(180)))
+                            (slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180)))
                     } else {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(180))
                     }
@@ -485,7 +567,8 @@ private fun SpotifyNowPlayingScreen(
                             onToggleShuffle = onToggleShuffle,
                             onCycleRepeatMode = onCycleRepeatMode,
                             onToggleBookmark = onToggleBookmark,
-                            onDownloadClick = onDownloadClick
+                            onDownloadClick = onDownloadClick,
+                            scrollState = nowPlayingScrollState
                         )
                     }
 

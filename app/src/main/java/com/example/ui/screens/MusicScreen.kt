@@ -131,6 +131,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
+import com.example.data.local.HomeShelfItemEntity
 import com.example.data.model.FormatType
 import com.example.data.model.StreamMetadata
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
@@ -210,6 +211,10 @@ fun MusicScreen(
     onDownloadSongs: (List<SongItem>) -> Unit = {},
     onSaveCollectionAsPlaylist: (String, List<SongItem>) -> Unit = { _, _ -> },
     recentHistory: List<HistoryEntity> = emptyList(),
+    quickPicksShelf: List<HomeShelfItemEntity> = emptyList(),
+    communityShelf: List<HomeShelfItemEntity> = emptyList(),
+    similarShelf: List<HomeShelfItemEntity> = emptyList(),
+    onPlayHomeShelfItem: (HomeShelfItemEntity, List<HomeShelfItemEntity>) -> Unit = { _, _ -> },
     accountInfo: YtAccountInfo? = null,
     onPlayHistory: (HistoryEntity, List<HistoryEntity>) -> Unit = { _, _ -> },
     onOpenSettings: (() -> Unit)? = null,
@@ -331,6 +336,10 @@ fun MusicScreen(
             else -> MusicHomeView(
                 state = musicState,
                 recentHistory = recentHistory,
+                quickPicksShelf = quickPicksShelf,
+                communityShelf = communityShelf,
+                similarShelf = similarShelf,
+                onPlayHomeShelfItem = onPlayHomeShelfItem,
                 accountInfo = accountInfo,
                 bottomContentPadding = bottomContentPadding,
                 onRefresh = {
@@ -416,6 +425,10 @@ fun MusicScreen(
 private fun MusicHomeView(
     state: MusicUiState,
     recentHistory: List<HistoryEntity>,
+    quickPicksShelf: List<HomeShelfItemEntity>,
+    communityShelf: List<HomeShelfItemEntity>,
+    similarShelf: List<HomeShelfItemEntity>,
+    onPlayHomeShelfItem: (HomeShelfItemEntity, List<HomeShelfItemEntity>) -> Unit,
     accountInfo: YtAccountInfo?,
     bottomContentPadding: PaddingValues,
     onRefresh: () -> Unit,
@@ -786,15 +799,18 @@ private fun MusicHomeView(
                 }
 
                 else -> {
+                    val hasLocalShelves = state.selectedChipParams == null && (
+                        quickPicksShelf.isNotEmpty() || communityShelf.isNotEmpty() || similarShelf.isNotEmpty()
+                        )
                     when {
-                        state.isLoadingHome && state.sections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                        state.isLoadingHome && state.sections.isEmpty() && !hasLocalShelves -> Column(modifier = Modifier.fillMaxSize()) {
                             scrollableHeader()
                             MusicHomeSkeleton(
                                 topPadding = 8.dp,
                                 bottomPadding = bottomContentPadding.calculateBottomPadding() + 20.dp
                             )
                         }
-                        !state.homeError.isNullOrBlank() && state.sections.isEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
+                        !state.homeError.isNullOrBlank() && state.sections.isEmpty() && !hasLocalShelves -> Column(modifier = Modifier.fillMaxSize()) {
                             scrollableHeader()
                             CenteredError(state.homeError, onRefresh)
                         }
@@ -955,8 +971,50 @@ private fun MusicHomeView(
                                     }
                                 }
                             }
+                            if (state.selectedChipParams == null && quickPicksShelf.isNotEmpty()) {
+                                item(key = "room_shelf_quick_picks") {
+                                    RoomHomeQuickPicksShelf(
+                                        items = quickPicksShelf,
+                                        onPlayItem = { item -> onPlayHomeShelfItem(item, quickPicksShelf) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            if (state.selectedChipParams == null && communityShelf.isNotEmpty()) {
+                                item(key = "room_shelf_from_community") {
+                                    RoomHomeCarouselShelf(
+                                        title = "From the community",
+                                        items = communityShelf,
+                                        onPlayItem = { item -> onPlayHomeShelfItem(item, communityShelf) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            if (state.selectedChipParams == null && similarShelf.isNotEmpty()) {
+                                item(key = "room_shelf_similar") {
+                                    RoomHomeCarouselShelf(
+                                        title = "Similar to what you like",
+                                        items = similarShelf,
+                                        onPlayItem = { item -> onPlayHomeShelfItem(item, similarShelf) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                            val visibleRemoteSections = if (state.selectedChipParams != null) {
+                                state.sections
+                            } else {
+                                state.sections.filterNot { section ->
+                                    val t = section.title.orEmpty()
+                                    (quickPicksShelf.isNotEmpty() && t.contains("Quick picks", ignoreCase = true)) ||
+                                        (communityShelf.isNotEmpty() && t.contains("community", ignoreCase = true)) ||
+                                        (similarShelf.isNotEmpty() && (
+                                            t.contains("Similar", ignoreCase = true) ||
+                                                t.contains("Recommended", ignoreCase = true)
+                                            ))
+                                }
+                            }
                             itemsIndexed(
-                                items = state.sections,
+                                items = visibleRemoteSections,
                                 key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
                             ) { _, section ->
                                 MusicSectionBlock(
@@ -3934,3 +3992,184 @@ private fun CenteredError(message: String, onRetry: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun RoomHomeQuickPicksShelf(
+    items: List<HomeShelfItemEntity>,
+    onPlayItem: (HomeShelfItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp)
+    ) {
+        Text(
+            text = "Quick picks",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            items.forEachIndexed { idx, item ->
+                val isActive = nowPlaying.matches(id = item.videoId)
+                val rowBg = if (isActive) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .clip(musicGroupedRowShape(idx, items.size))
+                        .background(rowBg)
+                        .clickable { onPlayItem(item) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("home_quick_pick_${item.videoId}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MusicArtwork(
+                            url = item.thumbnailUrl.takeIf { it.isNotBlank() },
+                            contentDescription = stringResource(R.string.cd_audio_art),
+                            targetSize = 192,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ThreeBarWaveAnimation(
+                                    isPlaying = nowPlaying.isPlaying,
+                                    color = Color.White,
+                                    maxHeight = 16.dp
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = item.artist.ifBlank { "YouTube Music" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomHomeCarouselShelf(
+    title: String,
+    items: List<HomeShelfItemEntity>,
+    onPlayItem: (HomeShelfItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val nowPlaying = LocalNowPlayingTrackState.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(
+                items = items,
+                key = { "${title}_${it.videoId}" }
+            ) { item ->
+                val isActive = nowPlaying.matches(id = item.videoId)
+                Column(
+                    modifier = Modifier
+                        .width(142.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onPlayItem(item) }
+                        .testTag("home_shelf_${item.shelfKey}_${item.videoId}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(142.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MusicArtwork(
+                            url = item.thumbnailUrl.takeIf { it.isNotBlank() },
+                            contentDescription = item.title,
+                            targetSize = 360,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.42f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ThreeBarWaveAnimation(
+                                    isPlaying = nowPlaying.isPlaying,
+                                    color = Color.White,
+                                    maxHeight = 20.dp
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.artist.isNotBlank()) {
+                        Text(
+                            text = item.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

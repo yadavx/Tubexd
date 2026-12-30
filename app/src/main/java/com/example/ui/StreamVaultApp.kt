@@ -146,6 +146,9 @@ fun StreamVaultApp(
     val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val quickPicksShelf by viewModel.quickPicksShelf.collectAsStateWithLifecycle()
+    val communityShelf by viewModel.communityShelf.collectAsStateWithLifecycle()
+    val similarShelf by viewModel.similarShelf.collectAsStateWithLifecycle()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -405,6 +408,10 @@ fun StreamVaultApp(
                             AppDestination.HOME -> MusicScreen(
                                 musicState = uiState.musicState,
                                 recentHistory = history,
+                                quickPicksShelf = quickPicksShelf,
+                                communityShelf = communityShelf,
+                                similarShelf = similarShelf,
+                                onPlayHomeShelfItem = viewModel::playHomeShelfItem,
                                 accountInfo = accountInfo,
                                 bottomContentPadding = bottomPad,
                                 onRefreshHome = { viewModel.loadMusicHome(forceRefresh = true) },

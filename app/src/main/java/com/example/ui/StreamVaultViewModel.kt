@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import com.example.MyApp
 import com.example.data.local.DownloadEntity
 import com.example.data.local.HistoryEntity
+import com.example.data.local.HomeShelfItemEntity
 import com.example.data.local.MusicHomeCache
 import com.example.data.local.UserPlaylist
 import com.example.data.local.UserPlaylistsStore
@@ -213,6 +214,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     private val app = application as MyApp
     private val repository = app.mediaRepository
+    private val homeSyncRepository = app.homeSyncRepository
     private val ytMusicRepository = app.ytMusicRepository
     private val userPlaylistsStore = UserPlaylistsStore(application)
     private val equalizerController = EqualizerController(application)
@@ -223,6 +225,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
     private var sleepTimerJob: Job? = null
     private var videoModeJob: Job? = null
+    private var resolveStreamJob: Job? = null
+    private var activePlayRequestId: Long = 0L
     private var cachedVideoStreams: Pair<String, NewPipeRepository.VideoModeStreams>? = null
     private var isCollectionQueueActive: Boolean = false
     private val _sleepTimerRemainingSec = MutableStateFlow<Long?>(null)
@@ -262,6 +266,24 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     )
 
     val bookmarks: StateFlow<List<HistoryEntity>> = repository.bookmarksFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val quickPicksShelf: StateFlow<List<HomeShelfItemEntity>> = homeSyncRepository.quickPicksFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val communityShelf: StateFlow<List<HomeShelfItemEntity>> = homeSyncRepository.communityFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val similarShelf: StateFlow<List<HomeShelfItemEntity>> = homeSyncRepository.similarFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -520,6 +542,9 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
 
                 if (homePage != null) {
                     musicHomeContinuation = homePage.continuation
+                }
+                if (!homeSections.isNullOrEmpty()) {
+                    viewModelScope.launch { homeSyncRepository.syncHomeFromSections(homeSections) }
                 }
 
                 _uiState.update { state ->
@@ -1304,33 +1329,44 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         startPositionMs: Long = 0L,
         queue: List<StreamMetadata>? = null,
         preferAudio: Boolean = false,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        explicitQueueIndex: Int? = null
     ) {
         val normalized = FormatUtils.normalizeUrl(url)
+        val requestId = ++activePlayRequestId
+        resolveStreamJob?.cancel()
+        resolveStreamJob = null
+
         if (!forceRefresh) {
             http403RetriedUrls.remove(normalized)
         }
-        val previewItem = preview ?: StreamMetadata(
+        val previewItem = (preview ?: StreamMetadata(
             id = normalized.hashCode().toString(),
             sourceUrl = normalized,
             title = "Resolving stream...",
             uploader = "Tubexd",
             isAudioOnly = preferAudio
-        )
+        )).copy(sourceUrl = normalized)
         val resolvedQueue = when {
             !queue.isNullOrEmpty() -> queue
             else -> listOf(previewItem)
         }
-        val resolvedIndex = resolvedQueue.indexOfFirst {
-            it.sourceUrl == normalized || it.id == previewItem.id
-        }.let { if (it >= 0) it else 0 }
+        val nextVideoId = YtMusicRepository.extractVideoId(normalized.ifBlank { previewItem.id })
+        val resolvedIndex = explicitQueueIndex?.takeIf { it in resolvedQueue.indices }
+            ?: resolvedQueue.indexOfFirst { entry ->
+                val entryNorm = FormatUtils.normalizeUrl(entry.sourceUrl)
+                entry.sourceUrl == normalized ||
+                    entryNorm == normalized ||
+                    entry.id == previewItem.id ||
+                    (nextVideoId.isNotBlank() &&
+                        YtMusicRepository.extractVideoId(entryNorm.ifBlank { entry.id }) == nextVideoId)
+            }.let { if (it >= 0) it else 0 }
 
         // 0ms instant start when next track URL was already preloaded in memory cache
         val cachedUrl = if (!forceRefresh && preview != null) {
             repository.getCachedStreamUrl(normalized, preferAudio)
         } else null
 
-        val nextVideoId = YtMusicRepository.extractVideoId(normalized.ifBlank { previewItem.id })
         if (nextVideoId.isNotBlank() && _uiState.value.musicState.lyricsVideoId != nextVideoId) {
             resetLyricsForTrack(nextVideoId)
         }
@@ -1346,8 +1382,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     isResolvingStream = false,
                     searchError = null,
                     activeMedia = instantMedia,
-                    playbackQueue = resolvedQueue.map { entry ->
-                        if (entry.sourceUrl == normalized) instantMedia else entry
+                    playbackQueue = resolvedQueue.mapIndexed { idx, entry ->
+                        if (idx == resolvedIndex) instantMedia else entry
                     },
                     currentQueueIndex = resolvedIndex,
                     isPlayerExpanded = true
@@ -1387,11 +1423,19 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             }
-            viewModelScope.launch { repository.recordWatchHistory(instantMedia) }
+            viewModelScope.launch {
+                repository.recordWatchHistory(instantMedia)
+                homeSyncRepository.recordPlay(
+                    videoId = instantMedia.id,
+                    title = instantMedia.title,
+                    artist = instantMedia.uploader,
+                    thumbnailUrl = instantMedia.thumbnailUrl
+                )
+            }
             return
         }
 
-        viewModelScope.launch {
+        resolveStreamJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isResolvingStream = true,
@@ -1407,8 +1451,10 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 preferAudio = preferAudio,
                 forceRefresh = forceRefresh
             )
+            if (requestId != activePlayRequestId) return@launch
             result.fold(
                 onSuccess = { data ->
+                    if (requestId != activePlayRequestId) return@fold
                     val resolvedInfo = data.metadata
                     val streamUrl = data.streamUrl ?: resolvedInfo?.directPlayUrl
                     val baseInfo = resolvedInfo ?: previewItem.copy(
@@ -1416,6 +1462,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                         isAudioOnly = previewItem.isAudioOnly || preferAudio
                     )
                     val mergedInfo = baseInfo.copy(
+                        sourceUrl = normalized,
                         directPlayUrl = streamUrl,
                         uploaderAvatarUrl = baseInfo.uploaderAvatarUrl ?: previewItem.uploaderAvatarUrl,
                         uploaderUrl = baseInfo.uploaderUrl ?: previewItem.uploaderUrl,
@@ -1432,11 +1479,13 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                         _events.emit("No direct playable stream URL found — try another track.")
                     } else {
                         _uiState.update { current ->
-                            if (current.activeMedia?.sourceUrl != normalized) {
+                            if (requestId != activePlayRequestId) {
                                 return@update current
                             }
-                            var updatedQueue = current.playbackQueue.map { entry ->
-                                if (entry.sourceUrl == normalized) mergedInfo else entry
+                            var updatedQueue = current.playbackQueue.mapIndexed { idx, entry ->
+                                if (idx == current.currentQueueIndex ||
+                                    FormatUtils.normalizeUrl(entry.sourceUrl) == normalized
+                                ) mergedInfo else entry
                             }
                             // Immediately enrich queue with real NewPipe related songs when starting a single song
                             if (current.autoPlayNext && updatedQueue.size <= 1 && newPipeRelated.isNotEmpty()) {
@@ -1450,7 +1499,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 isPlayerExpanded = true
                             )
                         }
-                        if (!isCollectionQueueActive && newPipeRelated.isNotEmpty() && _uiState.value.activeMedia?.sourceUrl == normalized) {
+                        if (!isCollectionQueueActive && newPipeRelated.isNotEmpty() && requestId == activePlayRequestId) {
                             updateMusic { ms ->
                                 if (ms.radioQueue.isEmpty() || ms.radioQueue.firstOrNull()?.id != newPipeRelated.firstOrNull()?.id) {
                                     ms.copy(
@@ -1460,7 +1509,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 } else ms
                             }
                         }
-                        if (_uiState.value.activeMedia?.sourceUrl == normalized) {
+                        if (requestId == activePlayRequestId) {
                             playerController.playRemoteUrl(streamUrl, startPositionMs)
                             val st = _uiState.value
                             preloadNextTrackInQueue(
@@ -1500,10 +1549,9 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 },
                 onFailure = { error ->
+                    if (requestId != activePlayRequestId) return@fold
                     _uiState.update { current ->
-                        if (current.activeMedia?.sourceUrl == normalized) {
-                            current.copy(isResolvingStream = false)
-                        } else current
+                        current.copy(isResolvingStream = false)
                     }
                     _events.emit(error.message ?: "Failed to resolve stream URL.")
                 }
@@ -1515,19 +1563,21 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         item: StreamMetadata,
         startPositionMs: Long = 0L,
         queue: List<StreamMetadata>? = null,
-        preferAudio: Boolean = true
+        preferAudio: Boolean = true,
+        explicitQueueIndex: Int? = null
     ) {
         val audioItem = item.copy(isAudioOnly = true)
         val audioQueue = queue?.map { it.copy(isAudioOnly = true) }
         if (!audioItem.localFilePath.isNullOrBlank()) {
-            playOfflineMetadata(audioItem, startPositionMs, audioQueue)
+            playOfflineMetadata(audioItem, startPositionMs, audioQueue, explicitQueueIndex)
         } else {
             playFromUrl(
                 url = audioItem.sourceUrl,
                 preview = audioItem,
                 startPositionMs = startPositionMs,
                 queue = audioQueue,
-                preferAudio = true
+                preferAudio = true,
+                explicitQueueIndex = explicitQueueIndex
             )
         }
     }
@@ -1536,7 +1586,13 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val queue = _uiState.value.playbackQueue
         if (index !in queue.indices) return
         val next = queue[index]
-        playMetadata(item = next, startPositionMs = 0L, queue = queue, preferAudio = true)
+        playMetadata(
+            item = next,
+            startPositionMs = 0L,
+            queue = queue,
+            preferAudio = true,
+            explicitQueueIndex = index
+        )
     }
 
     fun playNextInQueue() {
@@ -1781,8 +1837,12 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
     private fun playOfflineMetadata(
         item: StreamMetadata,
         startPositionMs: Long = 0L,
-        queue: List<StreamMetadata>? = null
+        queue: List<StreamMetadata>? = null,
+        explicitQueueIndex: Int? = null
     ) {
+        ++activePlayRequestId
+        resolveStreamJob?.cancel()
+        resolveStreamJob = null
         val path = item.localFilePath ?: return
         val started = if (path.startsWith(MEDIA3_DOWNLOAD_URI_PREFIX)) {
             val downloadId = path.removePrefix(MEDIA3_DOWNLOAD_URI_PREFIX)
@@ -1804,7 +1864,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
             resetLyricsForTrack(item.id)
             resetVideoModeForNewTrack(item.sourceUrl)
             val resolvedQueue = queue?.takeIf { it.isNotEmpty() } ?: listOf(item)
-            val resolvedIndex = resolvedQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+            val resolvedIndex = explicitQueueIndex?.takeIf { it in resolvedQueue.indices }
+                ?: resolvedQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
             _uiState.update {
                 it.copy(
                     activeMedia = item,
@@ -2294,6 +2355,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 val nextChips = if (page.chips.isNotEmpty()) page.chips else _uiState.value.musicState.chips
                 if (params == null && filteredSections.isNotEmpty()) {
                     MusicHomeCache.save(getApplication(), nextChips, filteredSections)
+                    viewModelScope.launch { homeSyncRepository.syncHomeFromSections(filteredSections) }
                 }
                 updateMusic { current ->
                     current.copy(
@@ -2953,6 +3015,45 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(currentDestination = AppDestination.HOME, isSearchScreenOpen = false, channelOverlay = null) }
         loadMusicHome()
         openMusicBrowseLink(link)
+    }
+
+    fun playHomeShelfItem(item: HomeShelfItemEntity, shelfItems: List<HomeShelfItemEntity>) {
+        val queue = shelfItems.map { entry ->
+            StreamMetadata(
+                id = entry.videoId,
+                sourceUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
+                title = entry.title.ifBlank { "Untitled Song" },
+                uploader = entry.artist.ifBlank { "YouTube Music" },
+                thumbnailUrl = entry.thumbnailUrl.takeIf { it.isNotBlank() },
+                isAudioOnly = true
+            )
+        }
+        val selected = StreamMetadata(
+            id = item.videoId,
+            sourceUrl = "https://www.youtube.com/watch?v=${item.videoId}",
+            title = item.title.ifBlank { "Untitled Song" },
+            uploader = item.artist.ifBlank { "YouTube Music" },
+            thumbnailUrl = item.thumbnailUrl.takeIf { it.isNotBlank() },
+            isAudioOnly = true
+        )
+        viewModelScope.launch {
+            homeSyncRepository.recordPlay(
+                videoId = item.videoId,
+                title = item.title,
+                artist = item.artist,
+                thumbnailUrl = item.thumbnailUrl
+            )
+        }
+        val hasQueue = queue.size > 1
+        isCollectionQueueActive = hasQueue
+        _uiState.update {
+            it.copy(
+                queueSourceLabel = if (hasQueue) "Playing from Home" else "Playing from Radio",
+                isPlayerExpanded = true,
+                isCollectionQueueActive = hasQueue
+            )
+        }
+        playMetadata(selected, startPositionMs = 0L, queue = if (hasQueue) queue else listOf(selected), preferAudio = true)
     }
 
     fun playMusicSong(song: SongItem, queue: List<SongItem> = emptyList(), startRadioIfSingle: Boolean = false) {
