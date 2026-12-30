@@ -32,6 +32,8 @@
     <string name="cd_refresh">Refresh</string>
     <string name="cd_shuffle">Shuffle songs</string>
     <string name="cd_more_options">More options</string>
+    <string name="cd_see_all">See all</string>
+    <string name="cd_play_track">Play track</string>
     <string name="download_channel_name">Music downloads</string>
     <string name="download_channel_description">Shows progress for offline song downloads</string>
 </resources>

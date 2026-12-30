@@ -959,7 +959,7 @@ private fun MusicHomeView(
                                 items = state.sections,
                                 key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
                             ) { _, section ->
-                                MusicSectionBlock(
+                                YtMusicHomeShelfBlock(
                                     section = section,
                                     onItemClick = onItemClick,
                                     onSongMore = onSongMore,
