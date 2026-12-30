@@ -38,8 +38,8 @@ class PreferencesRepository(private val context: Context) {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
             }.getOrDefault(ThemeMode.SYSTEM),
             playerStyle = runCatching {
-                PlayerStyle.valueOf(prefs[Keys.PLAYER_STYLE] ?: PlayerStyle.EXPRESSIVE.name)
-            }.getOrDefault(PlayerStyle.EXPRESSIVE),
+                PlayerStyle.valueOf(prefs[Keys.PLAYER_STYLE] ?: PlayerStyle.MINIMAL.name)
+            }.getOrDefault(PlayerStyle.MINIMAL),
             defaultVideoQuality = runCatching {
                 VideoQualityPreset.valueOf(prefs[Keys.VIDEO_QUALITY] ?: VideoQualityPreset.HD_720.name)
             }.getOrDefault(VideoQualityPreset.HD_720),

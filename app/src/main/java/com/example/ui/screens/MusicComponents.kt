@@ -172,31 +172,48 @@ fun MusicArtwork(
     }
 }
 
+/**
+ * Material 3 Expressive / Pixel-style grouped list item shape:
+ * large outer rounding on the first and last items, tight inner rounding between neighbors.
+ */
+fun musicGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 5.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
+}
+
 @Composable
 fun MusicSongRow(
     song: SongItem,
     trackNumber: Int? = null,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    grouped: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val nowPlaying = LocalNowPlayingTrackState.current
     val isActive = nowPlaying.matches(id = song.id)
-    val rowBg = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-    } else {
-        Color.Transparent
+    val rowBg = when {
+        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        grouped -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> Color.Transparent
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isActive) 6.dp else 0.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = if (grouped) 14.dp else if (isActive) 6.dp else 0.dp)
+            .clip(shape)
             .background(rowBg)
             .clickable(onClick = onClick)
             .padding(
-                start = if (isActive) 10.dp else 14.dp,
-                end = if (isActive) 2.dp else 4.dp,
+                start = if (grouped) 12.dp else if (isActive) 10.dp else 14.dp,
+                end = if (grouped) 4.dp else if (isActive) 2.dp else 4.dp,
                 top = 8.dp,
                 bottom = 8.dp
             )
@@ -329,25 +346,27 @@ fun MusicChartSongRow(
     rank: Int,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    grouped: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val nowPlaying = LocalNowPlayingTrackState.current
     val isActive = nowPlaying.matches(id = song.id)
-    val rowBg = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-    } else {
-        Color.Transparent
+    val rowBg = when {
+        isActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        grouped -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> Color.Transparent
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isActive) 6.dp else 0.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = if (grouped) 14.dp else if (isActive) 6.dp else 0.dp)
+            .clip(shape)
             .background(rowBg)
             .clickable(onClick = onClick)
             .padding(
-                start = if (isActive) 10.dp else 14.dp,
-                end = if (isActive) 2.dp else 4.dp,
+                start = if (grouped) 12.dp else if (isActive) 10.dp else 14.dp,
+                end = if (grouped) 4.dp else if (isActive) 2.dp else 4.dp,
                 top = 7.dp,
                 bottom = 7.dp
             )
@@ -588,13 +607,18 @@ fun MusicSectionBlock(
             }
 
             showRankNumbers && allSongs -> {
-                songs.take(10).forEachIndexed { idx, song ->
-                    MusicChartSongRow(
-                        song = song,
-                        rank = idx + 1,
-                        onClick = { onItemClick(song, songs) },
-                        onMoreClick = { onSongMore(song) }
-                    )
+                val visibleSongs = songs.take(10)
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    visibleSongs.forEachIndexed { idx, song ->
+                        MusicChartSongRow(
+                            song = song,
+                            rank = idx + 1,
+                            shape = musicGroupedRowShape(idx, visibleSongs.size),
+                            grouped = true,
+                            onClick = { onItemClick(song, songs) },
+                            onMoreClick = { onSongMore(song) }
+                        )
+                    }
                 }
             }
 
@@ -607,12 +631,17 @@ fun MusicSectionBlock(
             }
 
             allSongs -> {
-                songs.take(8).forEach { song ->
-                    MusicSongRow(
-                        song = song,
-                        onClick = { onItemClick(song, songs) },
-                        onMoreClick = { onSongMore(song) }
-                    )
+                val visibleSongs = songs.take(8)
+                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                    visibleSongs.forEachIndexed { idx, song ->
+                        MusicSongRow(
+                            song = song,
+                            shape = musicGroupedRowShape(idx, visibleSongs.size),
+                            grouped = true,
+                            onClick = { onItemClick(song, songs) },
+                            onMoreClick = { onSongMore(song) }
+                        )
+                    }
                 }
             }
 
@@ -644,16 +673,24 @@ fun MusicQuickPicksColumnShelf(
 ) {
     val columns = remember(songs) { songs.chunked(4) }
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         itemsIndexed(columns, key = { idx, _ -> "qp_col_$idx" }) { _, columnSongs ->
-            Column(modifier = Modifier.width(324.dp)) {
-                columnSongs.forEach { song ->
+            Column(
+                modifier = Modifier.width(316.dp),
+                verticalArrangement = Arrangement.spacedBy(2.5.dp)
+            ) {
+                columnSongs.forEachIndexed { idx, song ->
                     MusicSongRow(
                         song = song,
+                        shape = musicGroupedRowShape(idx, columnSongs.size),
+                        grouped = false,
                         onClick = { onSongClick(song) },
-                        onMoreClick = { onSongMore(song) }
+                        onMoreClick = { onSongMore(song) },
+                        modifier = Modifier
+                            .clip(musicGroupedRowShape(idx, columnSongs.size))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     )
                 }
             }
@@ -829,11 +866,15 @@ fun MusicShelfCard(
 fun MusicGenericRow(
     item: YTItem,
     onClick: () -> Unit,
-    onSongMore: ((SongItem) -> Unit)? = null
+    onSongMore: ((SongItem) -> Unit)? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    grouped: Boolean = false
 ) {
     when (item) {
         is SongItem -> MusicSongRow(
             song = item,
+            shape = shape,
+            grouped = grouped,
             onClick = onClick,
             onMoreClick = { onSongMore?.invoke(item) }
         )
@@ -844,6 +885,8 @@ fun MusicGenericRow(
             thumbnail = item.thumbnail,
             isArtist = false,
             fallbackIcon = Icons.Rounded.Album,
+            shape = shape,
+            grouped = grouped,
             onClick = onClick
         )
 
@@ -853,6 +896,8 @@ fun MusicGenericRow(
             thumbnail = item.thumbnail,
             isArtist = false,
             fallbackIcon = Icons.Rounded.QueueMusic,
+            shape = shape,
+            grouped = grouped,
             onClick = onClick
         )
 
@@ -862,6 +907,8 @@ fun MusicGenericRow(
             thumbnail = item.thumbnail,
             isArtist = true,
             fallbackIcon = Icons.Rounded.Person,
+            shape = shape,
+            grouped = grouped,
             onClick = onClick
         )
 
@@ -871,6 +918,8 @@ fun MusicGenericRow(
             thumbnail = item.thumbnail,
             isArtist = false,
             fallbackIcon = Icons.Rounded.MusicNote,
+            shape = shape,
+            grouped = grouped,
             onClick = onClick
         )
     }
@@ -883,13 +932,21 @@ private fun MusicEntityRow(
     thumbnail: String?,
     isArtist: Boolean,
     fallbackIcon: ImageVector,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    grouped: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = if (grouped) 14.dp else 0.dp)
+            .clip(shape)
+            .background(if (grouped) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(
+                horizontal = if (grouped) 12.dp else 14.dp,
+                vertical = 9.dp
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MusicArtwork(

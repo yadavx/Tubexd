@@ -205,6 +205,7 @@ data class StreamVaultUiState(
     val exploreError: String? = null,
     val playbackMode: PlaybackMode = PlaybackMode.SONG,
     val isLoadingVideoMode: Boolean = false,
+    val isCollectionQueueActive: Boolean = false,
     val musicState: MusicUiState = MusicUiState()
 )
 
@@ -1161,11 +1162,13 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val idx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
         val target = ordered[idx].copy(isAudioOnly = true)
         isCollectionQueueActive = true
+        updateMusic { it.copy(radioQueue = emptyList(), radioError = null) }
         _uiState.update {
             it.copy(
                 queueSourceLabel = "Playing from ${playlist.name}",
                 isPlayerExpanded = true,
-                isShuffleEnabled = shuffle
+                isShuffleEnabled = shuffle,
+                isCollectionQueueActive = true
             )
         }
         playMetadata(target, startPositionMs = 0L, queue = ordered.map { it.copy(isAudioOnly = true) }, preferAudio = true)
@@ -1447,7 +1450,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                                 isPlayerExpanded = true
                             )
                         }
-                        if (newPipeRelated.isNotEmpty() && _uiState.value.activeMedia?.sourceUrl == normalized) {
+                        if (!isCollectionQueueActive && newPipeRelated.isNotEmpty() && _uiState.value.activeMedia?.sourceUrl == normalized) {
                             updateMusic { ms ->
                                 if (ms.radioQueue.isEmpty() || ms.radioQueue.firstOrNull()?.id != newPipeRelated.firstOrNull()?.id) {
                                     ms.copy(
@@ -2958,10 +2961,14 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         val metaQueue = if (hasCollectionQueue) queue.map { it.toStreamMetadata().copy(isAudioOnly = true) } else listOf(meta)
         val shouldFillRadio = _uiState.value.autoPlayNext && (startRadioIfSingle || !hasCollectionQueue)
         isCollectionQueueActive = hasCollectionQueue
+        if (hasCollectionQueue) {
+            updateMusic { it.copy(radioQueue = emptyList(), radioError = null) }
+        }
         _uiState.update {
             it.copy(
                 queueSourceLabel = if (hasCollectionQueue) "Playing from Collection" else "Playing from Radio",
-                isPlayerExpanded = true
+                isPlayerExpanded = true,
+                isCollectionQueueActive = hasCollectionQueue
             )
         }
         playMetadata(meta, startPositionMs = 0L, queue = metaQueue, preferAudio = true)
@@ -2983,7 +2990,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update {
             it.copy(
                 queueSourceLabel = "Playing from Radio",
-                isPlayerExpanded = true
+                isPlayerExpanded = true,
+                isCollectionQueueActive = false
             )
         }
         playMetadata(meta, startPositionMs = 0L, queue = listOf(meta), preferAudio = true)
@@ -3026,7 +3034,8 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                     updatedQueue = state.playbackQueue + fresh
                     state.copy(
                         playbackQueue = updatedQueue,
-                        queueSourceLabel = "Playing similar songs"
+                        queueSourceLabel = "Playing similar songs",
+                        isCollectionQueueActive = false
                     )
                 }
                 if (startIndex in updatedQueue.indices) {
@@ -3040,7 +3049,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
         isCollectionQueueActive = false
         val audioItem = item.copy(isAudioOnly = true)
         val seedId = YtMusicRepository.extractVideoId(audioItem.sourceUrl.ifBlank { audioItem.id })
-        _uiState.update { it.copy(queueSourceLabel = "Playing from Radio") }
+        _uiState.update { it.copy(queueSourceLabel = "Playing from Radio", isCollectionQueueActive = false) }
         playMetadata(audioItem, startPositionMs = 0L, queue = listOf(audioItem), preferAudio = true)
         if (seedId.isNotBlank()) {
             loadRadioAndLyrics(

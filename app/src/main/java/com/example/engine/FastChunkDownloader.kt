@@ -34,15 +34,15 @@ import okhttp3.Request
 object FastChunkDownloader {
 
     private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
-    const val DEFAULT_THREADS = 12
-    const val DEFAULT_CHUNK_SIZE_BYTES = 768L * 1024L // 768 KB default for ultra parallelism
-    const val READ_BUFFER_SIZE_BYTES = 256 * 1024 // 256 KB read/write buffer
-    private const val MAX_CHUNK_RETRIES = 2
-    private const val PROGRESS_EMIT_INTERVAL_MS = 100L
+    const val DEFAULT_THREADS = 4
+    const val DEFAULT_CHUNK_SIZE_BYTES = 768L * 1024L // 768 KB default
+    const val READ_BUFFER_SIZE_BYTES = 128 * 1024 // 128 KB read/write buffer
+    private const val MAX_CHUNK_RETRIES = 3
+    private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 
     private val highSpeedDispatcher = Dispatcher().apply {
-        maxRequests = 96
-        maxRequestsPerHost = 24
+        maxRequests = 48
+        maxRequestsPerHost = 12
     }
 
     // Shared OkHttpClient tuned for ultra-fast multi-range download throughput
@@ -174,7 +174,7 @@ object FastChunkDownloader {
                     }
                 }.awaitAll()
             }
-            true
+            downloaded.get() >= totalBytes && outFile.length() == totalBytes
         } catch (_: Exception) {
             false
         } finally {
@@ -246,11 +246,13 @@ object FastChunkDownloader {
             .url(url)
             .header("Range", "bytes=$start-$end")
             .header("User-Agent", DEFAULT_USER_AGENT)
+            .header("Referer", "https://www.youtube.com/")
             .header("Connection", "keep-alive")
             .header("Accept-Encoding", "identity")
         if (!cookie.isNullOrBlank()) {
             reqBuilder.header("Cookie", cookie)
         }
+        val expectedBytes = (end - start + 1L).coerceAtLeast(0L)
         val call = client.newCall(reqBuilder.build())
         trackedCalls?.add(call)
         try {
@@ -259,6 +261,7 @@ object FastChunkDownloader {
                     error("Chunk failed: HTTP ${res.code}")
                 }
                 val body = res.body ?: error("Empty body")
+                var chunkTotal = 0L
                 RandomAccessFile(outFile, "rw").use { raf ->
                     raf.seek(start)
                     val buffer = ByteArray(READ_BUFFER_SIZE_BYTES)
@@ -266,9 +269,13 @@ object FastChunkDownloader {
                         var read: Int
                         while (input.read(buffer).also { read = it } != -1) {
                             raf.write(buffer, 0, read)
+                            chunkTotal += read.toLong()
                             onBytes(read.toLong())
                         }
                     }
+                }
+                if (expectedBytes > 0L && chunkTotal != expectedBytes) {
+                    error("Incomplete chunk: got $chunkTotal of $expectedBytes bytes")
                 }
             }
         } finally {

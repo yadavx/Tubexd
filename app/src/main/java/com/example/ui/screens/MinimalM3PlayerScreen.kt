@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -32,24 +30,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -64,31 +64,30 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.data.model.RepeatMode
 import com.example.data.model.StreamMetadata
-import androidx.media3.exoplayer.ExoPlayer
 import com.example.player.PlayerPlaybackState
+import com.example.ui.components.DirectSongDownloadButton
 import com.example.ui.components.PlaybackMode
 import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.CoverPalette
 import com.example.util.FormatUtils
 
 /**
- * Minimal Material 3 Expressive Now Playing layout featuring centered header,
- * large rounded square cover art, high-contrast circle/squircle action pills,
- * thick capsule seek bar with vertical bar thumb, horizontal pill transport controls,
- * and outlined bottom utility dock.
+ * Clean Now Playing layout with centered header, rounded square cover art,
+ * joined Download + Favorite pill, thick rounded linear seek bar,
+ * large circular Prev/Next with wide Play/Pause pill, and 7-item segmented utility dock.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -99,6 +98,7 @@ internal fun MinimalM3NowPlayingContent(
     playbackState: PlayerPlaybackState,
     isResolvingStream: Boolean,
     isBookmarked: Boolean,
+    isShuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     palette: CoverPalette,
     sleepTimerRemainingSec: Long?,
@@ -107,6 +107,7 @@ internal fun MinimalM3NowPlayingContent(
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onMinimize: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenMore: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -115,40 +116,41 @@ internal fun MinimalM3NowPlayingContent(
     onPlayNext: () -> Unit,
     onPlayPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onToggleBookmark: () -> Unit,
     onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val bgColor = palette.background
     val inkColor = palette.onBackground
-    val mutedInk = inkColor.copy(alpha = 0.68f)
+    val mutedInk = inkColor.copy(alpha = 0.65f)
+    val tonalSurface = inkColor.copy(alpha = 0.08f)
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
 
     val artScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0.96f,
+        targetValue = if (playbackState.isPlaying) 1f else 0.97f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
         ),
-        label = "minimal_m3_art_scale"
+        label = "now_playing_art_scale"
     )
 
     val playCorner by animateDpAsState(
-        targetValue = if (playbackState.isPlaying) 36.dp else 26.dp,
+        targetValue = if (playbackState.isPlaying) 24.dp else 32.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "minimal_m3_play_corner"
+        label = "now_playing_play_corner"
     )
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Centered header ("Now Playing" + song title), tap to minimize
@@ -157,14 +159,14 @@ internal fun MinimalM3NowPlayingContent(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .clickable(onClick = onMinimize)
-                .padding(top = 12.dp, bottom = 10.dp)
+                .padding(top = 10.dp, bottom = 10.dp)
                 .testTag("minimal_player_header"),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "Now Playing",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = inkColor,
                 textAlign = TextAlign.Center
             )
@@ -180,14 +182,14 @@ internal fun MinimalM3NowPlayingContent(
             )
         }
 
-        // YT Music-style Song / Video switcher + large rounded square cover artwork
+        // Large rounded-square artwork with Song / Video switcher support
         SongVideoPlayerArea(
             exoPlayer = exoPlayer,
             mode = playbackMode,
             isLoadingVideo = isLoadingVideoMode,
             showModeSwitcher = media.localFilePath.isNullOrBlank(),
             onSelectMode = onSelectPlaybackMode,
-            containerColor = inkColor.copy(alpha = 0.08f),
+            containerColor = tonalSurface,
             selectedColor = inkColor,
             selectedContentColor = bgColor,
             unselectedContentColor = inkColor,
@@ -199,33 +201,48 @@ internal fun MinimalM3NowPlayingContent(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                val artSize = minOf(maxWidth - 4.dp, maxHeight - 12.dp).coerceAtLeast(180.dp)
+                val artSize = minOf(maxWidth, maxHeight - 8.dp).coerceAtLeast(180.dp)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = inkColor.copy(alpha = 0.08f),
-                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    color = tonalSurface,
                     modifier = Modifier
                         .size(artSize)
                         .scale(artScale)
                         .testTag("minimal_player_artwork")
                 ) {
-                    AsyncImage(
-                        model = hdArtworkUrl ?: media.thumbnailUrl,
-                        contentDescription = media.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        AsyncImage(
+                            model = hdArtworkUrl ?: media.thumbnailUrl,
+                            contentDescription = media.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isResolvingStream || playbackState.isBuffering) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.28f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        // Title + Artist + Download (circle) + Share (circle) + Favorite (squircle)
+        // Title + Artist on left; Joined Download + Heart pill on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -254,84 +271,113 @@ internal fun MinimalM3NowPlayingContent(
                 )
             }
 
-            // Share action (solid dark circle)
-            Surface(
-                onClick = { shareTrack(context, media) },
-                shape = CircleShape,
-                color = inkColor,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("minimal_player_share_button")
+            // Joined 2-segment dark action pill: Download | Favorite
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Reply,
-                        contentDescription = "Share song",
-                        tint = bgColor,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer { scaleX = -1f }
-                    )
-                }
-            }
+                val downloadShape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    bottomStart = 24.dp,
+                    topEnd = 6.dp,
+                    bottomEnd = 6.dp
+                )
+                val favoriteShape = RoundedCornerShape(
+                    topStart = 6.dp,
+                    bottomStart = 6.dp,
+                    topEnd = 24.dp,
+                    bottomEnd = 24.dp
+                )
 
-            // Download action right beside Share (only in Minimal style)
-            Surface(
-                onClick = onDownloadClick,
-                shape = CircleShape,
-                color = inkColor,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("minimal_player_download_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "Download song",
-                        tint = bgColor,
-                        modifier = Modifier.size(22.dp)
-                    )
+                Surface(
+                    shape = downloadShape,
+                    color = inkColor,
+                    modifier = Modifier
+                        .size(width = 50.dp, height = 48.dp)
+                        .testTag("minimal_player_download_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (media.localFilePath.isNullOrBlank()) {
+                            DirectSongDownloadButton(
+                                metadata = media.copy(isAudioOnly = true),
+                                idleTint = bgColor,
+                                completedTint = bgColor
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(onClick = onDownloadClick),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Offline file",
+                                    tint = bgColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
                 }
-            }
 
-            // Favorite action (solid dark rounded squircle)
-            val favContainerColor by animateColorAsState(
-                targetValue = if (isBookmarked) palette.primary else inkColor,
-                animationSpec = tween(220),
-                label = "minimal_fav_bg"
-            )
-            val favIconTint by animateColorAsState(
-                targetValue = if (isBookmarked) palette.onPrimary else bgColor,
-                animationSpec = tween(220),
-                label = "minimal_fav_tint"
-            )
-            Surface(
-                onClick = onToggleBookmark,
-                shape = RoundedCornerShape(16.dp),
-                color = favContainerColor,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("minimal_player_favorite_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isBookmarked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isBookmarked) "Remove from liked" else "Add to liked",
-                        tint = favIconTint,
-                        modifier = Modifier.size(22.dp)
-                    )
+                val favContainerColor by animateColorAsState(
+                    targetValue = if (isBookmarked) palette.primary else inkColor,
+                    animationSpec = tween(200),
+                    label = "np_fav_bg"
+                )
+                val favIconTint by animateColorAsState(
+                    targetValue = if (isBookmarked) palette.onPrimary else bgColor,
+                    animationSpec = tween(200),
+                    label = "np_fav_tint"
+                )
+                Surface(
+                    onClick = onToggleBookmark,
+                    shape = favoriteShape,
+                    color = favContainerColor,
+                    modifier = Modifier
+                        .size(width = 50.dp, height = 48.dp)
+                        .testTag("minimal_player_favorite_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isBookmarked) "Remove from liked" else "Add to liked",
+                            tint = favIconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // Thick pill M3 Expressive seek bar + vertical bar thumb + end dot
-        ExpressiveThickPillSeekBar(
-            positionMs = playbackState.currentPositionMs,
-            durationMs = durationMs,
-            fillColor = inkColor,
-            onSeekTo = onSeekTo,
+        // Thick rounded linear progress bar (no floating thumb knob)
+        var isDragging by remember { mutableStateOf(false) }
+        var dragFraction by remember { mutableFloatStateOf(0f) }
+        val actualFraction = (playbackState.currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        val displayFraction = if (isDragging) dragFraction else actualFraction
+        val displayPosMs = if (isDragging) (dragFraction * durationMs).toLong() else playbackState.currentPositionMs
+
+        ThickLinearSeekBar(
+            fraction = displayFraction,
+            activeColor = inkColor,
+            trackColor = inkColor.copy(alpha = 0.12f),
+            onDragStart = { frac ->
+                isDragging = true
+                dragFraction = frac
+            },
+            onDragChange = { frac ->
+                dragFraction = frac
+            },
+            onDragEnd = { frac ->
+                isDragging = false
+                onSeekTo((frac * durationMs).toLong())
+            },
+            onTapSeek = { frac ->
+                onSeekTo((frac * durationMs).toLong())
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("minimal_player_seek_bar")
@@ -344,39 +390,38 @@ internal fun MinimalM3NowPlayingContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = FormatUtils.formatMillis(playbackState.currentPositionMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = mutedInk
+                text = FormatUtils.formatMillis(displayPosMs),
+                style = MaterialTheme.typography.labelLarge,
+                color = inkColor.copy(alpha = 0.85f)
             )
             Text(
                 text = FormatUtils.formatMillis(durationMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = mutedInk
+                style = MaterialTheme.typography.labelLarge,
+                color = inkColor.copy(alpha = 0.85f)
             )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Primary transport controls (Previous pill | Larger Play/Pause pill | Next pill)
+        // Primary transport row: Circle Previous | Wide Rounded Play/Pause Pill | Circle Next
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 onClick = onPlayPrevious,
                 shape = CircleShape,
-                color = inkColor,
+                color = tonalSurface,
                 modifier = Modifier
-                    .width(72.dp)
-                    .height(56.dp)
+                    .size(72.dp)
                     .testTag("minimal_player_prev_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous track",
-                        tint = bgColor,
+                        tint = inkColor,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -387,23 +432,35 @@ internal fun MinimalM3NowPlayingContent(
                 shape = RoundedCornerShape(playCorner),
                 color = inkColor,
                 modifier = Modifier
-                    .width(104.dp)
+                    .weight(1f)
                     .height(72.dp)
                     .testTag("minimal_player_play_pause_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (isResolvingStream) {
                         CircularProgressIndicator(
                             color = bgColor,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(28.dp)
+                            strokeWidth = 2.8.dp,
+                            modifier = Modifier.size(26.dp)
                         )
                     } else {
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
                             tint = bgColor,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (playbackState.isPlaying) "Pause" else "Play",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = bgColor,
+                            maxLines = 1
                         )
                     }
                 }
@@ -412,133 +469,174 @@ internal fun MinimalM3NowPlayingContent(
             Surface(
                 onClick = onPlayNext,
                 shape = CircleShape,
-                color = inkColor,
+                color = tonalSurface,
                 modifier = Modifier
-                    .width(72.dp)
-                    .height(56.dp)
+                    .size(72.dp)
                     .testTag("minimal_player_next_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
-                        tint = bgColor,
+                        tint = inkColor,
                         modifier = Modifier.size(30.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
-        // Bottom utility bar: Queue (circle), Sleep Timer, Lyrics, Repeat (squircles), More (solid circle)
+        // Bottom 7-item segmented utility dock matching screenshot
         val hasSleepTimer = sleepTimerRemainingSec != null && sleepTimerRemainingSec > 0L
         val isRepeatActive = repeatMode != RepeatMode.OFF
+
+        val dockStartShape = RoundedCornerShape(
+            topStart = 24.dp,
+            bottomStart = 24.dp,
+            topEnd = 6.dp,
+            bottomEnd = 6.dp
+        )
+        val dockMidShape = RoundedCornerShape(6.dp)
+        val dockEndShape = RoundedCornerShape(
+            topStart = 6.dp,
+            bottomStart = 6.dp,
+            topEnd = 24.dp,
+            bottomEnd = 24.dp
+        )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MinimalUtilityButton(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Open queue",
-                    shape = CircleShape,
-                    active = false,
-                    inkColor = inkColor,
-                    bgColor = bgColor,
-                    onClick = onOpenQueue,
-                    testTag = "minimal_player_queue_button"
-                )
-                MinimalUtilityButton(
-                    icon = Icons.Rounded.Bedtime,
-                    contentDescription = if (hasSleepTimer) "Sleep timer active" else "Sleep timer",
-                    shape = RoundedCornerShape(14.dp),
-                    active = hasSleepTimer,
-                    inkColor = inkColor,
-                    bgColor = bgColor,
-                    onClick = onOpenSleepTimer,
-                    testTag = "minimal_player_sleep_button"
-                )
-                MinimalUtilityButton(
-                    icon = Icons.Rounded.Lyrics,
-                    contentDescription = "Open lyrics",
-                    shape = RoundedCornerShape(14.dp),
-                    active = false,
-                    inkColor = inkColor,
-                    bgColor = bgColor,
-                    onClick = onOpenLyrics,
-                    testTag = "minimal_player_lyrics_button"
-                )
-                MinimalUtilityButton(
-                    icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = when (repeatMode) {
-                        RepeatMode.OFF -> "Repeat off"
-                        RepeatMode.ALL -> "Repeat all"
-                        RepeatMode.ONE -> "Repeat one"
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    active = isRepeatActive,
-                    inkColor = inkColor,
-                    bgColor = bgColor,
-                    onClick = onCycleRepeatMode,
-                    testTag = "minimal_player_repeat_button"
-                )
-            }
+            SegmentedUtilitySegment(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = "Open queue",
+                shape = dockStartShape,
+                active = false,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onOpenQueue,
+                testTag = "minimal_player_queue_button",
+                modifier = Modifier.weight(1f)
+            )
+            SegmentedUtilitySegment(
+                icon = Icons.Rounded.Timer,
+                contentDescription = if (hasSleepTimer) "Sleep timer active" else "Sleep timer",
+                shape = dockMidShape,
+                active = hasSleepTimer,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onOpenSleepTimer,
+                testTag = "minimal_player_sleep_button",
+                modifier = Modifier.weight(1f)
+            )
+            SegmentedUtilitySegment(
+                icon = Icons.Rounded.GraphicEq,
+                contentDescription = "Open equalizer",
+                shape = dockMidShape,
+                active = false,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onOpenEqualizer,
+                testTag = "minimal_player_eq_button",
+                modifier = Modifier.weight(1f)
+            )
+            SegmentedUtilitySegment(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                contentDescription = "Open lyrics",
+                shape = dockMidShape,
+                active = false,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onOpenLyrics,
+                testTag = "minimal_player_lyrics_button",
+                modifier = Modifier.weight(1f)
+            )
+            SegmentedUtilitySegment(
+                icon = Icons.Rounded.Shuffle,
+                contentDescription = if (isShuffleEnabled) "Shuffle on" else "Shuffle off",
+                shape = dockMidShape,
+                active = isShuffleEnabled,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onToggleShuffle,
+                testTag = "minimal_player_shuffle_button",
+                modifier = Modifier.weight(1f)
+            )
+            SegmentedUtilitySegment(
+                icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                contentDescription = when (repeatMode) {
+                    RepeatMode.OFF -> "Repeat off"
+                    RepeatMode.ALL -> "Repeat all"
+                    RepeatMode.ONE -> "Repeat one"
+                },
+                shape = dockEndShape,
+                active = isRepeatActive,
+                inkColor = inkColor,
+                bgColor = bgColor,
+                onClick = onCycleRepeatMode,
+                testTag = "minimal_player_repeat_button",
+                modifier = Modifier.weight(1f)
+            )
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(3.dp))
 
-            Surface(
-                onClick = onOpenMore,
-                shape = CircleShape,
-                color = inkColor,
+            // Narrow vertical dark pill for More options (keeps >=48dp touch height)
+            Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("minimal_player_more_button")
+                    .minimumInteractiveComponentSize()
+                    .width(24.dp)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(inkColor)
+                    .clickable(onClick = onOpenMore)
+                    .testTag("minimal_player_more_button"),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More options",
-                        tint = bgColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
+                    tint = bgColor,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MinimalUtilityButton(
+private fun SegmentedUtilitySegment(
     icon: ImageVector,
     contentDescription: String,
-    shape: RoundedCornerShape,
+    shape: Shape,
     active: Boolean,
     inkColor: Color,
     bgColor: Color,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     val containerColor by animateColorAsState(
         targetValue = if (active) inkColor else Color.Transparent,
         animationSpec = tween(180),
-        label = "minimal_util_bg"
+        label = "seg_util_bg"
     )
     val contentColor by animateColorAsState(
         targetValue = if (active) bgColor else inkColor,
         animationSpec = tween(180),
-        label = "minimal_util_fg"
+        label = "seg_util_fg"
     )
     Surface(
         onClick = onClick,
         shape = shape,
         color = containerColor,
-        border = if (active) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.22f)),
-        modifier = Modifier
-            .size(48.dp)
+        border = if (active) null else BorderStroke(1.dp, inkColor.copy(alpha = 0.18f)),
+        modifier = modifier
+            .height(48.dp)
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -546,55 +644,52 @@ private fun MinimalUtilityButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
     }
 }
 
-/**
- * Thick M3 Expressive capsule seek bar with vertical bar thumb and trailing end dot.
- */
 @Composable
-private fun ExpressiveThickPillSeekBar(
-    positionMs: Long,
-    durationMs: Long,
-    fillColor: Color,
-    onSeekTo: (Long) -> Unit,
+private fun ThickLinearSeekBar(
+    fraction: Float,
+    activeColor: Color,
+    trackColor: Color,
+    onDragStart: (Float) -> Unit,
+    onDragChange: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+    onTapSeek: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-
-    val actualFraction = (positionMs.toFloat() / durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-    val displayFraction = if (isDragging) dragFraction else actualFraction
+    var latestDragFraction by remember { mutableFloatStateOf(fraction) }
 
     Box(
         modifier = modifier
-            .height(48.dp)
-            .pointerInput(durationMs) {
+            .height(36.dp)
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val fraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    onSeekTo((fraction * durationMs).toLong())
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onTapSeek(frac)
                 }
             }
-            .pointerInput(durationMs) {
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        isDragging = true
-                        dragFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        latestDragFraction = frac
+                        onDragStart(frac)
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        dragFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        latestDragFraction = frac
+                        onDragChange(frac)
                     },
                     onDragEnd = {
-                        val target = (dragFraction * durationMs).toLong()
-                        isDragging = false
-                        onSeekTo(target)
+                        onDragEnd(latestDragFraction)
                     },
                     onDragCancel = {
-                        isDragging = false
+                        onDragEnd(latestDragFraction)
                     }
                 )
             },
@@ -603,79 +698,24 @@ private fun ExpressiveThickPillSeekBar(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(10.dp)
         ) {
-            val cy = size.height / 2f
-            val barHeight = 16.dp.toPx()
-            val barCorner = barHeight / 2f
-            val thumbWidth = 4.dp.toPx()
-            val thumbHeight = 36.dp.toPx()
-            val gap = 7.dp.toPx()
-            val dotRadius = 2.5.dp.toPx()
-
-            val minThumbX = thumbWidth / 2f
-            val maxThumbX = size.width - thumbWidth / 2f
-            val thumbX = (displayFraction * size.width).coerceIn(minThumbX, maxThumbX)
-
-            // Active thick capsule bar (with clean gap before thumb)
-            val activeEnd = (thumbX - thumbWidth / 2f - gap).coerceAtLeast(0f)
-            if (activeEnd > 2f) {
-                drawRoundRect(
-                    color = fillColor,
-                    topLeft = Offset(0f, cy - barHeight / 2f),
-                    size = Size(activeEnd, barHeight),
-                    cornerRadius = CornerRadius(barCorner, barCorner)
-                )
-            }
-
-            // Subtle inactive guide line + end dot on the right
-            val inactiveStart = (thumbX + thumbWidth / 2f + gap).coerceAtMost(size.width)
-            val dotX = size.width - dotRadius - 2.dp.toPx()
-            if (inactiveStart < dotX - dotRadius * 2f) {
-                drawRoundRect(
-                    color = fillColor.copy(alpha = 0.08f),
-                    topLeft = Offset(inactiveStart, cy - 2.dp.toPx()),
-                    size = Size((dotX - inactiveStart - dotRadius * 2f).coerceAtLeast(0f), 4.dp.toPx()),
-                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                )
-            }
-            if (thumbX < dotX - dotRadius * 2f) {
-                drawCircle(
-                    color = fillColor,
-                    radius = dotRadius,
-                    center = Offset(dotX, cy)
-                )
-            }
-
-            // Vertical rounded bar thumb
+            val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(
-                color = fillColor,
-                topLeft = Offset(thumbX - thumbWidth / 2f, cy - thumbHeight / 2f),
-                size = Size(thumbWidth, thumbHeight),
-                cornerRadius = CornerRadius(thumbWidth / 2f, thumbWidth / 2f)
+                color = trackColor,
+                topLeft = Offset.Zero,
+                size = size,
+                cornerRadius = radius
             )
+            val fillWidth = (size.width * fraction.coerceIn(0f, 1f))
+            if (fillWidth > 1f) {
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset.Zero,
+                    size = Size(fillWidth, size.height),
+                    cornerRadius = radius
+                )
+            }
         }
-    }
-}
-
-private fun shareTrack(context: Context, media: StreamMetadata) {
-    val shareUrl = media.sourceUrl.takeIf { it.isNotBlank() }
-        ?: "https://music.youtube.com/watch?v=${media.id}"
-    val shareText = buildString {
-        append(media.title)
-        if (media.uploader.isNotBlank()) {
-            append(" — ")
-            append(media.uploader)
-        }
-        append("\n")
-        append(shareUrl)
-    }
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, media.title)
-        putExtra(Intent.EXTRA_TEXT, shareText)
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, "Share song"))
     }
 }

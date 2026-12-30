@@ -388,7 +388,13 @@ object MusicDownloadManagerHolder {
     }
 
     fun removeDownload(context: Context, id: String) {
-        getDownloadManager(context)
+        if (id.isBlank()) return
+        val manager = getDownloadManager(context)
+        val existsInIndex = runCatching {
+            manager.downloadIndex.getDownload(id) != null
+        }.getOrDefault(false)
+        val existsInActive = manager.currentDownloads.any { it.request.id == id }
+        if (!existsInIndex && !existsInActive) return
         DownloadService.sendRemoveDownload(
             context.applicationContext,
             MusicDownloadService::class.java,

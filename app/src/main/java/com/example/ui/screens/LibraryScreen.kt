@@ -103,8 +103,8 @@ import com.example.ui.theme.BrandFontFamily
 import com.example.util.FormatUtils
 
 private fun libraryGroupedShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 26.dp
-    val inner = 8.dp
+    val outer = 22.dp
+    val inner = 5.dp
     return when {
         count <= 1 -> RoundedCornerShape(outer)
         index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
@@ -995,42 +995,8 @@ private fun UserPlaylistDetailView(
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             item(key = "playlist_header") {
-                val bgColor = MaterialTheme.colorScheme.background
                 val cover = playlist.coverUrl
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    if (!cover.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(340.dp)
-                                .align(Alignment.TopCenter)
-                        ) {
-                            AsyncImage(
-                                model = cover,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .blur(
-                                        radius = 36.dp,
-                                        edgeTreatment = BlurredEdgeTreatment.Rectangle
-                                    )
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0.0f to bgColor.copy(alpha = 0.25f),
-                                            0.50f to bgColor.copy(alpha = 0.45f),
-                                            0.80f to bgColor.copy(alpha = 0.85f),
-                                            1.0f to bgColor
-                                        )
-                                    )
-                            )
-                        }
-                    }
-
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

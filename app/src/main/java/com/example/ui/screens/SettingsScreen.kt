@@ -122,7 +122,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private val GroupOuterRadius = 24.dp
-private val GroupInnerRadius = 12.dp
+private val GroupInnerRadius = 5.dp
 
 private fun expressiveGroupShape(index: Int, count: Int): RoundedCornerShape {
     if (count <= 1) return RoundedCornerShape(GroupOuterRadius)
@@ -496,7 +496,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item(key = "sub_theme_card") {
-                        ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
+                        ExpressiveSettingsItem(shape = expressiveGroupShape(0, 1)) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -551,65 +551,6 @@ fun SettingsScreen(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Text(
                                                     text = mode.label,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "sub_player_style_card") {
-                        ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "Now Playing Style",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Choose Expressive, Minimal, or Classic player",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val styles = com.example.data.model.PlayerStyle.entries
-                                    styles.forEachIndexed { idx, style ->
-                                        val selected = preferences.playerStyle == style
-                                        val segShape = when (idx) {
-                                            0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
-                                            styles.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
-                                            else -> RoundedCornerShape(8.dp)
-                                        }
-                                        Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .clip(if (selected) CircleShape else segShape)
-                                                .clickable { onSelectPlayerStyle(style) }
-                                                .testTag("player_style_chip_${style.name.lowercase()}"),
-                                            shape = if (selected) CircleShape else segShape,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = style.label,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                     color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1018,9 +959,9 @@ fun SettingsScreen(
                                 }
                                 Text(
                                     text = "Settings",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                    style = MaterialTheme.typography.headlineMedium.copy(
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = (-0.3).sp
+                                        letterSpacing = (-0.4).sp
                                     ),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.weight(1f)
@@ -1168,10 +1109,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 2. Appearance (Theme + Now Playing Style + Liquid Glass inline)
+                        // 2. Appearance (Theme + Liquid Glass inline)
                         item(key = "direct_appearance") {
                             ExpressiveSettingsGroup(label = "Appearance") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1237,75 +1178,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            ExpressiveIconBadge(
-                                                icon = Icons.Rounded.Tune,
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Now Playing Style",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = "Choose player screen layout",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            val styles = com.example.data.model.PlayerStyle.entries
-                                            styles.forEachIndexed { idx, style ->
-                                                val selected = preferences.playerStyle == style
-                                                val segShape = when (idx) {
-                                                    0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
-                                                    styles.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
-                                                    else -> RoundedCornerShape(8.dp)
-                                                }
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(48.dp)
-                                                        .clip(if (selected) CircleShape else segShape)
-                                                        .clickable { onSelectPlayerStyle(style) }
-                                                        .testTag("player_style_chip_${style.name.lowercase()}"),
-                                                    shape = if (selected) CircleShape else segShape,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Text(
-                                                            text = style.label,
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.BlurOn,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1468,8 +1341,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.FastForward,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1481,8 +1353,7 @@ fun SettingsScreen(
                                         testTag = "settings_skip_silence_switch"
                                     )
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.AutoMode,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1511,8 +1382,7 @@ fun SettingsScreen(
                                         onClick = onOpenDownloads
                                     )
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.Image,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1608,8 +1478,7 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1666,8 +1535,7 @@ fun SettingsScreen(
                                         onClick = { activeSubPage = SettingsSubPage.ABOUT }
                                     )
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.Verified,
                                         badgeColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1701,8 +1569,7 @@ fun SettingsScreen(
                                         }
                                     )
                                 }
-                                SettingsCardDivider()
-                                ExpressiveSettingsItem(shape = RoundedCornerShape(0.dp)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
                                     CompactActionRow(
                                         icon = Icons.Rounded.AccountCircle,
                                         badgeColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1938,25 +1805,22 @@ private fun ExpressiveSettingsGroup(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(
-                letterSpacing = 0.9.sp,
-                fontWeight = FontWeight.SemiBold
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp
             ),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 16.dp)
         )
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.5.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
-            }
+            content()
         }
     }
 }
@@ -1966,7 +1830,13 @@ private fun ExpressiveSettingsItem(
     shape: RoundedCornerShape,
     content: @Composable () -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+    ) {
         content()
     }
 }
@@ -1979,7 +1849,7 @@ private fun ExpressiveIconBadge(
 ) {
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(containerColor),
         contentAlignment = Alignment.Center
@@ -1988,7 +1858,7 @@ private fun ExpressiveIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }

@@ -122,6 +122,8 @@ internal fun StyledQueueScreen(
     isLoadingRelated: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
+    isCollectionQueueActive: Boolean = false,
+    queueSourceLabel: String = "",
     palette: CoverPalette,
     onClose: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -161,16 +163,43 @@ internal fun StyledQueueScreen(
     val existingIds = remember(effectiveQueue) {
         effectiveQueue.map { it.sourceUrl.ifBlank { it.id } }.toHashSet()
     }
-    val extraRadio = remember(relatedQueue, existingIds) {
-        relatedQueue
-            .filter { it.sourceUrl.ifBlank { it.id } !in existingIds }
-            .distinctBy { it.sourceUrl.ifBlank { it.id } }
+    val extraRadio = remember(relatedQueue, existingIds, isCollectionQueueActive) {
+        if (isCollectionQueueActive) {
+            emptyList()
+        } else {
+            relatedQueue
+                .filter { it.sourceUrl.ifBlank { it.id } !in existingIds }
+                .distinctBy { it.sourceUrl.ifBlank { it.id } }
+        }
     }
 
     val displayUpcoming = remember(upcomingFromQueue, extraRadio) {
         (upcomingFromQueue.map { (idx, item) -> QueueRowEntry.InQueue(idx, item) } +
             extraRadio.map { QueueRowEntry.Radio(it) })
             .distinctBy { it.item.sourceUrl.ifBlank { it.item.id } }
+    }
+
+    val totalQueueCount = remember(effectiveQueue, extraRadio) {
+        if (isCollectionQueueActive) effectiveQueue.size
+        else (effectiveQueue.size + extraRadio.size).coerceAtLeast(1)
+    }
+    val totalQueueDurationSec = remember(effectiveQueue, extraRadio, isCollectionQueueActive) {
+        val all = if (isCollectionQueueActive) effectiveQueue else effectiveQueue + extraRadio
+        all.sumOf { parseTrackDurationSec(it) }
+    }
+    val upcomingDurationSec = remember(displayUpcoming) {
+        displayUpcoming.sumOf { parseTrackDurationSec(it.item) }
+    }
+    val currentPositionLabel = if (totalQueueCount > 1) {
+        "${safeCurrentIdx + 1} of $totalQueueCount songs"
+    } else {
+        "1 song"
+    }
+    val totalDurationFormatted = remember(totalQueueDurationSec) {
+        formatQueueTotalTime(totalQueueDurationSec)
+    }
+    val upcomingDurationFormatted = remember(upcomingDurationSec) {
+        formatQueueTotalTime(upcomingDurationSec)
     }
 
     val listState = rememberLazyListState()
@@ -265,22 +294,39 @@ internal fun StyledQueueScreen(
                 )
             }
 
-            // Header: "Queue" + Lock + More
+            // Header: "Queue" + live song count & total queue duration (M3) + Lock + More
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Queue",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = onBgColor,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Queue",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = onBgColor,
+                        maxLines = 1
+                    )
+                    val metaLine = buildString {
+                        append(currentPositionLabel)
+                        if (totalDurationFormatted.isNotBlank()) {
+                            append(" • ")
+                            append(totalDurationFormatted)
+                        }
+                    }
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = mutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("queue_summary_meta")
+                    )
+                }
                 IconButton(
                     onClick = { isQueueLocked = !isQueueLocked },
                     modifier = Modifier.testTag("queue_lock_button")
@@ -414,23 +460,28 @@ internal fun StyledQueueScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Currently Playing Highlighted Card (circular artwork + live status + heart + more)
+            // Currently Playing Highlighted M3 Expressive Card
             item(
                 key = "queue_now_playing_${activeTrack.sourceUrl.ifBlank { activeTrack.id }}",
                 contentType = "queue_active"
             ) {
+                val trackDurSec = remember(activeTrack) { parseTrackDurationSec(activeTrack) }
+                val trackDurLabel = remember(trackDurSec, activeTrack.durationLabel) {
+                    activeTrack.durationLabel?.takeIf { it.isNotBlank() }
+                        ?: if (trackDurSec > 0L) FormatUtils.formatDuration(trackDurSec) else ""
+                }
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = palette.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 4.dp)
+                        .padding(bottom = 6.dp)
                         .testTag("queue_active_card")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val activeArtworkReq = remember(activeTrack.thumbnailUrl, context) {
@@ -446,7 +497,7 @@ internal fun StyledQueueScreen(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(palette.surfaceContainerHigh)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -459,25 +510,36 @@ internal fun StyledQueueScreen(
                                     imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                     contentDescription = null,
                                     tint = palette.onPrimaryContainer,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (isPlaying) "Playing" else "Paused",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.onPrimaryContainer
+                                    text = if (isPlaying) "NOW PLAYING" else "PAUSED",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 0.6.sp
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.onPrimaryContainer.copy(alpha = 0.85f)
                                 )
                             }
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = activeTrack.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.onPrimaryContainer,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("queue_playing_song_title")
                             )
+                            val subText = buildString {
+                                append(activeTrack.uploader.ifBlank { "Unknown artist" })
+                                if (trackDurLabel.isNotBlank()) {
+                                    append(" • ")
+                                    append(trackDurLabel)
+                                }
+                            }
                             Text(
-                                text = activeTrack.uploader,
+                                text = subText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.onPrimaryContainer.copy(alpha = 0.78f),
                                 maxLines = 1,
@@ -503,6 +565,47 @@ internal fun StyledQueueScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            if (displayUpcoming.isNotEmpty()) {
+                item(key = "queue_up_next_header", contentType = "queue_section") {
+                    val upcomingMeta = buildString {
+                        append(if (displayUpcoming.size == 1) "1 song" else "${displayUpcoming.size} songs")
+                        if (upcomingDurationFormatted.isNotBlank()) {
+                            append(" • ")
+                            append(upcomingDurationFormatted)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (queueSourceLabel.isNotBlank() && isCollectionQueueActive) {
+                                "Up next • ${queueSourceLabel.removePrefix("Playing from ")}"
+                            } else {
+                                "Up next"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onBgColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = upcomingMeta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedInk,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("queue_up_next_meta")
+                        )
                     }
                 }
             }
@@ -1159,5 +1262,30 @@ private fun LyricsVolumeBar(
                 cornerRadius = CornerRadius(h / 2f, h / 2f)
             )
         }
+    }
+}
+
+private fun parseTrackDurationSec(track: StreamMetadata): Long {
+    if (track.durationSec > 0L) return track.durationSec
+    val label = track.durationLabel?.trim().orEmpty()
+    if (label.isEmpty() || !label.contains(':')) return 0L
+    val parts = label.split(':').mapNotNull { it.trim().toLongOrNull() }
+    return when (parts.size) {
+        2 -> (parts[0] * 60L) + parts[1]
+        3 -> (parts[0] * 3600L) + (parts[1] * 60L) + parts[2]
+        else -> 0L
+    }
+}
+
+private fun formatQueueTotalTime(totalSeconds: Long): String {
+    if (totalSeconds <= 0L) return ""
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return when {
+        hours > 0L && minutes > 0L -> "$hours hr $minutes min"
+        hours > 0L -> "$hours hr"
+        minutes > 0L -> "$minutes min"
+        else -> "$seconds sec"
     }
 }

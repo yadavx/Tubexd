@@ -690,7 +690,11 @@ private fun SlimMediaRow(
                     .clip(FlatArtworkShape),
                 contentAlignment = Alignment.Center
             ) {
-                FlatThumb(thumbnailUrl = thumbnailUrl, isAudio = isAudio)
+                FlatThumb(
+                    thumbnailUrl = thumbnailUrl,
+                    localFilePath = filePath,
+                    isAudio = isAudio
+                )
                 if (isActive) {
                     Box(
                         modifier = Modifier
@@ -775,7 +779,11 @@ private fun SlimFailedDownloadRow(
                 .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlatThumb(thumbnailUrl = entity.thumbnailUrl, isAudio = isAudio)
+            FlatThumb(
+                thumbnailUrl = entity.thumbnailUrl,
+                localFilePath = entity.filePath,
+                isAudio = isAudio
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -824,9 +832,47 @@ private fun SlimFailedDownloadRow(
 @Composable
 private fun FlatThumb(
     thumbnailUrl: String?,
+    localFilePath: String? = null,
     isAudio: Boolean
 ) {
-    val hdUrl = thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+    val companionArt = remember(localFilePath) {
+        com.example.engine.DirectMediaDownloader.findCompanionArtwork(localFilePath)
+    }
+    val localThumbFile = remember(thumbnailUrl) {
+        if (!thumbnailUrl.isNullOrBlank() && !thumbnailUrl.startsWith("http", ignoreCase = true)) {
+            java.io.File(thumbnailUrl.removePrefix("file://")).takeIf { it.exists() && it.length() > 0L }
+        } else {
+            null
+        }
+    }
+    val remoteUrl = remember(thumbnailUrl) {
+        if (!thumbnailUrl.isNullOrBlank() && thumbnailUrl.startsWith("http", ignoreCase = true)) {
+            thumbnailUrl.toHdArtworkUrl(targetSize = 256)
+        } else {
+            null
+        }
+    }
+    var embeddedBytes by remember(localFilePath, companionArt, localThumbFile, remoteUrl) {
+        mutableStateOf<ByteArray?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(localFilePath, companionArt, localThumbFile, remoteUrl) {
+        if (companionArt == null && localThumbFile == null && remoteUrl.isNullOrBlank() && !localFilePath.isNullOrBlank()) {
+            embeddedBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(localFilePath)
+                        retriever.embeddedPicture
+                    } finally {
+                        retriever.release()
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    val model: Any? = companionArt ?: localThumbFile ?: embeddedBytes ?: remoteUrl
+
     Box(
         modifier = Modifier
             .size(46.dp)
@@ -834,9 +880,9 @@ private fun FlatThumb(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
-        if (!hdUrl.isNullOrBlank()) {
+        if (model != null) {
             AsyncImage(
-                model = hdUrl,
+                model = model,
                 contentDescription = stringResource(R.string.cd_video_thumbnail),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

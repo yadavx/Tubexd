@@ -100,6 +100,9 @@ interface DownloadDao {
         statusLine: String
     )
 
+    @Query("UPDATE downloads SET thumbnailUrl = :thumbnailUrl WHERE processId = :processId")
+    suspend fun updateThumbnail(processId: String, thumbnailUrl: String)
+
     @Query("DELETE FROM downloads WHERE processId = :processId")
     suspend fun deleteById(processId: String)
 

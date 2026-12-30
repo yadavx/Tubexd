@@ -49,6 +49,7 @@ class MediaRepository(
     private val preferencesRepository: PreferencesRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val audioDownloadSemaphore = kotlinx.coroutines.sync.Semaphore(3)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val progressPollers = ConcurrentHashMap<String, Job>()
 
@@ -483,34 +484,45 @@ class MediaRepository(
                 if (isAudio) {
                     val videoId = YtMusicRepository.extractVideoId(config.metadata.sourceUrl)
                         .ifBlank { config.metadata.id }
-                    downloader.downloadM4aWithNewPipeTracked(
-                        videoId = videoId,
-                        fileName = config.metadata.title,
-                        processId = processId,
-                        audioQuality = config.audioQuality,
-                        onProgress = onProgress
-                    ).fold(
-                        onSuccess = { file ->
-                            downloadDao.markCompleted(
-                                processId = processId,
-                                filePath = file.absolutePath,
-                                fileSizeBytes = file.length()
-                            )
-                            downloadDao.getById(processId)?.let { completed ->
-                                DownloadNotificationTracker.postCompletedNow(appContext, completed)
+                    audioDownloadSemaphore.acquire()
+                    try {
+                        downloader.downloadM4aWithNewPipeTracked(
+                            videoId = videoId,
+                            fileName = config.metadata.title,
+                            processId = processId,
+                            audioQuality = config.audioQuality,
+                            thumbnailUrl = config.metadata.thumbnailUrl,
+                            onThumbnailResolved = { resolvedThumb ->
+                                scope.launch {
+                                    downloadDao.updateThumbnail(processId, resolvedThumb)
+                                }
+                            },
+                            onProgress = onProgress
+                        ).fold(
+                            onSuccess = { file ->
+                                downloadDao.markCompleted(
+                                    processId = processId,
+                                    filePath = file.absolutePath,
+                                    fileSizeBytes = file.length()
+                                )
+                                downloadDao.getById(processId)?.let { completed ->
+                                    DownloadNotificationTracker.postCompletedNow(appContext, completed)
+                                }
+                            },
+                            onFailure = { error ->
+                                val existing = downloadDao.getById(processId)
+                                if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
+                                downloadDao.markEnded(
+                                    processId = processId,
+                                    status = DownloadStatus.FAILED.name,
+                                    errorMessage = error.message ?: "Download failed",
+                                    statusLine = "Failed"
+                                )
                             }
-                        },
-                        onFailure = { error ->
-                            val existing = downloadDao.getById(processId)
-                            if (existing?.status == DownloadStatus.CANCELLED.name) return@fold
-                            downloadDao.markEnded(
-                                processId = processId,
-                                status = DownloadStatus.FAILED.name,
-                                errorMessage = error.message ?: "Download failed",
-                                statusLine = "Failed"
-                            )
-                        }
-                    )
+                        )
+                    } finally {
+                        audioDownloadSemaphore.release()
+                    }
                 } else {
                     val resolvedPair = newPipeRepository.resolveDownloadStreamUrl(
                         videoUrlOrId = config.metadata.sourceUrl,
@@ -583,7 +595,9 @@ class MediaRepository(
                 statusLine = "Cancelled"
             )
             progressPollers.remove(processId)?.cancel()
-            if (processId.startsWith("audio_")) {
+            if (processId.startsWith("audio_") &&
+                MusicDownloadManagerHolder.getDownload(appContext, processId) != null
+            ) {
                 runCatching { MusicDownloadManagerHolder.removeDownload(appContext, processId) }
             }
             downloader.cancelDownload(processId)

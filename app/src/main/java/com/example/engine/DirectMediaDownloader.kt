@@ -12,6 +12,7 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.File
 import java.io.FileOutputStream
@@ -157,7 +158,8 @@ class DirectMediaDownloader(private val context: Context) {
 
     /**
      * Direct NewPipe M4A download integrated with cancellation, atomic `.part` writes,
-     * reliable app-external Music/downloads storage, MediaScanner indexing, and progress snapshots.
+     * multi-candidate fallback across audio streams, exact byte-length verification,
+     * companion local artwork saving, MediaScanner indexing, and progress snapshots.
      */
     suspend fun downloadM4aWithNewPipeTracked(
         videoId: String,
@@ -165,109 +167,74 @@ class DirectMediaDownloader(private val context: Context) {
         processId: String,
         folderName: String = "downloads",
         audioQuality: AudioQualityPreset = AudioQualityPreset.HIGH,
+        thumbnailUrl: String? = null,
+        onThumbnailResolved: ((String) -> Unit)? = null,
         onProgress: (ProgressSnapshot) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val info = StreamInfo.getInfo(
-                ServiceList.YouTube,
-                "https://www.youtube.com/watch?v=$videoId"
-            )
-            val m4aCandidates = info.audioStreams
-                .filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
-                .ifEmpty { info.audioStreams }
-            val stream = when (audioQuality) {
-                AudioQualityPreset.HIGH -> m4aCandidates.maxByOrNull { it.averageBitrate }
-                AudioQualityPreset.MEDIUM -> m4aCandidates.minByOrNull { kotlin.math.abs(it.averageBitrate - 128) }
-                AudioQualityPreset.LOW -> m4aCandidates.minByOrNull { it.averageBitrate }
-            } ?: throw IllegalStateException("No downloadable audio stream available for this song.")
-
-            val ext = stream.format?.suffix?.lowercase(Locale.US)?.ifBlank { "m4a" } ?: "m4a"
             val dir = getDownloadDirectory(folderName)
             val safeName = sanitizeFileName(fileName).ifBlank { "song_$videoId" }
-            val outFile = uniqueFile(dir, safeName, ext)
-            val tempFile = File(dir, ".${outFile.name}.part")
-
             val cookie = YouTubeAuthStore.getCookies(context)
-            val startTimeMs = System.currentTimeMillis()
-            val lastEmitMs = AtomicLong(0L)
-            val probedTotal = FastChunkDownloader.probeRangeSupport(stream.content, cookie)
+            var lastError: Throwable? = null
+            var resolvedThumb = thumbnailUrl?.takeIf { it.isNotBlank() }
 
-            try {
-                val fastSucceeded = if (probedTotal >= MIN_CHUNKED_FILE_BYTES) {
-                    FastChunkDownloader.downloadFast(
-                        url = stream.content,
-                        outFile = tempFile,
-                        totalBytes = probedTotal,
-                        threads = FastChunkDownloader.DEFAULT_THREADS,
-                        chunkSize = FastChunkDownloader.optimalChunkSize(probedTotal),
-                        cookie = cookie,
-                        processId = processId,
-                        onBytesProgress = { downloadedBytes, totalBytes, _ ->
-                            val now = System.currentTimeMillis()
-                            val prev = lastEmitMs.get()
-                            if (now - prev >= 120L && lastEmitMs.compareAndSet(prev, now)) {
-                                val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
-                                val bytesPerSec = downloadedBytes / elapsedSec
-                                val percent = ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
-                                val eta = if (bytesPerSec > 0.0) {
-                                    ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
-                                } else {
-                                    -1L
-                                }
-                                onProgress(
-                                    ProgressSnapshot(
-                                        progressPercent = percent,
-                                        etaSeconds = eta,
-                                        statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
-                                        speedLabel = formatSpeed(bytesPerSec),
-                                        totalSizeLabel = formatBytes(totalBytes)
-                                    )
-                                )
-                            }
-                        }
+            for (extractAttempt in 0..1) {
+                val info = try {
+                    StreamInfo.getInfo(
+                        ServiceList.YouTube,
+                        "https://www.youtube.com/watch?v=$videoId"
                     )
-                } else {
-                    false
+                } catch (e: Throwable) {
+                    lastError = e
+                    if (extractAttempt == 0) {
+                        kotlinx.coroutines.delay(500L)
+                        continue
+                    } else {
+                        throw e
+                    }
                 }
 
-                if (!fastSucceeded) {
-                    val request = Request.Builder()
-                        .url(stream.content)
-                        .header("User-Agent", USER_AGENT)
-                        .apply {
-                            cookie?.let { header("Cookie", it) }
-                        }
-                        .build()
+                if (resolvedThumb.isNullOrBlank()) {
+                    resolvedThumb = info.thumbnails
+                        .maxByOrNull { it.height }
+                        ?.url
+                        ?.takeIf { it.isNotBlank() }
+                        ?: info.thumbnails.lastOrNull()?.url?.takeIf { it.isNotBlank() }
+                }
+                resolvedThumb?.let { thumb -> onThumbnailResolved?.invoke(thumb) }
 
-                    val call = client.newCall(request)
-                    activeCalls[processId] = call
-                    call.execute().use { response ->
-                        if (!response.isSuccessful) {
-                            throw IllegalStateException("Download failed (HTTP ${response.code})")
-                        }
-                        val body = response.body ?: throw IllegalStateException("Empty response stream")
-                        val totalBytes = body.contentLength()
-                        var downloadedBytes = 0L
+                val candidates = buildOrderedAudioCandidates(info, audioQuality)
+                if (candidates.isEmpty()) {
+                    lastError = IllegalStateException("No downloadable audio stream available for this song.")
+                    continue
+                }
 
-                        body.byteStream().use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                val buffer = ByteArray(FastChunkDownloader.READ_BUFFER_SIZE_BYTES)
-                                var bytesRead: Int
-                                while (input.read(buffer).also { bytesRead = it } != -1) {
-                                    output.write(buffer, 0, bytesRead)
-                                    downloadedBytes += bytesRead
+                for (stream in candidates.take(4)) {
+                    val ext = stream.format?.suffix?.lowercase(Locale.US)?.ifBlank { "m4a" } ?: "m4a"
+                    val outFile = uniqueFile(dir, safeName, ext)
+                    val tempFile = File(dir, ".${outFile.name}.part")
+                    val startTimeMs = System.currentTimeMillis()
+                    val lastEmitMs = AtomicLong(0L)
 
+                    try {
+                        val probedTotal = FastChunkDownloader.probeRangeSupport(stream.content, cookie)
+                        val fastSucceeded = if (probedTotal >= MIN_CHUNKED_FILE_BYTES) {
+                            FastChunkDownloader.downloadFast(
+                                url = stream.content,
+                                outFile = tempFile,
+                                totalBytes = probedTotal,
+                                threads = FastChunkDownloader.DEFAULT_THREADS,
+                                chunkSize = FastChunkDownloader.optimalChunkSize(probedTotal),
+                                cookie = cookie,
+                                processId = processId,
+                                onBytesProgress = { downloadedBytes, totalBytes, _ ->
                                     val now = System.currentTimeMillis()
                                     val prev = lastEmitMs.get()
                                     if (now - prev >= 120L && lastEmitMs.compareAndSet(prev, now)) {
                                         val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
                                         val bytesPerSec = downloadedBytes / elapsedSec
-                                        val percent = if (totalBytes > 0L) {
-                                            ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
-                                        } else {
-                                            0f
-                                        }
-                                        val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
+                                        val percent = ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                        val eta = if (bytesPerSec > 0.0) {
                                             ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
                                         } else {
                                             -1L
@@ -278,44 +245,183 @@ class DirectMediaDownloader(private val context: Context) {
                                                 etaSeconds = eta,
                                                 statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
                                                 speedLabel = formatSpeed(bytesPerSec),
-                                                totalSizeLabel = if (totalBytes > 0L) {
-                                                    formatBytes(totalBytes)
-                                                } else {
-                                                    formatBytes(downloadedBytes)
-                                                }
+                                                totalSizeLabel = formatBytes(totalBytes)
                                             )
                                         )
                                     }
                                 }
-                                output.flush()
+                            )
+                        } else {
+                            false
+                        }
+
+                        if (!fastSucceeded) {
+                            val request = Request.Builder()
+                                .url(stream.content)
+                                .header("User-Agent", USER_AGENT)
+                                .header("Referer", "https://www.youtube.com/")
+                                .apply {
+                                    cookie?.let { header("Cookie", it) }
+                                }
+                                .build()
+
+                            val call = client.newCall(request)
+                            activeCalls[processId] = call
+                            call.execute().use { response ->
+                                if (!response.isSuccessful) {
+                                    throw IllegalStateException("Download failed (HTTP ${response.code})")
+                                }
+                                val body = response.body ?: throw IllegalStateException("Empty response stream")
+                                val totalBytes = body.contentLength()
+                                var downloadedBytes = 0L
+
+                                body.byteStream().use { input ->
+                                    FileOutputStream(tempFile).use { output ->
+                                        val buffer = ByteArray(FastChunkDownloader.READ_BUFFER_SIZE_BYTES)
+                                        var bytesRead: Int
+                                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                                            output.write(buffer, 0, bytesRead)
+                                            downloadedBytes += bytesRead
+
+                                            val now = System.currentTimeMillis()
+                                            val prev = lastEmitMs.get()
+                                            if (now - prev >= 120L && lastEmitMs.compareAndSet(prev, now)) {
+                                                val elapsedSec = ((now - startTimeMs) / 1000.0).coerceAtLeast(0.1)
+                                                val bytesPerSec = downloadedBytes / elapsedSec
+                                                val percent = if (totalBytes > 0L) {
+                                                    ((downloadedBytes * 100f) / totalBytes).coerceIn(0f, 99.5f)
+                                                } else {
+                                                    0f
+                                                }
+                                                val eta = if (totalBytes > 0L && bytesPerSec > 0.0) {
+                                                    ((totalBytes - downloadedBytes) / bytesPerSec).toLong().coerceAtLeast(0L)
+                                                } else {
+                                                    -1L
+                                                }
+                                                onProgress(
+                                                    ProgressSnapshot(
+                                                        progressPercent = percent,
+                                                        etaSeconds = eta,
+                                                        statusLine = "Downloading ${ext.uppercase(Locale.US)}...",
+                                                        speedLabel = formatSpeed(bytesPerSec),
+                                                        totalSizeLabel = if (totalBytes > 0L) {
+                                                            formatBytes(totalBytes)
+                                                        } else {
+                                                            formatBytes(downloadedBytes)
+                                                        }
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        output.flush()
+                                    }
+                                }
+                                if (totalBytes > 0L && downloadedBytes != totalBytes) {
+                                    throw IllegalStateException("Incomplete audio download ($downloadedBytes/$totalBytes)")
+                                }
                             }
                         }
+
+                        if (!tempFile.exists() || tempFile.length() <= 0L) {
+                            throw IllegalStateException("Downloaded file is empty")
+                        }
+                        if (!tempFile.renameTo(outFile)) {
+                            tempFile.copyTo(outFile, overwrite = true)
+                            tempFile.delete()
+                        }
+
+                        // Persist companion local cover art so Downloads always displays artwork offline too
+                        val localArtFile = saveCompanionArtwork(resolvedThumb, outFile, cookie)
+                        if (localArtFile != null) {
+                            onThumbnailResolved?.invoke(localArtFile.absolutePath)
+                        }
+
+                        onProgress(
+                            ProgressSnapshot(
+                                progressPercent = 100f,
+                                etaSeconds = 0L,
+                                statusLine = "Saved (${audioQuality.label})",
+                                speedLabel = "",
+                                totalSizeLabel = formatBytes(outFile.length())
+                            )
+                        )
+                        notifyMediaScanner(outFile)
+                        return@runCatching outFile
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        if (tempFile.exists()) tempFile.delete()
+                        throw e
+                    } catch (t: Throwable) {
+                        if (tempFile.exists()) tempFile.delete()
+                        lastError = t
+                    } finally {
+                        activeCalls.remove(processId)
+                        FastChunkDownloader.cancel(processId)
                     }
                 }
-
-                if (!tempFile.renameTo(outFile)) {
-                    tempFile.copyTo(outFile, overwrite = true)
-                    tempFile.delete()
+                if (extractAttempt == 0) {
+                    kotlinx.coroutines.delay(500L)
                 }
-                onProgress(
-                    ProgressSnapshot(
-                        progressPercent = 100f,
-                        etaSeconds = 0L,
-                        statusLine = "Saved (${audioQuality.label})",
-                        speedLabel = "",
-                        totalSizeLabel = formatBytes(outFile.length())
-                    )
-                )
-                notifyMediaScanner(outFile)
-                outFile
-            } catch (t: Throwable) {
-                if (tempFile.exists()) tempFile.delete()
-                throw t
-            } finally {
-                activeCalls.remove(processId)
-                FastChunkDownloader.cancel(processId)
             }
+            throw (lastError ?: IllegalStateException("Could not download audio stream"))
         }
+    }
+
+    private fun buildOrderedAudioCandidates(
+        info: StreamInfo,
+        audioQuality: AudioQualityPreset
+    ): List<AudioStream> {
+        val all = info.audioStreams.filter { it.content.isNotBlank() }
+        if (all.isEmpty()) return emptyList()
+        val m4a = all.filter { it.format?.suffix.equals("m4a", ignoreCase = true) }
+        val other = all.filterNot { it.format?.suffix.equals("m4a", ignoreCase = true) }
+        val orderedM4a = when (audioQuality) {
+            AudioQualityPreset.HIGH -> m4a.sortedByDescending { it.averageBitrate }
+            AudioQualityPreset.MEDIUM -> m4a.sortedBy { kotlin.math.abs(it.averageBitrate - 128) }
+            AudioQualityPreset.LOW -> m4a.sortedBy { it.averageBitrate }
+        }
+        val orderedOther = when (audioQuality) {
+            AudioQualityPreset.HIGH -> other.sortedByDescending { it.averageBitrate }
+            AudioQualityPreset.MEDIUM -> other.sortedBy { kotlin.math.abs(it.averageBitrate - 128) }
+            AudioQualityPreset.LOW -> other.sortedBy { it.averageBitrate }
+        }
+        return (orderedM4a + orderedOther).distinctBy { it.content }
+    }
+
+    private fun saveCompanionArtwork(
+        thumbnailUrl: String?,
+        audioFile: File,
+        cookie: String?
+    ): File? {
+        if (thumbnailUrl.isNullOrBlank()) return null
+        if (!thumbnailUrl.startsWith("http", ignoreCase = true)) {
+            val existing = File(thumbnailUrl.removePrefix("file://"))
+            return if (existing.exists() && existing.length() > 0L) existing else null
+        }
+        return runCatching {
+            val artDir = File(audioFile.parentFile ?: return null, ARTWORK_CACHE_DIR).apply {
+                if (!exists()) mkdirs()
+            }
+            val artFile = File(artDir, "${audioFile.nameWithoutExtension}.jpg")
+            if (artFile.exists() && artFile.length() > 1024L) return@runCatching artFile
+            val req = Request.Builder()
+                .url(thumbnailUrl)
+                .header("User-Agent", USER_AGENT)
+                .apply {
+                    cookie?.let { header("Cookie", it) }
+                }
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@runCatching null
+                val body = res.body ?: return@runCatching null
+                body.byteStream().use { input ->
+                    FileOutputStream(artFile).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                    }
+                }
+            }
+            if (artFile.exists() && artFile.length() > 0L) artFile else null
+        }.getOrNull()
     }
 
     suspend fun scanMediaDirectory(): List<LocalMediaFile> = withContext(Dispatchers.IO) {
@@ -565,7 +671,16 @@ class DirectMediaDownloader(private val context: Context) {
 
     companion object {
         const val DOWNLOAD_FOLDER_NAME = "Tubexd"
+        const val ARTWORK_CACHE_DIR = ".artwork"
         private const val LEGACY_DOWNLOAD_FOLDER_NAME = "MyYTApp"
         private const val USER_AGENT = DEFAULT_DOWNLOAD_USER_AGENT
+
+        fun findCompanionArtwork(audioFilePath: String?): File? {
+            if (audioFilePath.isNullOrBlank()) return null
+            val audioFile = File(audioFilePath)
+            val parent = audioFile.parentFile ?: return null
+            val artFile = File(File(parent, ARTWORK_CACHE_DIR), "${audioFile.nameWithoutExtension}.jpg")
+            return if (artFile.exists() && artFile.length() > 0L) artFile else null
+        }
     }
 }

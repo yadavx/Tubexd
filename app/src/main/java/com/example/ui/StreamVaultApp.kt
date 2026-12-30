@@ -319,13 +319,21 @@ fun StreamVaultApp(
                         )
                     }
 
+                    val isEdgeToEdgeHero = uiState.currentDestination == AppDestination.HOME && (
+                        ms.isLoadingPlaylist || ms.activePlaylistPage != null || ms.playlistError != null ||
+                            ms.isLoadingAlbum || ms.activeAlbumPage != null || ms.albumError != null ||
+                            ms.isLoadingArtist || ms.activeArtistPage != null || ms.artistError != null
+                        )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxSize()
                             .then(if (liquidGlassEnabled) Modifier.hazeSource(hazeState) else Modifier)
                             .background(MaterialTheme.colorScheme.background)
-                            .padding(top = innerPadding.calculateTopPadding())
+                            .then(
+                                if (isEdgeToEdgeHero) Modifier
+                                else Modifier.padding(top = innerPadding.calculateTopPadding())
+                            )
                             .pointerInput(canSwipeTabs, uiState.currentDestination, uiState.musicState.isSearchOpen) {
                                 if (!canSwipeTabs) return@pointerInput
                                 awaitEachGesture {
@@ -683,7 +691,8 @@ fun StreamVaultApp(
                         allDownloads = downloads,
                         playbackMode = uiState.playbackMode,
                         isLoadingVideoMode = uiState.isLoadingVideoMode,
-                        onSelectPlaybackMode = viewModel::setPlaybackMode
+                        onSelectPlaybackMode = viewModel::setPlaybackMode,
+                        isCollectionQueueActive = uiState.isCollectionQueueActive
                     )
                 }
             }
