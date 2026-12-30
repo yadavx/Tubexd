@@ -563,6 +563,75 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    item(key = "sub_now_playing_layout_card") {
+                        ExpressiveSettingsItem(shape = RoundedCornerShape(GroupOuterRadius)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    ExpressiveIconBadge(
+                                        icon = Icons.Rounded.Image,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Now Playing Layout",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Choose Rounded card or Full Art poster",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val styles = com.example.data.model.PlayerStyle.entries
+                                    styles.forEachIndexed { idx, style ->
+                                        val selected = preferences.playerStyle == style
+                                        val segShape = when (idx) {
+                                            0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                            styles.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                                            else -> RoundedCornerShape(8.dp)
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .clip(if (selected) CircleShape else segShape)
+                                                .clickable { onSelectPlayerStyle(style) }
+                                                .testTag("player_style_chip_${style.name.lowercase()}"),
+                                            shape = if (selected) CircleShape else segShape,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = style.label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1109,10 +1178,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // 2. Appearance (Theme + Liquid Glass inline)
+                        // 2. Appearance (Theme + Now Playing Layout + Liquid Glass inline)
                         item(key = "direct_appearance") {
                             ExpressiveSettingsGroup(label = "Appearance") {
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 2)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(0, 3)) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1178,7 +1247,73 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
-                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 2)) {
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(1, 3)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ExpressiveIconBadge(
+                                                icon = Icons.Rounded.Image,
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Now Playing Layout",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Rounded card or Full Art poster",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val styles = com.example.data.model.PlayerStyle.entries
+                                            styles.forEachIndexed { idx, style ->
+                                                val selected = preferences.playerStyle == style
+                                                val segShape = when (idx) {
+                                                    0 -> RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                                    styles.lastIndex -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                                                    else -> RoundedCornerShape(8.dp)
+                                                }
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .clip(if (selected) CircleShape else segShape)
+                                                        .clickable { onSelectPlayerStyle(style) }
+                                                        .testTag("settings_player_style_${style.name.lowercase()}"),
+                                                    shape = if (selected) CircleShape else segShape,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = style.label,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ExpressiveSettingsItem(shape = expressiveGroupShape(2, 3)) {
                                     CompactSwitchRow(
                                         icon = Icons.Rounded.BlurOn,
                                         badgeColor = MaterialTheme.colorScheme.tertiaryContainer,

@@ -25,7 +25,8 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class PlayerStyle(val label: String) {
-    MINIMAL("Minimal")
+    MINIMAL("Rounded"),
+    FULL_BLEED("Full Art")
 }
 
 enum class RepeatMode {

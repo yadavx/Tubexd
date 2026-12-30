@@ -169,8 +169,10 @@ import com.example.ui.components.EqualizerSheet
 import com.example.ui.components.PlaybackMode
 import com.example.ui.components.SongVideoPlayerArea
 import com.example.ui.theme.DefaultCoverPalette
+import com.example.ui.theme.DefaultNowPlayingGradient
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalCoverPalette
+import com.example.ui.theme.extractNowPlayingGradient
 import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
 
@@ -406,7 +408,18 @@ private fun SpotifyNowPlayingScreen(
 
     val hdArtworkUrl = remember(media.thumbnailUrl) { media.thumbnailUrl.toHdArtworkUrl(targetSize = 1080) }
     val palette = LocalCoverPalette.current ?: DefaultCoverPalette
-    val bgColor = MaterialTheme.colorScheme.background
+    var coverGradient by remember { mutableStateOf(DefaultNowPlayingGradient) }
+    LaunchedEffect(hdArtworkUrl, media.thumbnailUrl) {
+        val url = hdArtworkUrl ?: media.thumbnailUrl
+        if (!url.isNullOrBlank()) {
+            extractNowPlayingGradient(context, url)?.let { coverGradient = it }
+        }
+    }
+    val bgColor = if (activeSubView == PlayerSubView.NONE) {
+        coverGradient.bottomColor
+    } else {
+        MaterialTheme.colorScheme.background
+    }
     val onBgColor = MaterialTheme.colorScheme.onBackground
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
@@ -513,8 +526,6 @@ private fun SpotifyNowPlayingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .widthIn(max = 600.dp)
         ) {
             AnimatedContent(
@@ -546,6 +557,8 @@ private fun SpotifyNowPlayingScreen(
                             repeatMode = repeatMode,
                             palette = palette,
                             sleepTimerRemainingSec = sleepTimerRemainingSec,
+                            playerStyle = playerStyle,
+                            coverGradient = coverGradient,
                             playbackMode = playbackMode,
                             isLoadingVideoMode = isLoadingVideoMode,
                             onSelectPlaybackMode = onSelectPlaybackMode,
@@ -603,7 +616,10 @@ private fun SpotifyNowPlayingScreen(
                             onRemoveQueueItem = onRemoveQueueItem,
                             onLoadMoreRelated = onLoadMoreRelated,
                             onAddToPlaylist = onAddQueueSongToPlaylist,
-                            onOpenMore = onOpenQueueMore
+                            onOpenMore = onOpenQueueMore,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
                         )
                     }
 
@@ -621,7 +637,10 @@ private fun SpotifyNowPlayingScreen(
                             onTogglePlayPause = onTogglePlayPause,
                             onPlayPrevious = onPlayPrevious,
                             onPlayNext = onPlayNext,
-                            onSeekTo = onSeekTo
+                            onSeekTo = onSeekTo,
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
                         )
                     }
                 }

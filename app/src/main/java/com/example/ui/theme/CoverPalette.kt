@@ -436,3 +436,85 @@ fun CoverPalette.toColorScheme(isDark: Boolean = false): ColorScheme = if (isDar
         onError = Color.White
     )
 }
+
+@Immutable
+data class NowPlayingGradient(
+    val topColor: Color,
+    val bottomColor: Color
+)
+
+val DefaultNowPlayingGradient = NowPlayingGradient(
+    topColor = Color(0xFF3E616A),
+    bottomColor = Color(0xFF7D5358)
+)
+
+private val npGradientCache = object : LinkedHashMap<String, NowPlayingGradient>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, NowPlayingGradient>?): Boolean {
+        return size > 32
+    }
+}
+
+suspend fun extractNowPlayingGradient(
+    context: Context,
+    imageUrl: String
+): NowPlayingGradient? = withContext(Dispatchers.IO) {
+    synchronized(npGradientCache) {
+        npGradientCache[imageUrl]?.let { return@withContext it }
+    }
+    runCatching {
+        val request = ImageRequest.Builder(context)
+            .data(imageUrl)
+            .allowHardware(false)
+            .size(64, 64)
+            .build()
+        val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
+        val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return@runCatching null
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val splitTop = (h * 0.42f).toInt().coerceAtLeast(1)
+        val splitBottom = (h * 0.55f).toInt().coerceIn(0, h - 1)
+
+        fun avgRegion(yStart: Int, yEnd: Int): Int {
+            var sr = 0L
+            var sg = 0L
+            var sb = 0L
+            var c = 0
+            for (y in yStart until yEnd step 2) {
+                val off = y * w
+                for (x in 0 until w step 2) {
+                    val p = pixels[off + x]
+                    sr += android.graphics.Color.red(p)
+                    sg += android.graphics.Color.green(p)
+                    sb += android.graphics.Color.blue(p)
+                    c++
+                }
+            }
+            if (c == 0) return android.graphics.Color.rgb(62, 97, 106)
+            return android.graphics.Color.rgb((sr / c).toInt(), (sg / c).toInt(), (sb / c).toInt())
+        }
+
+        fun tuneColor(raw: Int, maxVal: Float, minVal: Float, maxSat: Float): Color {
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(raw, hsv)
+            hsv[1] = hsv[1].coerceIn(0.14f, maxSat)
+            hsv[2] = hsv[2].coerceIn(minVal, maxVal)
+            return Color(android.graphics.Color.HSVToColor(hsv))
+        }
+
+        val topRaw = avgRegion(0, splitTop)
+        val bottomRaw = avgRegion(splitBottom, h)
+        val gradient = NowPlayingGradient(
+            topColor = tuneColor(topRaw, maxVal = 0.52f, minVal = 0.24f, maxSat = 0.52f),
+            bottomColor = tuneColor(bottomRaw, maxVal = 0.42f, minVal = 0.16f, maxSat = 0.56f)
+        )
+        synchronized(npGradientCache) {
+            npGradientCache[imageUrl] = gradient
+        }
+        gradient
+    }.getOrNull()
+}
+

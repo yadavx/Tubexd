@@ -4,15 +4,12 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
-import androidx.room.ForeignKey
-import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.Transaction
 import com.example.data.model.DownloadStatus
 import com.example.data.model.FormatType
 import kotlinx.coroutines.flow.Flow
@@ -140,98 +137,17 @@ interface HistoryDao {
     suspend fun clearUnbookmarkedHistory()
 }
 
-@Entity(tableName = "home_shelves")
-data class HomeShelfEntity(
-    @PrimaryKey val shelfKey: String,
-    val title: String,
-    val sortOrder: Int,
-    val updatedAt: Long = System.currentTimeMillis()
-)
-
-@Entity(
-    tableName = "home_shelf_items",
-    primaryKeys = ["shelfKey", "videoId"],
-    foreignKeys = [
-        ForeignKey(
-            entity = HomeShelfEntity::class,
-            parentColumns = ["shelfKey"],
-            childColumns = ["shelfKey"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
-    indices = [Index("shelfKey")]
-)
-data class HomeShelfItemEntity(
-    val shelfKey: String,
-    val videoId: String,
-    val title: String,
-    val artist: String,
-    val thumbnailUrl: String,
-    val position: Int
-)
-
-@Entity(tableName = "play_history")
-data class PlayHistoryEntity(
-    @PrimaryKey val videoId: String,
-    val title: String,
-    val artist: String,
-    val thumbnailUrl: String,
-    val playCount: Int = 1,
-    val lastPlayedAt: Long = System.currentTimeMillis()
-)
-
-@Dao
-interface HomeDao {
-    @Query("SELECT * FROM home_shelves ORDER BY sortOrder ASC")
-    fun observeShelves(): Flow<List<HomeShelfEntity>>
-
-    @Query("SELECT * FROM home_shelf_items WHERE shelfKey = :shelfKey ORDER BY position ASC")
-    fun observeItemsForShelf(shelfKey: String): Flow<List<HomeShelfItemEntity>>
-
-    @Query("SELECT * FROM play_history ORDER BY lastPlayedAt DESC LIMIT 20")
-    fun observeRecentPlays(): Flow<List<PlayHistoryEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertShelves(shelves: List<HomeShelfEntity>)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertShelfItems(items: List<HomeShelfItemEntity>)
-
-    @Query("DELETE FROM home_shelf_items WHERE shelfKey = :shelfKey")
-    suspend fun clearShelfItems(shelfKey: String)
-
-    @Transaction
-    suspend fun replaceShelf(
-        shelf: HomeShelfEntity,
-        items: List<HomeShelfItemEntity>
-    ) {
-        upsertShelves(listOf(shelf))
-        clearShelfItems(shelf.shelfKey)
-        upsertShelfItems(items)
-    }
-
-    @Query("SELECT * FROM play_history WHERE videoId = :videoId LIMIT 1")
-    suspend fun getHistory(videoId: String): PlayHistoryEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertHistory(entry: PlayHistoryEntity)
-}
-
 @Database(
     entities = [
         DownloadEntity::class,
-        HistoryEntity::class,
-        HomeShelfEntity::class,
-        HomeShelfItemEntity::class,
-        PlayHistoryEntity::class
+        HistoryEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun historyDao(): HistoryDao
-    abstract fun homeDao(): HomeDao
 
     companion object {
         private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
@@ -249,18 +165,15 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `home_shelves` (`shelfKey` TEXT NOT NULL, `title` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`shelfKey`))"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `home_shelf_items` (`shelfKey` TEXT NOT NULL, `videoId` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`shelfKey`, `videoId`), FOREIGN KEY(`shelfKey`) REFERENCES `home_shelves`(`shelfKey`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_home_shelf_items_shelfKey` ON `home_shelf_items` (`shelfKey`)"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `play_history` (`videoId` TEXT NOT NULL, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `playCount` INTEGER NOT NULL, `lastPlayedAt` INTEGER NOT NULL, PRIMARY KEY(`videoId`))"
-                )
+                // Superseded by MIGRATION_5_6
+            }
+        }
+
+        private val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `home_shelf_items`")
+                db.execSQL("DROP TABLE IF EXISTS `home_shelves`")
+                db.execSQL("DROP TABLE IF EXISTS `play_history`")
             }
         }
 
@@ -274,7 +187,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "streamvault.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

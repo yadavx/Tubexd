@@ -8,7 +8,6 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.local.AppDatabase
 import com.example.data.local.PreferencesRepository
-import com.example.data.repository.HomeSyncRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.repository.NewPipeRepository
 import com.example.data.repository.YtMusicRepository
@@ -29,8 +28,6 @@ class MyApp : Application(), ImageLoaderFactory {
     lateinit var database: AppDatabase
         private set
     lateinit var preferencesRepository: PreferencesRepository
-        private set
-    lateinit var homeSyncRepository: HomeSyncRepository
         private set
     lateinit var mediaRepository: MediaRepository
         private set
@@ -54,10 +51,6 @@ class MyApp : Application(), ImageLoaderFactory {
         ytMusicRepository = YtMusicRepository(this)
         database = AppDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
-        homeSyncRepository = HomeSyncRepository(
-            homeDao = database.homeDao(),
-            ytMusicRepository = ytMusicRepository
-        )
         mediaRepository = MediaRepository(
             appContext = this,
             database = database,
