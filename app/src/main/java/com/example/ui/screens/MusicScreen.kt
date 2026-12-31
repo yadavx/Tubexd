@@ -147,6 +147,7 @@ import com.example.ui.components.ThreeBarWaveAnimation
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
 import com.example.ui.theme.BrandFontFamily
+import com.example.ui.theme.FlatArtworkShape
 import com.example.ui.theme.PlaylistMaskShape
 import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
@@ -890,13 +891,14 @@ private fun MusicHomeView(
                                                                     MusicArtwork(
                                                                         url = hist.thumbnailUrl,
                                                                         contentDescription = hist.title,
-                                                                        maskShape = RoundedCornerShape(0.dp),
+                                                                        maskShape = FlatArtworkShape,
                                                                         modifier = Modifier.fillMaxSize()
                                                                     )
                                                                     if (isCurrentTrack) {
                                                                         Box(
                                                                             modifier = Modifier
                                                                                 .fillMaxSize()
+                                                                                .clip(FlatArtworkShape)
                                                                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
                                                                             contentAlignment = Alignment.Center
                                                                         ) {

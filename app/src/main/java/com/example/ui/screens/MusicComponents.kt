@@ -113,6 +113,7 @@ import com.example.data.repository.YtMusicRepository.Companion.toStreamMetadata
 import androidx.compose.ui.graphics.Shape
 import com.example.ui.theme.AlbumMaskShape
 import com.example.ui.theme.ArtistMaskShape
+import com.example.ui.theme.FlatArtworkShape
 import com.example.ui.theme.PlaylistMaskShape
 import com.example.ui.theme.toHdArtworkUrl
 import com.example.util.FormatUtils
@@ -248,7 +249,7 @@ fun MusicSongRow(
                 MusicArtwork(
                     url = song.thumbnail,
                     contentDescription = stringResource(R.string.cd_audio_art),
-                    maskShape = RoundedCornerShape(0.dp),
+                    maskShape = FlatArtworkShape,
                     targetSize = 192,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -256,6 +257,7 @@ fun MusicSongRow(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .clip(FlatArtworkShape)
                             .background(Color.Black.copy(alpha = 0.48f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -816,7 +818,7 @@ fun MusicShelfCard(
             .testTag("music_card_${item.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
     ) {
-        val cardMaskShape = if (isArtist) CircleShape else RoundedCornerShape(0.dp)
+        val cardMaskShape = if (isArtist) CircleShape else FlatArtworkShape
         MusicArtwork(
             url = item.thumbnail,
             contentDescription = item.title,

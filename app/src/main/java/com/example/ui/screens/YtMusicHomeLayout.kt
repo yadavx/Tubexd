@@ -57,6 +57,7 @@ import com.example.R
 import com.example.data.repository.YtMusicRepository.Companion.subtitleText
 import com.example.ui.components.LocalNowPlayingTrackState
 import com.example.ui.components.ThreeBarWaveAnimation
+import com.example.ui.theme.FlatArtworkShape
 import com.example.ui.theme.toHdArtworkUrl
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
@@ -67,7 +68,6 @@ import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
 
 // Pre-allocated constants to eliminate per-recomposition object churn during scroll.
-private val FlatArtworkShape = RoundedCornerShape(0.dp)
 private val ShelfHorizontalPadding = PaddingValues(horizontal = 16.dp)
 private val ColumnInnerSpacing = Arrangement.spacedBy(2.dp)
 private val ColumnPagerSpacing = Arrangement.spacedBy(10.dp)
@@ -433,6 +433,7 @@ private fun YtExpressiveSongRow(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clip(FlatArtworkShape)
                         .background(ActiveArtScrim),
                     contentAlignment = Alignment.Center
                 ) {
@@ -519,6 +520,7 @@ private fun YtDailyDiscoverCard(
     Box(
         modifier = Modifier
             .size(308.dp)
+            .clip(FlatArtworkShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
             .testTag("yt_discover_card_${item.id}")
@@ -641,6 +643,7 @@ private fun YtSquareItemCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clip(FlatArtworkShape)
                         .background(ActiveArtScrim),
                     contentAlignment = Alignment.Center
                 ) {
