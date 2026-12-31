@@ -61,7 +61,7 @@ object YouTubeAuthStore {
         val avatar = prefs.getString(KEY_ACCOUNT_AVATAR, null)?.trim().orEmpty()
         if (name.isEmpty() && handle.isEmpty() && avatar.isEmpty()) return null
         return YtAccountInfo(
-            name = name.ifEmpty { "YouTube Music User" },
+            name = name.ifEmpty { "Music Listener" },
             handle = handle,
             avatarUrl = avatar
         )

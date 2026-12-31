@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,15 +34,16 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,13 +66,34 @@ import com.metrolist.innertubex.pages.Section
 import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
 
+// Pre-allocated constants to eliminate per-recomposition object churn during scroll.
+private val FlatArtworkShape = RoundedCornerShape(0.dp)
+private val ShelfHorizontalPadding = PaddingValues(horizontal = 16.dp)
+private val ColumnInnerSpacing = Arrangement.spacedBy(2.dp)
+private val ColumnPagerSpacing = Arrangement.spacedBy(10.dp)
+private val CardRowSpacing = Arrangement.spacedBy(12.dp)
+private val ActiveArtScrim = Color.Black.copy(alpha = 0.46f)
+private val DiscoverOverlayBrush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.76f),
+    0.38f to Color.Transparent,
+    0.72f to Color.Transparent,
+    1f to Color.Black.copy(alpha = 0.76f)
+)
+private val ShelfHeaderPrefixes = listOf(
+    "Similar to " to "SIMILAR TO",
+    "Because you listened to " to "BECAUSE YOU LISTENED TO",
+    "More like " to "MORE LIKE",
+    "Inspired by " to "INSPIRED BY",
+    "From " to "FROM"
+)
+
 enum class HomeShelfType {
-    QUICK_PICKS,
+    HORIZONTAL_SONG_LIST,
     DAILY_DISCOVER,
-    MIX_CARDS,
     SQUARE_CARDS
 }
 
+@Immutable
 private data class ParsedShelfHeader(
     val title: String,
     val strapline: String?,
@@ -80,18 +105,11 @@ private fun parseShelfHeader(
     items: List<YTItem>
 ): ParsedShelfHeader {
     val trimmed = rawTitle.trim()
-    val prefixes = listOf(
-        "Similar to " to "SIMILAR TO",
-        "Because you listened to " to "BECAUSE YOU LISTENED TO",
-        "More like " to "MORE LIKE",
-        "Inspired by " to "INSPIRED BY",
-        "From " to "FROM"
-    )
-    for ((prefix, strap) in prefixes) {
+    for ((prefix, strap) in ShelfHeaderPrefixes) {
         if (trimmed.startsWith(prefix, ignoreCase = true) && trimmed.length > prefix.length) {
             val subject = trimmed.substring(prefix.length).trim()
             val avatar = if (strap == "SIMILAR TO" || strap == "MORE LIKE") {
-                items.filterIsInstance<ArtistItem>().firstOrNull()?.thumbnail
+                items.firstOrNull { it is ArtistItem }?.thumbnail
             } else {
                 null
             }
@@ -111,30 +129,17 @@ private fun parseShelfHeader(
 
 fun classifyHomeShelf(section: Section): HomeShelfType {
     val title = section.title.orEmpty().lowercase()
-    val songs = section.items.filterIsInstance<SongItem>()
-    val allSongs = songs.isNotEmpty() && songs.size == section.items.size
+    val hasItems = section.items.isNotEmpty()
+    val allSongs = hasItems && section.items.all { it is SongItem }
 
     return when {
         title.contains("daily discover") ||
             title.contains("forgotten favorites") ||
             title.contains("spotlight") -> HomeShelfType.DAILY_DISCOVER
 
-        (title.contains("mixed for you") ||
-            title.contains("my mix") ||
-            title.contains("mixes") ||
-            title.contains("similar to") ||
-            title.contains("based on") ||
-            title.contains("because you") ||
-            title.contains("made for you")) && songs.size >= 3 -> HomeShelfType.MIX_CARDS
-
-        allSongs && songs.size >= 4 && (
-            title.contains("quick") ||
-                title.contains("start radio") ||
-                title.contains("speed") ||
-                title.contains("trending") ||
-                title.contains("songs") ||
-                songs.size >= 6
-            ) -> HomeShelfType.QUICK_PICKS
+        // All song line lists (Quick picks, Song mixes, Similar to, Mixed for you, etc.)
+        // slide horizontally in 4-row Material 3 Expressive grouped columns.
+        allSongs -> HomeShelfType.HORIZONTAL_SONG_LIST
 
         else -> HomeShelfType.SQUARE_CARDS
     }
@@ -151,21 +156,28 @@ fun YtMusicHomeShelfBlock(
 ) {
     val songs = remember(section.items) { section.items.filterIsInstance<SongItem>() }
     val allSongs = songs.size == section.items.size && songs.isNotEmpty()
-    val allLinks = section.items.isNotEmpty() && section.items.all { it is BrowseLink }
+    val allLinks = remember(section.items) {
+        section.items.isNotEmpty() && section.items.all { it is BrowseLink }
+    }
     val shelfType = remember(section.title, section.items) { classifyHomeShelf(section) }
     val header = remember(section.title, section.items) {
         parseShelfHeader(section.title.orEmpty(), section.items)
     }
+    val headerTag = remember(header.title) {
+        "yt_shelf_header_${header.title.lowercase().replace(" ", "_")}"
+    }
 
-    val headerAction: (() -> Unit)? = when {
-        section.more != null && onOpenBrowseLink != null -> {
-            val link = section.more!!
-            { onOpenBrowseLink(link) }
+    val headerAction: (() -> Unit)? = remember(section.more, onOpenBrowseLink, allSongs, onPlayAllSongs, songs) {
+        when {
+            section.more != null && onOpenBrowseLink != null -> {
+                val link = section.more!!
+                { onOpenBrowseLink(link) }
+            }
+            allSongs && onPlayAllSongs != null -> {
+                { onPlayAllSongs(songs) }
+            }
+            else -> null
         }
-        allSongs && onPlayAllSongs != null -> {
-            { onPlayAllSongs(songs) }
-        }
-        else -> null
     }
 
     Column(
@@ -180,7 +192,7 @@ fun YtMusicHomeShelfBlock(
                 artistAvatarUrl = header.artistAvatarUrl,
                 showArrow = headerAction != null,
                 onClick = headerAction,
-                testTag = "yt_shelf_header_${header.title.lowercase().replace(" ", "_")}"
+                testTag = headerTag
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -196,8 +208,8 @@ fun YtMusicHomeShelfBlock(
                 )
             }
 
-            shelfType == HomeShelfType.QUICK_PICKS && songs.isNotEmpty() -> {
-                YtQuickPicksPager(
+            shelfType == HomeShelfType.HORIZONTAL_SONG_LIST && songs.isNotEmpty() -> {
+                YtHorizontalSongPager(
                     songs = songs,
                     shelfKey = header.title,
                     onSongClick = { song -> onItemClick(song, songs) },
@@ -206,13 +218,18 @@ fun YtMusicHomeShelfBlock(
             }
 
             shelfType == HomeShelfType.DAILY_DISCOVER -> {
+                val discoverListState = rememberLazyListState()
+                val snapFling = rememberSnapFlingBehavior(lazyListState = discoverListState)
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    state = discoverListState,
+                    flingBehavior = snapFling,
+                    contentPadding = ShelfHorizontalPadding,
+                    horizontalArrangement = CardRowSpacing
                 ) {
                     itemsIndexed(
                         items = section.items,
-                        key = { idx, item -> "discover_${header.title}_${idx}_${item.id}" }
+                        key = { idx, item -> "discover_${header.title}_${idx}_${item.id}" },
+                        contentType = { _, _ -> "discover_card" }
                     ) { _, item ->
                         YtDailyDiscoverCard(
                             item = item,
@@ -222,41 +239,15 @@ fun YtMusicHomeShelfBlock(
                 }
             }
 
-            shelfType == HomeShelfType.MIX_CARDS && songs.size >= 3 -> {
-                val groups = remember(songs) { songs.chunked(3).filter { it.isNotEmpty() } }
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(
-                        items = groups,
-                        key = { idx, grp -> "mix_${header.title}_${idx}_${grp.first().id}" }
-                    ) { idx, group ->
-                        YtMixCard(
-                            title = if (groups.size > 1) "${header.title} ${idx + 1}" else header.title,
-                            subtitle = header.strapline?.lowercase()
-                                ?.replaceFirstChar { it.uppercase() }
-                                ?: "YouTube Music",
-                            coverUrl = group.firstOrNull()?.thumbnail,
-                            songs = group,
-                            onPlayMix = {
-                                group.firstOrNull()?.let { first -> onItemClick(first, group) }
-                            },
-                            onSongClick = { song -> onItemClick(song, group) },
-                            onMoreClick = onSongMore
-                        )
-                    }
-                }
-            }
-
             else -> {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = ShelfHorizontalPadding,
+                    horizontalArrangement = CardRowSpacing
                 ) {
                     itemsIndexed(
                         items = section.items,
-                        key = { idx, item -> "sq_${header.title}_${idx}_${item.id}" }
+                        key = { idx, item -> "sq_${header.title}_${idx}_${item.id}" },
+                        contentType = { _, item -> if (item is ArtistItem) "artist_card" else "square_card" }
                     ) { _, item ->
                         YtSquareItemCard(
                             item = item,
@@ -290,8 +281,9 @@ private fun YtShelfHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!artistAvatarUrl.isNullOrBlank()) {
+            val hdAvatar = remember(artistAvatarUrl) { artistAvatarUrl.toHdArtworkUrl(targetSize = 256) }
             AsyncImage(
-                model = artistAvatarUrl.toHdArtworkUrl(targetSize = 256),
+                model = hdAvatar,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -303,7 +295,7 @@ private fun YtShelfHeader(
         Column(modifier = Modifier.weight(1f)) {
             if (!strapline.isNullOrBlank()) {
                 Text(
-                    text = strapline.uppercase(),
+                    text = strapline,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     letterSpacing = 0.8.sp,
@@ -333,33 +325,55 @@ private fun YtShelfHeader(
     }
 }
 
-/** 4-song vertical columns inside a horizontal LazyRow (next column peeks on the right). */
+/**
+ * Horizontal snap-sliding 4-song columns styled with Material 3 Expressive start/end rounding.
+ * Adapts column width so the next column peeks cleanly on phones, foldables, and tablets.
+ */
 @Composable
-private fun YtQuickPicksPager(
+private fun YtHorizontalSongPager(
     songs: List<SongItem>,
     shelfKey: String,
     onSongClick: (SongItem) -> Unit,
     onMoreClick: (SongItem) -> Unit
 ) {
     val columns = remember(songs) { songs.chunked(4) }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        itemsIndexed(
-            items = columns,
-            key = { colIndex, colSongs -> "qp_${shelfKey}_${colIndex}_${colSongs.firstOrNull()?.id.orEmpty()}" }
-        ) { _, columnSongs ->
-            Column(
-                modifier = Modifier.width(310.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                columnSongs.forEach { song ->
-                    YtCompactSongRow(
-                        song = song,
-                        onClick = { onSongClick(song) },
-                        onMoreClick = { onMoreClick(song) }
-                    )
+    val pagerListState = rememberLazyListState()
+    val snapFling = rememberSnapFlingBehavior(lazyListState = pagerListState)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columnWidth = if (columns.size == 1) {
+            (maxWidth - 32.dp).coerceAtLeast(240.dp)
+        } else {
+            (maxWidth - 48.dp).coerceIn(264.dp, 368.dp)
+        }
+
+        LazyRow(
+            state = pagerListState,
+            flingBehavior = snapFling,
+            contentPadding = ShelfHorizontalPadding,
+            horizontalArrangement = ColumnPagerSpacing
+        ) {
+            itemsIndexed(
+                items = columns,
+                key = { colIndex, colSongs ->
+                    "sl_${shelfKey}_${colIndex}_${colSongs.firstOrNull()?.id.orEmpty()}"
+                },
+                contentType = { _, colSongs -> colSongs.size }
+            ) { _, columnSongs ->
+                val count = columnSongs.size
+                Column(
+                    modifier = Modifier.width(columnWidth),
+                    verticalArrangement = ColumnInnerSpacing
+                ) {
+                    columnSongs.forEachIndexed { idx, song ->
+                        val rowShape = remember(idx, count) { musicGroupedRowShape(idx, count) }
+                        YtExpressiveSongRow(
+                            song = song,
+                            shape = rowShape,
+                            onClick = { onSongClick(song) },
+                            onMoreClick = { onMoreClick(song) }
+                        )
+                    }
                 }
             }
         }
@@ -367,43 +381,51 @@ private fun YtQuickPicksPager(
 }
 
 @Composable
-private fun YtCompactSongRow(
+private fun YtExpressiveSongRow(
     song: SongItem,
+    shape: Shape,
     onClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
     val nowPlaying = LocalNowPlayingTrackState.current
     val isActive = nowPlaying.matches(id = song.id)
     val artistText = remember(song.artists) {
-        song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+        song.artists.joinToString(", ") { it.name }.trim()
+    }
+    val rowBg = if (isActive) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val titleColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subtitleColor = if (isActive) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isActive) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    Color.Transparent
-                }
-            )
+            .clip(shape)
+            .background(rowBg)
             .clickable(onClick = onClick)
-            .padding(start = if (isActive) 6.dp else 0.dp, top = 4.dp, bottom = 4.dp)
+            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp)
             .testTag("yt_song_row_${song.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(52.dp),
             contentAlignment = Alignment.Center
         ) {
             MusicArtwork(
                 url = song.thumbnail,
                 contentDescription = song.title,
-                maskShape = RoundedCornerShape(8.dp),
+                maskShape = FlatArtworkShape,
                 targetSize = 192,
                 modifier = Modifier.fillMaxSize()
             )
@@ -411,7 +433,7 @@ private fun YtCompactSongRow(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.48f)),
+                        .background(ActiveArtScrim),
                     contentAlignment = Alignment.Center
                 ) {
                     ThreeBarWaveAnimation(
@@ -428,43 +450,39 @@ private fun YtCompactSongRow(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontSize = 14.5.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                    lineHeight = 19.sp
                 ),
-                color = if (isActive) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(1.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (song.explicit) {
-                    Icon(
-                        imageVector = Icons.Rounded.Explicit,
-                        contentDescription = "Explicit",
-                        tint = if (isActive) {
-                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier
-                            .size(13.dp)
-                            .padding(end = 3.dp)
-                    )
+            if (artistText.isNotBlank() || song.explicit) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song.explicit) {
+                        Icon(
+                            imageVector = Icons.Rounded.Explicit,
+                            contentDescription = "Explicit",
+                            tint = subtitleColor,
+                            modifier = Modifier
+                                .size(13.dp)
+                                .padding(end = 3.dp)
+                        )
+                    }
+                    if (artistText.isNotBlank()) {
+                        Text(
+                            text = artistText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Text(
-                    text = artistText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = if (isActive) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
         IconButton(
@@ -474,11 +492,7 @@ private fun YtCompactSongRow(
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = stringResource(R.string.cd_more_options),
-                tint = if (isActive) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                tint = subtitleColor,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -492,172 +506,85 @@ private fun YtDailyDiscoverCard(
 ) {
     val nowPlaying = LocalNowPlayingTrackState.current
     val isActive = item is SongItem && nowPlaying.matches(id = item.id)
-    val subtitle = when (item) {
-        is SongItem -> item.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
-        is AlbumItem -> item.subtitleText()
-        is PlaylistItem -> item.subtitleText()
-        is ArtistItem -> item.subtitleText()
-        else -> ""
+    val subtitle = remember(item) {
+        when (item) {
+            is SongItem -> item.artists.joinToString(", ") { it.name }.trim()
+            is AlbumItem -> item.subtitleText()
+            is PlaylistItem -> item.subtitleText()
+            is ArtistItem -> item.subtitleText()
+            else -> ""
+        }
     }
 
     Box(
         modifier = Modifier
-            .size(312.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .size(308.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
             .testTag("yt_discover_card_${item.id}")
     ) {
         MusicArtwork(
             url = item.thumbnail,
             contentDescription = item.title,
-            maskShape = RoundedCornerShape(18.dp),
+            maskShape = FlatArtworkShape,
             targetSize = 720,
             modifier = Modifier.fillMaxSize()
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.72f),
-                        0.36f to Color.Transparent,
-                        0.72f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.74f)
-                    )
-                )
+                .background(DiscoverOverlayBrush)
         )
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(16.dp)
+                .padding(14.dp)
         ) {
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 20.sp
                 ),
                 color = Color.White,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
-                    color = Color.White.copy(alpha = 0.84f),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    ),
+                    color = Color.White.copy(alpha = 0.90f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.54f),
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(14.dp)
+                .padding(12.dp)
                 .size(44.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isActive) {
-                    ThreeBarWaveAnimation(
-                        isPlaying = nowPlaying.isPlaying,
-                        color = Color.White,
-                        maxHeight = 16.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play_track),
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun YtMixCard(
-    title: String,
-    subtitle: String,
-    coverUrl: String?,
-    songs: List<SongItem>,
-    onPlayMix: () -> Unit,
-    onSongClick: (SongItem) -> Unit,
-    onMoreClick: (SongItem) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(305.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
+                .background(Color.Black.copy(alpha = 0.60f)),
             contentAlignment = Alignment.Center
         ) {
-            MusicArtwork(
-                url = coverUrl,
-                contentDescription = title,
-                maskShape = RoundedCornerShape(12.dp),
-                targetSize = 512,
-                modifier = Modifier.size(160.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            if (isActive) {
+                ThreeBarWaveAnimation(
+                    isPlaying = nowPlaying.isPlaying,
+                    color = Color.White,
+                    maxHeight = 16.dp
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onPlayMix)
-                    .testTag("yt_mix_play_${title.lowercase().replace(" ", "_")}"),
-                contentAlignment = Alignment.Center
-            ) {
+            } else {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play $title",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            songs.forEach { song ->
-                YtCompactSongRow(
-                    song = song,
-                    onClick = { onSongClick(song) },
-                    onMoreClick = { onMoreClick(song) }
+                    contentDescription = stringResource(R.string.cd_play_track),
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
@@ -672,37 +599,41 @@ private fun YtSquareItemCard(
     val isArtist = item is ArtistItem
     val nowPlaying = LocalNowPlayingTrackState.current
     val isActive = item is SongItem && nowPlaying.matches(id = item.id)
-    val subtitle = when (item) {
-        is SongItem -> item.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
-        is AlbumItem -> item.subtitleText()
-        is PlaylistItem -> item.subtitleText()
-        is ArtistItem -> item.subtitleText()
-        else -> ""
+    val subtitle = remember(item) {
+        when (item) {
+            is SongItem -> item.artists.joinToString(", ") { it.name }.trim()
+            is AlbumItem -> item.subtitleText()
+            is PlaylistItem -> item.subtitleText()
+            is ArtistItem -> item.subtitleText()
+            else -> ""
+        }
+    }
+    val fallbackIcon = remember(item) {
+        when (item) {
+            is AlbumItem -> Icons.Rounded.Album
+            is ArtistItem -> Icons.Rounded.Person
+            is PlaylistItem -> Icons.Rounded.QueueMusic
+            else -> Icons.Rounded.MusicNote
+        }
     }
 
     Column(
         modifier = Modifier
-            .width(150.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(152.dp)
             .clickable(onClick = onClick)
             .testTag("yt_square_card_${item.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
     ) {
         Box(
-            modifier = Modifier.size(150.dp),
+            modifier = Modifier.size(152.dp),
             contentAlignment = Alignment.Center
         ) {
             MusicArtwork(
                 url = item.thumbnail,
                 contentDescription = item.title,
                 isCircular = isArtist,
-                maskShape = if (isArtist) CircleShape else RoundedCornerShape(10.dp),
-                fallbackIcon = when (item) {
-                    is AlbumItem -> Icons.Rounded.Album
-                    is ArtistItem -> Icons.Rounded.Person
-                    is PlaylistItem -> Icons.Rounded.QueueMusic
-                    else -> Icons.Rounded.MusicNote
-                },
+                maskShape = if (isArtist) CircleShape else FlatArtworkShape,
+                fallbackIcon = fallbackIcon,
                 targetSize = 512,
                 modifier = Modifier.fillMaxSize()
             )
@@ -710,8 +641,7 @@ private fun YtSquareItemCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                        .background(ActiveArtScrim),
                     contentAlignment = Alignment.Center
                 ) {
                     ThreeBarWaveAnimation(
@@ -727,7 +657,8 @@ private fun YtSquareItemCard(
             text = item.title,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontSize = 13.5.sp,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                lineHeight = 18.sp
             ),
             color = if (isActive) {
                 MaterialTheme.colorScheme.primary
@@ -742,7 +673,10 @@ private fun YtSquareItemCard(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

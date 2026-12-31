@@ -177,8 +177,8 @@ fun MusicArtwork(
  * large outer rounding on the first and last items, tight inner rounding between neighbors.
  */
 fun musicGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 22.dp
-    val inner = 5.dp
+    val outer = 20.dp
+    val inner = 3.dp
     return when {
         count <= 1 -> RoundedCornerShape(outer)
         index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
@@ -242,13 +242,13 @@ fun MusicSongRow(
         } else {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .size(52.dp),
                 contentAlignment = Alignment.Center
             ) {
                 MusicArtwork(
                     url = song.thumbnail,
                     contentDescription = stringResource(R.string.cd_audio_art),
+                    maskShape = RoundedCornerShape(0.dp),
                     targetSize = 192,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -298,9 +298,9 @@ fun MusicSongRow(
                             .padding(end = 3.dp)
                     )
                 }
-                val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+                val artistText = song.artists.joinToString(", ") { it.name }.trim()
                 val dur = song.durationSeconds?.let { FormatUtils.formatDuration(it.toLong()) }.orEmpty()
-                val sub = listOfNotNull(artistText, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
+                val sub = listOfNotNull(artistText.takeIf { it.isNotBlank() }, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.bodySmall,
@@ -450,9 +450,9 @@ fun MusicChartSongRow(
                             .padding(end = 3.dp)
                     )
                 }
-                val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+                val artistText = song.artists.joinToString(", ") { it.name }.trim()
                 val dur = song.durationSeconds?.let { FormatUtils.formatDuration(it.toLong()) }.orEmpty()
-                val sub = listOfNotNull(artistText, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
+                val sub = listOfNotNull(artistText.takeIf { it.isNotBlank() }, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.bodySmall,
@@ -808,22 +808,15 @@ fun MusicShelfCard(
                 scaleX = cardScale
                 scaleY = cardScale
             }
-            .clip(RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = cardInteraction,
                 indication = null,
                 onClick = onClick
             )
-            .padding(4.dp)
             .testTag("music_card_${item.id}"),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start
     ) {
-        val cardMaskShape = when (item) {
-            is ArtistItem -> ArtistMaskShape
-            is PlaylistItem -> PlaylistMaskShape
-            is AlbumItem -> AlbumMaskShape
-            else -> RoundedCornerShape(20.dp)
-        }
+        val cardMaskShape = if (isArtist) CircleShape else RoundedCornerShape(0.dp)
         MusicArtwork(
             url = item.thumbnail,
             contentDescription = item.title,
@@ -1079,7 +1072,7 @@ fun MusicSongActionsSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+                            text = song.artists.joinToString(", ") { it.name }.trim(),
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

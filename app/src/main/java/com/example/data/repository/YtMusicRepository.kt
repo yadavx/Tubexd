@@ -161,7 +161,7 @@ class YtMusicRepository(
             val primarySections = primaryPage?.sections.orEmpty()
 
             if (primaryPage == null && directSections.isEmpty()) {
-                throw (primaryResult.exceptionOrNull() ?: IllegalStateException("Unable to load YouTube Music home."))
+                throw (primaryResult.exceptionOrNull() ?: IllegalStateException("Unable to load home."))
             }
 
             // Merge personalized authenticated shelves first, deduplicating by title
@@ -403,7 +403,6 @@ class YtMusicRepository(
         fun SongItem.artistNamesText(): String {
             return artists.mapNotNull { it.name.takeIf { n -> n.isNotBlank() } }
                 .joinToString(", ")
-                .ifBlank { "YouTube Music" }
         }
 
         fun SongItem.toStreamMetadata(): StreamMetadata {

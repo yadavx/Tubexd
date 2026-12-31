@@ -211,7 +211,7 @@ class MediaPlaybackService : Service() {
         // Update MediaSession Metadata with full original details & HD art
         val metadataBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, meta.title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, meta.uploader.ifBlank { "YouTube Music" })
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, meta.uploader)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, albumLabel)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, meta.title)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, meta.uploader)

@@ -95,7 +95,7 @@ fun parseYtAccountInfo(rawJson: String): YtAccountInfo? {
     }
 
     return YtAccountInfo(
-        name = name.ifBlank { "YouTube Music User" },
+        name = name.ifBlank { "Music Listener" },
         handle = handle,
         avatarUrl = avatarUrl
     )

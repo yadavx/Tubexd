@@ -540,7 +540,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                             sections = nextExplore,
                             hasMoreHome = homePage.continuation != null,
                             isLoadingHome = false,
-                            homeError = if (nextExplore.isEmpty()) "No YouTube Music shelves returned." else null
+                            homeError = if (nextExplore.isEmpty()) "No music shelves returned." else null
                         )
                     } else {
                         ms
@@ -1049,7 +1049,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 updateMusic {
                     it.copy(
                         isLoadingArtist = false,
-                        artistError = "Could not find $artistQuery on YouTube Music."
+                        artistError = "Could not find $artistQuery."
                     )
                 }
             }
@@ -1107,7 +1107,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                 updateMusic {
                     it.copy(
                         isLoadingArtist = false,
-                        artistError = "Could not find $clean on YouTube Music."
+                        artistError = "Could not find $clean."
                     )
                 }
             }
@@ -2363,7 +2363,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                         sections = if (filteredSections.isNotEmpty() || !silentRefresh) filteredSections else current.sections,
                         isLoadingHome = false,
                         hasMoreHome = page.continuation != null,
-                        homeError = if (filteredSections.isEmpty() && current.sections.isEmpty()) "No YouTube Music shelves returned." else null
+                        homeError = if (filteredSections.isEmpty() && current.sections.isEmpty()) "No music shelves returned." else null
                     )
                 }
             },
@@ -2373,7 +2373,7 @@ class StreamVaultViewModel(application: Application) : AndroidViewModel(applicat
                         isLoadingHome = false,
                         hasMoreHome = false,
                         homeError = if (it.sections.isEmpty()) {
-                            err.message ?: "Unable to load YouTube Music right now."
+                            err.message ?: "Unable to load music right now."
                         } else null
                     )
                 }

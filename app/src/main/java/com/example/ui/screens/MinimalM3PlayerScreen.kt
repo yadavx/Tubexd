@@ -56,7 +56,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,14 +75,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.example.data.model.PlayerStyle
@@ -94,6 +101,12 @@ import com.example.util.FormatUtils
 
 private val NowPlayingDarkInk = Color(0xFF171717)
 private val NowPlayingLightInk = Color.White
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 /**
  * Cover-art colored Now Playing screen supporting two selectable layouts:
@@ -141,6 +154,19 @@ internal fun MinimalM3NowPlayingContent(
     val bottomColor by animateColorAsState(coverGradient.bottomColor, tween(520), label = "np_grad_bot")
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
 
+    val view = LocalView.current
+    val isTopLight = playerStyle != PlayerStyle.FULL_BLEED && topColor.luminance() > 0.48f
+    val restoreLightStatusBars = MaterialTheme.colorScheme.background.luminance() > 0.5f
+
+    DisposableEffect(view, isTopLight, restoreLightStatusBars) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = isTopLight
+        onDispose {
+            controller?.isAppearanceLightStatusBars = restoreLightStatusBars
+        }
+    }
+
     val playCorner by animateDpAsState(
         targetValue = if (playbackState.isPlaying) 24.dp else 32.dp,
         animationSpec = spring(
@@ -173,14 +199,15 @@ internal fun MinimalM3NowPlayingContent(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Smooth top scrim so status bar icons remain legible
+                // Strong top scrim so white status bar icons remain crystal clear on any artwork
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(96.dp)
+                        .height(112.dp)
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.36f),
+                                0f to Color.Black.copy(alpha = 0.64f),
+                                0.52f to Color.Black.copy(alpha = 0.28f),
                                 1f to Color.Transparent
                             )
                         )
@@ -277,6 +304,7 @@ internal fun MinimalM3NowPlayingContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
+                val headerInk = if (isTopLight) NowPlayingDarkInk else NowPlayingLightInk
                 // Centered header ("Now Playing" + scrolling song title)
                 Column(
                     modifier = Modifier
@@ -291,14 +319,14 @@ internal fun MinimalM3NowPlayingContent(
                         text = "Now Playing",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = NowPlayingLightInk,
+                        color = headerInk,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = media.title,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = NowPlayingLightInk.copy(alpha = 0.85f),
+                        color = headerInk.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,

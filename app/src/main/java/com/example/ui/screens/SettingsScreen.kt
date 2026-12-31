@@ -393,7 +393,7 @@ fun SettingsScreen(
                                         !isSignedIn -> "Guest mode · Sync likes & mixes"
                                         !accountInfo?.handle.isNullOrBlank() -> accountInfo!!.handle
                                         accountError != null -> accountError!!
-                                        else -> "YouTube Music connected"
+                                        else -> "Account connected"
                                     }
                                     Text(
                                         text = sub,
@@ -472,7 +472,7 @@ fun SettingsScreen(
                     }
                     item(key = "sub_account_hint") {
                         Text(
-                            text = "Sign in with YouTube Music to sync personalized mixes, likes, and recommendations privately on your device.",
+                            text = "Sign in to sync personalized mixes, likes, and recommendations privately on your device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp)
@@ -1092,7 +1092,7 @@ fun SettingsScreen(
                                                 !isSignedIn -> "Guest mode · Sync likes & mixes"
                                                 !accountInfo?.handle.isNullOrBlank() -> accountInfo!!.handle
                                                 accountError != null -> accountError!!
-                                                else -> "YouTube Music connected"
+                                                else -> "Account connected"
                                             }
                                             Text(
                                                 text = displayName,

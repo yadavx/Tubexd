@@ -424,7 +424,7 @@ fun StreamVaultApp(
                                         id = song.id,
                                         sourceUrl = "https://music.youtube.com/watch?v=${song.id}",
                                         title = song.title,
-                                        uploader = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+                                        uploader = song.artists.joinToString(", ") { it.name }.trim(),
                                         thumbnailUrl = song.thumbnail,
                                         durationSec = song.durationSeconds?.toLong() ?: 0L,
                                         isAudioOnly = true
@@ -715,7 +715,7 @@ fun StreamVaultApp(
                 val active = uiState.activeMedia
                 MusicLyricsAndQueueSheet(
                     activeTitle = active?.title ?: "Now Playing",
-                    activeUploader = active?.uploader ?: "YouTube Music",
+                    activeUploader = active?.uploader ?: "",
                     queue = uiState.playbackQueue,
                     currentQueueIndex = uiState.currentQueueIndex,
                     autoPlayNext = uiState.autoPlayNext,

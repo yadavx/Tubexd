@@ -890,12 +890,7 @@ private fun MusicHomeView(
                                                                     MusicArtwork(
                                                                         url = hist.thumbnailUrl,
                                                                         contentDescription = hist.title,
-                                                                        maskShape = RoundedCornerShape(
-                                                                            topStart = 16.dp,
-                                                                            bottomStart = 16.dp,
-                                                                            topEnd = 4.dp,
-                                                                            bottomEnd = 4.dp
-                                                                        ),
+                                                                        maskShape = RoundedCornerShape(0.dp),
                                                                         modifier = Modifier.fillMaxSize()
                                                                     )
                                                                     if (isCurrentTrack) {
@@ -957,7 +952,8 @@ private fun MusicHomeView(
                             }
                             itemsIndexed(
                                 items = state.sections,
-                                key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" }
+                                key = { idx, s -> "music_sec_${idx}_${s.title.orEmpty()}" },
+                                contentType = { _, s -> classifyHomeShelf(s) }
                             ) { _, section ->
                                 YtMusicHomeShelfBlock(
                                     section = section,
@@ -1611,7 +1607,7 @@ private fun MusicSearchView(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Search YouTube Music for Songs, Artists, Albums, or Playlists.",
+                            text = "Search for Songs, Artists, Albums, or Playlists.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                         )
@@ -1769,9 +1765,9 @@ private fun SearchTopSongCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
+                    val artistText = song.artists.joinToString(", ") { it.name }.trim()
                     val dur = song.durationSeconds?.let { FormatUtils.formatDuration(it.toLong()) }.orEmpty()
-                    val sub = listOfNotNull(artistText, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
+                    val sub = listOfNotNull(artistText.takeIf { it.isNotBlank() }, dur.takeIf { it.isNotBlank() }).joinToString(" • ")
                     Text(
                         text = sub,
                         style = MaterialTheme.typography.bodySmall,
